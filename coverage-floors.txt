@@ -31,3 +31,7 @@ internal/archive 75
 internal/readiness 85
 internal/thumbs 85
 internal/gitread 80
+internal/workflow 85
+internal/blobs 85
+internal/logfile 85
+internal/units 95

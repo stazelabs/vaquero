@@ -109,3 +109,20 @@ func TestParseStamp(t *testing.T) {
 		t.Error("ParseStamp accepted a word")
 	}
 }
+
+func TestFileStampRoundTrip(t *testing.T) {
+	in := time.Date(2026, 11, 13, 9, 30, 5, 999_000_000, time.FixedZone("X", -5*3600))
+	got, err := ParseFileStamp(FileStamp(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := in.UTC().Truncate(time.Second)
+	if !got.Equal(want) || got.Location() != time.UTC {
+		t.Fatalf("got %v, want %v in UTC", got, want)
+	}
+	for _, bad := range []string{"20261313-000000", ""} {
+		if _, err := ParseFileStamp(bad); err == nil {
+			t.Errorf("%q: want an error", bad)
+		}
+	}
+}

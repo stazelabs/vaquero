@@ -45,7 +45,15 @@ func ParseStamp(s string) (time.Time, error) {
 
 // FileStamp is an instant for a file name, in UTC to the second:
 // "20261120-120000".
-func FileStamp(t time.Time) string { return t.UTC().Format("20060102-150405") }
+func FileStamp(t time.Time) string { return t.UTC().Format(fileStamp) }
+
+// fileStamp is the layout FileStamp writes and ParseFileStamp reads.
+const fileStamp = "20060102-150405"
+
+// ParseFileStamp reads what FileStamp wrote, as a UTC instant.
+func ParseFileStamp(s string) (time.Time, error) {
+	return time.ParseInLocation(fileStamp, s, time.UTC)
+}
 
 // Duration renders a span for people, rounded down to its largest unit:
 // "4 seconds", "1 minute", "3 hours", "2 days". Negative spans read as

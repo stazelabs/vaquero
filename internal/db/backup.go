@@ -14,6 +14,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/stazelabs/vaquero/internal/timefmt"
 )
 
 // Kind says why a snapshot was taken. It is part of the file name
@@ -70,15 +72,12 @@ func takenAt(name string) time.Time {
 	if !ok {
 		return time.Time{}
 	}
-	t, err := time.ParseInLocation(backupStamp, stamp, time.UTC)
+	t, err := timefmt.ParseFileStamp(stamp)
 	if err != nil {
 		return time.Time{}
 	}
 	return t
 }
-
-// backupStamp is the layout of the instant in a snapshot's file name.
-const backupStamp = "20060102-150405"
 
 // BackupName is the plain (kindless) snapshot file name for an instant.
 func BackupName(t time.Time) string { return BackupNameKind("", t) }
@@ -86,9 +85,9 @@ func BackupName(t time.Time) string { return BackupNameKind("", t) }
 // BackupNameKind is the snapshot file name for a kind and an instant.
 func BackupNameKind(k Kind, t time.Time) string {
 	if k == "" {
-		return "vaquero-" + t.UTC().Format(backupStamp) + ".sqlite"
+		return "vaquero-" + timefmt.FileStamp(t) + ".sqlite"
 	}
-	return "vaquero-" + string(k) + "-" + t.UTC().Format(backupStamp) + ".sqlite"
+	return "vaquero-" + string(k) + "-" + timefmt.FileStamp(t) + ".sqlite"
 }
 
 // kindAndStamp splits a valid snapshot name into its kind and timestamp text.
