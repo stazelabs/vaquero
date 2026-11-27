@@ -51,6 +51,29 @@ window.vqToast = function (message) {
   document.body.appendChild(el);
 };
 
+// vqEditing is whether the owner is at work in el: a field in it has the
+// focus, or one holds unsent text (a note being typed). Swapping el would
+// lose that, so a live refresh waits (busy, below), and so does a late
+// inbox answer's (VAQ-219).
+window.vqEditing = function (el) {
+  var active = document.activeElement;
+  if (active && el.contains(active) && active.matches("input, textarea, select, [contenteditable]")) {
+    return true;
+  }
+  var fields = el.querySelectorAll("input, textarea");
+  for (var i = 0; i < fields.length; i++) {
+    var f = fields[i];
+    if (f.type === "checkbox" || f.type === "radio") {
+      if (f.checked !== f.defaultChecked) {
+        return true;
+      }
+    } else if (f.type !== "hidden" && f.value !== f.defaultValue) {
+      return true;
+    }
+  }
+  return false;
+};
+
 // The board: every [data-board-column] list is a Sortable in one group, so
 // cards drag within and between columns. A drop posts the card's new
 // status and neighbours (by ticket key) through htmx, which swaps in the
@@ -229,27 +252,13 @@ window.vqDragging = false;
     if (pointerIn === el) {
       return true;
     }
-    var active = document.activeElement;
-    if (active && el.contains(active) && active.matches("input, textarea, select, [contenteditable]")) {
-      return true;
-    }
     // A refusal shown in place (an inbox card) waits to be read: the part
     // holds while focus is in it.
+    var active = document.activeElement;
     if (active && el.contains(active) && active.closest("[data-hold]")) {
       return true;
     }
-    var fields = el.querySelectorAll("input, textarea");
-    for (var i = 0; i < fields.length; i++) {
-      var f = fields[i];
-      if (f.type === "checkbox" || f.type === "radio") {
-        if (f.checked !== f.defaultChecked) {
-          return true;
-        }
-      } else if (f.type !== "hidden" && f.value !== f.defaultValue) {
-        return true;
-      }
-    }
-    return false;
+    return window.vqEditing(el);
   }
   // A refresh sent while its part was idle can come back after the owner
   // started typing in it (a note opened just after an answer). The busy
@@ -1269,7 +1278,7 @@ window.vqFocusTarget = function (card) {
   function shown(el) {
     return el.checkVisibility ? el.checkVisibility() : el.getClientRects().length > 0;
   }
-  var pending = null; // {answered, next} or {refused}: card ids, data-card values
+  var pending = null; // {answered, next}: card id, data-card value
   document.addEventListener("htmx:beforeRequest", function (ev) {
     var elt = ev.detail && ev.detail.elt;
     var card = elt && elt.tagName === "FORM" && elt.closest ? elt.closest("[data-decision]") : null;
@@ -1287,7 +1296,9 @@ window.vqFocusTarget = function (card) {
     // answer targets: each hears it even when a refresh has taken it out
     // of the page (VAQ-219). Then the answer belongs on the live copy of
     // its card: a refusal's sentence shows there, a taken answer removes
-    // it. With no copy left, a refusal's sentence is a toast.
+    // it. With no copy left, or a copy the owner is at work in (a field
+    // focused or holding unsent text: the busy rule), nothing is swapped
+    // and a refusal's sentence is a toast.
     function retarget(e) {
       if (e.target !== card) {
         return; // a swap inside the card, such as Show plan's
@@ -1298,7 +1309,7 @@ window.vqFocusTarget = function (card) {
         return;
       }
       var live = document.getElementById(mine.answered);
-      if (live) {
+      if (live && !window.vqEditing(live)) {
         d.target = live;
         return;
       }
@@ -1327,22 +1338,22 @@ window.vqFocusTarget = function (card) {
         }
         return;
       }
+      // A refusal is settled here and now: the swap (and its settle, with
+      // htmx's settle delay 0) ran before afterRequest, so the refused card
+      // is in place. It takes the focus once, and nothing more is owed;
+      // a record left behind would pull the focus back at a later swap.
       var refused = xhr && (xhr.responseText || "").trim() !== "";
       if (refused && pending === mine) {
-        pending = nowhere ? null : { refused: mine.answered };
+        pending = null;
+        var again = nowhere ? null : document.getElementById(mine.answered);
+        if (again && again.hasAttribute("data-hold")) {
+          again.focus({ preventScroll: true });
+        }
       }
     });
   });
   function settle() {
     if (!pending) {
-      return;
-    }
-    if (pending.refused) {
-      var again = document.getElementById(pending.refused);
-      if (again && again.hasAttribute("data-hold")) {
-        pending = null;
-        again.focus({ preventScroll: true });
-      }
       return;
     }
     if (document.getElementById(pending.answered)) {

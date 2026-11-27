@@ -377,10 +377,79 @@ func TestInboxLateRefusalShows(t *testing.T) {
 	release()
 	p.until(`(document.querySelector(` + js(cardSel(qs[0].ID)+" [data-card-error]") + `) || {}).textContent === "This decision was withdrawn."`)
 	p.until(`document.activeElement === document.querySelector(` + card + `)`)
+	p.refusalLetsGo(qs[1].ID)
 
 	p.click(cardSel(qs[1].ID) + ` button[value="Left"]`)
 	p.until(`!document.querySelector(` + js(cardSel(qs[1].ID)) + `)`)
 	p.until(`document.activeElement === document.querySelector(` + js(cardSel(qs[2].ID)) + `)`)
+}
+
+// refusalLetsGo checks a refusal, once shown and focused, owes no more
+// focus: with the owner in another card's note, another live part's swap
+// (the sidebar's badge, which the stream refreshes on every change)
+// leaves the focus where it is.
+func (p *page) refusalLetsGo(other string) {
+	p.t.Helper()
+	note := cardSel(other) + ` textarea[name="note"]`
+	p.openDetails(cardSel(other) + " details[data-note]")
+	p.do(focus(note))
+	p.until(`document.activeElement === document.querySelector(` + js(note) + `)`)
+	eval[bool](p, `(window.vqBadge = document.getElementById("vq-inbox-badge"), htmx.trigger(window.vqBadge, "vq:change"), true)`)
+	p.until(`!!document.getElementById("vq-inbox-badge") && document.getElementById("vq-inbox-badge") !== window.vqBadge`)
+	if !eval[bool](p, `document.activeElement === document.querySelector(`+js(note)+`)`) {
+		p.t.Fatalf("a later swap moved the focus to %s", eval[string](p, `document.activeElement.id || document.activeElement.tagName`))
+	}
+	eval[bool](p, `(document.activeElement.blur(), document.querySelector(`+js(cardSel(other)+" details[data-note]")+`).open = false, true)`)
+}
+
+// Review Focus 4 and VAQ-219: an ordinary refusal (its card never left)
+// focuses the refused card once, and owes nothing after. The stream is
+// refused, so the only swap after the refusal is the badge's.
+func TestInboxRefusalFocusesOnce(t *testing.T) {
+	env, qs, ap := inboxFixture(t)
+	p := open(t, env, 1280, 900)
+	p.srv.failWhen(func(r *http.Request) bool { return r.URL.Path == "/events/stream" })
+	p.goTo("/inbox")
+	p.until(`document.querySelectorAll("[data-inbox] [data-decision]").length === 4`)
+	if _, err := env.Deps.Core.SavePlan(context.Background(), env.Deps.Actor.ID, decisionTicket(t, env, ap.ID), "A new plan.", 1); err != nil {
+		t.Fatal(err)
+	}
+	p.click(cardSel(ap.ID) + ` button[value="Approve"]`)
+	p.until(`(document.querySelector(` + js(cardSel(ap.ID)+" [data-card-error]") + `) || {}).textContent === "The plan or requirement for APP-1 changed since this was asked; ask again."`)
+	p.until(`document.activeElement === document.querySelector(` + js(cardSel(ap.ID)) + `)`)
+	p.refusalLetsGo(qs[0].ID)
+}
+
+// VAQ-219 and the busy rule: the owner started a note in the live copy
+// of the card while its old answer was on its way. The late refusal
+// doesn't swap over the note: its sentence is a toast, and the text and
+// focus stay.
+func TestInboxLateRefusalKeepsANote(t *testing.T) {
+	env, qs, _ := inboxFixture(t)
+	p := open(t, env, 1280, 900)
+	p.srv.failWhen(func(r *http.Request) bool { return r.URL.Path == "/events/stream" })
+	p.goTo("/inbox")
+	p.until(`document.querySelectorAll("[data-inbox] [data-decision]").length === 4`)
+	answer := "/inbox/" + qs[0].ID + "/answer"
+	release := p.srv.holdWhen(t, func(r *http.Request) bool { return r.Method == "POST" && r.URL.Path == answer })
+	card := js(cardSel(qs[0].ID))
+	eval[bool](p, `(window.vqOld = document.querySelector(`+card+`), true)`)
+	p.click(cardSel(qs[0].ID) + ` button[value="Yes"]`)
+	p.until(`document.querySelector(` + card + ` + " form").classList.contains("htmx-request")`)
+	eval[bool](p, `(htmx.trigger(document.getElementById("inbox"), "vq:change"), true)`)
+	p.until(`!!document.querySelector(` + card + `) && document.querySelector(` + card + `) !== window.vqOld`)
+	note := cardSel(qs[0].ID) + ` textarea[name="note"]`
+	p.openDetails(cardSel(qs[0].ID) + " details[data-note]")
+	p.typeInto(note, "draft")
+	eval[bool](p, `(window.vqCopy = document.querySelector(`+card+`), true)`)
+	if err := env.Deps.Core.WithdrawDecision(context.Background(), env.Deps.Actor.ID, qs[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	p.until(`!!document.getElementById("vq-toast") && document.getElementById("vq-toast").textContent.indexOf("This decision was withdrawn.") >= 0`)
+	if !eval[bool](p, `document.querySelector(`+card+`) === window.vqCopy && document.activeElement === document.querySelector(`+js(note)+`) && document.activeElement.value === "draft"`) {
+		t.Fatal("the late refusal swapped over the note being typed")
+	}
 }
 
 // VAQ-219: as above, but the refresh came after the withdrawal, so no
