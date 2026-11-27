@@ -64,7 +64,51 @@ func mcpCall(t *testing.T, cs *mcp.ClientSession, name string, args map[string]a
 var frozenTools = []string{
 	"answer_decision", "ask_decision", "bulk_update", "claim_ticket", "create_comment", "create_reference", "create_ticket", "delete_reference", "get_me", "get_plan", "get_ticket",
 	"heartbeat", "link_tickets", "list_commits", "list_decisions", "list_projects", "list_statuses", "list_tags", "list_tickets", "move_ticket", "read_file", "ready_tickets", "recent_activity", "save_plan",
-	"search", "unclaim_ticket", "unlink_tickets", "update_ticket",
+	"search", "unclaim_ticket", "unlink_tickets", "update_ticket", "withdraw_decision",
+}
+
+func TestMCPWithdrawDecision(t *testing.T) {
+	e, tok := agentEnv(t)
+	cs := mcpConnect(t, e, tok, "builder")
+	res, text := mcpCall(t, cs, "ask_decision", map[string]any{"project": "VAQ", "kind": "question", "question": "Which way?",
+		"options": []map[string]string{{"label": "Left"}, {"label": "Right"}}})
+	if res.IsError {
+		t.Fatalf("ask: %s", text)
+	}
+	var asked struct{ ID string }
+	if err := json.Unmarshal([]byte(text), &asked); err != nil || asked.ID == "" {
+		t.Fatalf("%v %s", err, text)
+	}
+	res, text = mcpCall(t, cs, "withdraw_decision", map[string]any{"id": asked.ID})
+	if res.IsError {
+		t.Fatalf("withdraw: %s", text)
+	}
+	var got struct {
+		State   string `json:"state"`
+		AskedBy string `json:"asked_by"`
+	}
+	if err := json.Unmarshal([]byte(text), &got); err != nil || got.State != "withdrawn" || got.AskedBy != "builder" {
+		t.Fatalf("%v %s", err, text)
+	}
+	var who string
+	if err := e.Deps.RDB.QueryRowContext(bg, `SELECT a.name FROM events ev JOIN actors a ON a.id = ev.actor_id WHERE ev.kind = 'decision.withdrawn' ORDER BY ev.seq DESC LIMIT 1`).Scan(&who); err != nil || who != "builder" {
+		t.Fatalf("withdrawn by %q: %v", who, err)
+	}
+
+	// A question the owner asked: another agent's withdrawal is core's refusal.
+	p, err := e.Deps.R.GetProjectByKey(bg, "VAQ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := e.Deps.Core.AskDecision(bg, e.Deps.Actor.ID, core.DecisionInput{ProjectID: p.ID, Kind: core.DecisionQuestion, Question: "Owner asks",
+		Options: []core.Option{{Label: "Yes"}, {Label: "No"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, text = mcpCall(t, cs, "withdraw_decision", map[string]any{"id": owner.ID})
+	if !res.IsError || !strings.Contains(text, "Only who asked, or the owner, can withdraw a decision.") {
+		t.Fatalf("refusal: %v %s", res.IsError, text)
+	}
 }
 
 func TestMCPToolList(t *testing.T) {

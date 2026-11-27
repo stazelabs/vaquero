@@ -188,6 +188,10 @@ type (
 		Words  string `json:"words,omitempty" jsonschema:"The owner's own words, quoted from your conversation. An agent must send them: it relays the owner's answer, never its own."`
 	}
 
+	withdrawDecisionArgs struct {
+		ID string `json:"id" jsonschema:"The decision's id."`
+	}
+
 	listDecisionsArgs struct {
 		Project string `json:"project,omitempty" jsonschema:"Only this project's decisions, by key."`
 		State   string `json:"state,omitempty" jsonschema:"open, answered or withdrawn."`
@@ -220,7 +224,7 @@ type (
 var toolNames = []string{
 	"answer_decision", "ask_decision", "bulk_update", "claim_ticket", "create_comment", "create_reference", "create_ticket", "delete_reference", "get_me", "get_plan", "get_ticket",
 	"heartbeat", "link_tickets", "list_commits", "list_decisions", "list_projects", "list_statuses", "list_tags", "list_tickets", "move_ticket", "read_file", "ready_tickets", "recent_activity", "save_plan",
-	"search", "unclaim_ticket", "unlink_tickets", "update_ticket",
+	"search", "unclaim_ticket", "unlink_tickets", "update_ticket", "withdraw_decision",
 }
 
 // ToolNames is every tool's name, sorted.
@@ -452,6 +456,11 @@ func addTools(s *mcp.Server, c *caller) {
 				}
 			}
 			return post("/decisions/"+url.PathEscape(in.ID)+"/answer", b)
+		})
+	add(s, c, "withdraw_decision", "Withdraw a decision", false,
+		"Withdraw an open decision, as the agent vaquero mcp --agent names. Only who asked it, or the owner, can withdraw it; never withdraw one someone else asked.",
+		func(in withdrawDecisionArgs) request {
+			return post("/decisions/"+url.PathEscape(in.ID)+"/withdraw", map[string]string{})
 		})
 	add(s, c, "link_tickets", "Link two tickets", false,
 		"Record that one ticket blocks, relates to or duplicates another. A blocking loop is refused.",

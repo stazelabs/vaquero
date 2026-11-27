@@ -45,7 +45,7 @@ A save sends the whole text and the revision it was based on, as ticket edits se
 
 ## Decisions
 
-A decision is a question parked for the owner, a ruling an agent made, or an approval. Agents ask them as they work, with the options and their trade-offs, a recommendation, and why it matters; the owner answers in conversation with the agent, in [the inbox](/help/inbox), or with `vaquero decision answer` (see [the command line](/help/cli)). The API's [decisions](/help/api#decisions) and the `ask_decision`, `answer_decision` and `list_decisions` tools do the same.
+A decision is a question parked for the owner, a ruling an agent made, or an approval. Agents ask them as they work, with the options and their trade-offs, a recommendation, and why it matters; the owner answers in conversation with the agent, in [the inbox](/help/inbox), or with `vaquero decision answer` (see [the command line](/help/cli)). The API's [decisions](/help/api#decisions) and the `ask_decision`, `answer_decision`, `withdraw_decision` and `list_decisions` tools do the same.
 
 - **Questions** wait for the owner. Only the owner answers one; an agent never answers a question, its own or another's.
 - **Rulings** are calls an agent made and recorded as its own, already answered. The owner can overrule one; the history keeps the answer it replaced.

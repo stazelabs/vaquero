@@ -73,7 +73,7 @@ Save the whole text with `save_plan`, passing the revision you read (none for a 
 
 ## 8. Ask for approval, then stop
 
-Check `list_decisions` for an open plan approval on {{ticket}}. One you asked earlier (its asked_by is your name, as `get_me` shows it) is out of date once the plan or ticket changed: withdraw it with `vaquero decision withdraw ID --agent NAME`, NAME being the one your `vaquero mcp --agent` uses (or set VAQUERO_AGENT), so the withdrawal is recorded as yours (the API's `POST /api/v1/decisions/{id}/withdraw`). Never withdraw one someone else asked; leave it and say so in your report.
+Check `list_decisions` for an open plan approval on {{ticket}}. One you asked earlier (its asked_by is your name, as `get_me` shows it) is out of date once the plan or ticket changed: withdraw it with `withdraw_decision`, so the withdrawal is recorded as yours, the agent `vaquero mcp --agent` names (the API's `POST /api/v1/decisions/{id}/withdraw`). Never withdraw one someone else asked; leave it and say so in your report.
 
 Ask with `ask_decision`: kind approval, subject plan, the project, tickets {{ticket}}, a one-line question, recommended Approve with why in recommendation, and why it matters. Leave the options out to offer Approve and Request changes. Asking is refused when a referenced repo file isn't on main yet; say so and stop.
 

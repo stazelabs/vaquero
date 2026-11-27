@@ -47,6 +47,7 @@ Each change an agent makes records where it came from, as the client reports it:
 | `save_plan` | Write or revise a plan: `key`, `body` (the whole text) and `revision`, the one you read (leave it out only for a ticket's first plan); a stale revision is refused |
 | `ask_decision` | Park a [decision](/help/agent-workflow#decisions): `project`, `kind` (`question`, `approval` or `ruling`), `question`, and optionally `tickets`, `subject` (an approval's `plan`, `merge` or `release`), `options` (each a `label` and `tradeoff`), `recommended` (the label of the option you recommend), `recommendation` (why), `why` and `run`. A ruling is your own call, recorded answered: give `answer` (an option's label, or words) and `note` |
 | `answer_decision` | Relay the owner's answer: `id`, `option` or `text`, optionally `note`, and `words`, the owner's own, quoted. The answer is recorded as relayed by the agent `vaquero mcp --agent NAME` (or `Vaquero-Agent`) names; without an agent, or without `words`, it is refused. An agent never answers as itself |
+| `withdraw_decision` | Withdraw an open decision: `id`. Recorded as the agent `vaquero mcp --agent NAME` (or `Vaquero-Agent`) names; only who asked it, or the owner, can withdraw it |
 | `list_decisions` | Decisions, newest first: optionally `project`, `state`, `kind`, `ticket` and `limit` |
 | `link_tickets` | `key`, `kind` (`blocks`, `relates` or `duplicates`), `to` |
 | `unlink_tickets` | Remove a link: `link_id`, the id `get_ticket` lists on each link; answers `{"ok": true}` |
