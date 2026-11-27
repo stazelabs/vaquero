@@ -41,11 +41,11 @@ The owner's answer, in their own words: answering the last question is a binary 
 ### Data
 
 - Migration `0016_hold.sql` adds `decisions.held` (INTEGER, 0 or 1, default 0). Data survives upgrades; the column is additive.
-- The `0.1.11` (or next) upgrade fixture carries a held question and a held approval (`coreseed`).
+- `coreseed` gains a held question and a held approval, so the next release's fixture (`make fixture` at release) carries them; released fixtures are never touched.
 
 ### Core
 
-- `Answer` gains `MoveOn bool`. False means hold when the pair applies, and the plain answer of today when it doesn't (`held` stays 0). A caller that doesn't send it gets today's behaviour, except for the approvals listed under "When the pair shows", where an answer without `MoveOn` holds. See the ruling below.
+- `Answer` gains `Hold bool` (amended at planning: Go's zero value can't tell an unsent move-on from a false one). False is today's behaviour, moving on; true holds where the pair applies and is refused elsewhere ("Only an answer that moves something on can be held."). Ruling 1, that an unsaid choice holds, is applied by each surface (web, API, CLI, MCP) before it calls core.
 - **When the pair applies** (`core.MoveOnStep(decision, tickets) (Step, bool)`, also used by the templates to label the buttons):
   - A **question** on a project with the workflow on, when, after this answer, no other open question names the ticket, and the ticket is in a status of the backlog category. Step: move to the project's first todo status. With several tickets named, the step is for each named ticket that meets both conditions, and the button reads "move to Todo" when any does.
   - A **plan approval** answered Approve, workflow on. Step: none to write; readiness counts the approval only when it isn't held. Label "build it".
@@ -53,7 +53,7 @@ The owner's answer, in their own words: answering the last question is a binary 
   - The pair needs the workflow on for every kind: workflow off behaves exactly as before (CLAUDE.md), so its answers never hold and it has no On hold entries.
   - An open plan approval on the ticket doesn't stop a question's move-on: the ticket still goes to Todo, and the queue leaves it out because its approval is already asked.
   - Any other answer (Request changes, a ruling, a workflow-off project) shows one button per option, as today.
-- `AnswerDecision` with the pair applying and `MoveOn` true writes the answer and, for a question, moves each qualifying ticket to Todo (version raised, `status_changed_at` set, end of column), in one transaction and one `decision.answered` event. Its payload gains `moved: [{ticket_id, from_status, to_status}]` and `held: false`. With `MoveOn` false it writes `held = 1` and `held: true`. The ticket's history shows the move through the event's `ticket_ids` (`event_tickets`), worded "answered … and moved VAQ-N to Todo".
+- `AnswerDecision` with the pair applying and `Hold` false writes the answer and, for a question, moves each qualifying ticket to Todo (version raised, `status_changed_at` set, end of column), in one transaction and one `decision.answered` event. Its payload gains `moved: [{ticket_id, from_status, to_status}]` and `held: false`. With `Hold` true it writes `held = 1` and `held: true`. The ticket's history shows the move through the event's `ticket_ids` (`event_tickets`), worded "answered … and moved VAQ-N to Todo".
 - `GoDecision(ctx, owner, decisionID, by Answer-like relay fields)` clears `held`, and for a question takes the step as it stands now: tickets still in a backlog-group status move to Todo, and tickets the owner moved meanwhile are left alone. It writes one `decision.resumed` event (payload `decision_id`, `kind`, `moved`). It follows the answer's rules: owner only; a relay through MCP needs `--agent` and the owner's words; an archived project refuses. It refuses a decision that isn't answered and held: "That isn't on hold."
 - Go carries no option. Relayed, its words are the owner's instruction quoted ("go ahead"), required as for an answer.
 - Go re-checks nothing for a merge or release approval: the asking agent checks the branch before acting, as it does today (merge and release approvals pin the branch head from run C, VAQ-137).
