@@ -10,6 +10,10 @@ Type in the search box at the top of any page (press `/` to jump to it) and pres
 
 The page shows the best 50. When more tickets match, it says so ("Showing 50 of 73 matching tickets"): add words to narrow the search.
 
+## Finding a ticket by its key
+
+Type a ticket's key, such as `VAQ-12` (any case, leading zeros allowed), or its number, such as `12`, and that ticket comes first, ahead of the tickets whose words match. A key also finds a ticket under a key it had before it moved to another project, and finds tickets in archived projects. A bare number lists the tickets with that number in every project that isn't archived, by project key. A key no ticket has is searched for as words. Each ticket is listed once and counted once.
+
 ## Help articles
 
 The same search looks through these help articles too. When any match, they show in a Help section above the tickets, at most five of them. An article matches when every word you typed is in its title, its one-line summary or its section headings; the article text itself isn't searched. A word in the title counts most, then a heading, then the summary. When a heading is where the words were found, the result names it and opens the article at that heading.

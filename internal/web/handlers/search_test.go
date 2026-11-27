@@ -18,6 +18,21 @@ func TestSearchPage(t *testing.T) {
 	contains(t, e.Client().Get("/search").Body, `name="q"`)
 }
 
+// VAQ-223: a ticket's key or number finds it, first.
+func TestSearchByKey(t *testing.T) {
+	e := webtest.New(t)
+	p := project(t, e)
+	ticket(t, e, p, core.TicketInput{Title: "Alpha"})
+	ticket(t, e, p, core.TicketInput{Title: "Beta"})
+	for _, q := range []string{"VAQ-2", "vaq-002", "2"} {
+		page := e.Client().Get("/search?q=" + url.QueryEscape(q)).Body
+		contains(t, page, `href="/t/VAQ-2"`, "Beta")
+		if strings.Contains(page, `href="/t/VAQ-1"`) {
+			t.Errorf("%q lists VAQ-1", q)
+		}
+	}
+}
+
 // Review Focus 1.
 func TestSearchOddInput(t *testing.T) {
 	e := webtest.New(t)

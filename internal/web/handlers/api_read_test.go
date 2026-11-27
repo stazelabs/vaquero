@@ -146,6 +146,21 @@ func TestAPISearchTotalHeader(t *testing.T) {
 	}
 }
 
+// VAQ-223: a key hit is first and counted once in Vaquero-Total.
+func TestAPISearchByKeyTotal(t *testing.T) {
+	e, c, tok := apiWorld(t)
+	p, _ := e.Deps.R.GetProjectByKey(bg, "VAQ")
+	for range 3 {
+		ticket(t, e, p, core.TicketInput{Title: "Widget"})
+	}
+	r := c.API("GET", "/api/v1/search?q=VAQ-5", tok, nil)
+	var hits []api.SearchHit
+	decode(t, r.Body, &hits)
+	if r.Status != 200 || len(hits) == 0 || hits[0].Key != "VAQ-5" || r.Header.Get("Vaquero-Total") != fmt.Sprint(len(hits)) {
+		t.Fatalf("%d, %+v, Vaquero-Total %q", r.Status, hits, r.Header.Get("Vaquero-Total"))
+	}
+}
+
 func TestAPIEventsAfter(t *testing.T) {
 	_, c, tok := apiWorld(t)
 	var all []api.Event

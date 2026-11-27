@@ -63,6 +63,12 @@ m%[1]d AS (
 // terms themselves are always bound parameters.
 func searchSQL(n int) string {
 	var b strings.Builder
+	writeScored(&b, n)
+	return finishSearchSQL(&b)
+}
+
+// writeScored writes the CTEs up to and including scored.
+func writeScored(b *strings.Builder, n int) {
 	b.WriteString("WITH")
 	for i := range n {
 		if i > 0 {
@@ -72,20 +78,23 @@ func searchSQL(n int) string {
 	}
 	b.WriteString(",\nscored AS (SELECT m0.ticket_id, m0.w")
 	for i := 1; i < n; i++ {
-		fmt.Fprintf(&b, " + m%d.w", i)
+		fmt.Fprintf(b, " + m%d.w", i)
 	}
 	b.WriteString(" AS score FROM m0")
 	for i := 1; i < n; i++ {
-		fmt.Fprintf(&b, " JOIN m%d USING (ticket_id)", i)
+		fmt.Fprintf(b, " JOIN m%d USING (ticket_id)", i)
 	}
 	b.WriteString(")")
+}
+
+func finishSearchSQL(b *strings.Builder) string {
 	// top ranks, counts and cuts; the snippets are made only for the rows
 	// it keeps. The snippet comes from the description when it matches,
 	// else the best matching live comment, else the description's opening
 	// (a title hit never repeats the title). Comment snippets are made in
 	// one pass over comments_fts for the kept tickets, the best per ticket
 	// by bm25 (VAQ-133), not by a MATCH run again for each row.
-	fmt.Fprintf(&b, `,
+	fmt.Fprintf(b, `,
 top AS MATERIALIZED (
     SELECT t.rowid, t.id, t.body, p.id AS project_id, p.name AS project_name, p.icon_kind, p.icon_glyph, p.key AS project_key, t.number, t.title, s.name AS status_name,
            s.category AS status_category, x.score, t.updated_at, count(*) OVER () AS total
@@ -118,6 +127,49 @@ FROM top
 LEFT JOIN csnip cs ON cs.ticket_id = top.id
 ORDER BY top.score DESC, top.updated_at DESC, top.number;`, snippetLen)
 	return b.String()
+}
+
+// SearchMatching answers which of the given ticket ids the terms match, by
+// the same rule as SearchTickets (every term somewhere in the ticket), for
+// a few ids, so a key hit's overlap with the text matches is read exactly.
+func SearchMatching(ctx context.Context, db *sql.DB, terms, ids []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	if len(terms) == 0 || len(ids) == 0 {
+		return out, nil
+	}
+	var b strings.Builder
+	writeScored(&b, len(terms))
+	b.WriteString("\nSELECT ticket_id FROM scored WHERE ticket_id IN (?" + strings.Repeat(",?", len(ids)-1) + ")")
+	args := make([]any, 0, 3*len(terms)+len(ids))
+	for _, t := range terms {
+		args = append(args, "title : "+t, "body : "+t, t)
+	}
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	rows, err := db.QueryContext(ctx, b.String(), args...)
+	if err != nil {
+		return nil, fmt.Errorf("search: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("search: %w", err)
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
+// SnippetOpening is a description's opening as a search snippet: the
+// first snippetLen characters, with an ellipsis when cut.
+func SnippetOpening(body string) string {
+	r := []rune(body)
+	if len(r) > snippetLen {
+		return string(r[:snippetLen]) + "…"
+	}
+	return body
 }
 
 // SearchTickets finds the tickets in which every term matches somewhere in

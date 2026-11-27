@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -13,6 +14,7 @@ import (
 
 	"github.com/stazelabs/vaquero/internal/core"
 	appdb "github.com/stazelabs/vaquero/internal/db"
+	"github.com/stazelabs/vaquero/internal/db/gen"
 )
 
 // maxTerms bounds how many words of a long query are searched for.
@@ -91,14 +93,46 @@ func Run(ctx context.Context, db *sql.DB, typed string, limit int64) (Result, er
 	if len(terms) == 0 {
 		return Result{}, nil
 	}
-	rows, err := appdb.SearchTickets(ctx, db, terms, limit)
+	keyHits, err := keyHits(ctx, db, typed)
 	if err != nil {
 		return Result{}, err
 	}
-	res := Result{Hits: make([]Hit, len(rows))}
-	for i, r := range rows {
-		res.Hits[i] = Hit{
-			Key:      core.TicketKey{Project: r.ProjectKey, Number: r.Number}.String(),
+	rows, err := appdb.SearchTickets(ctx, db, terms, limit+int64(len(keyHits)))
+	if err != nil {
+		return Result{}, err
+	}
+	var res Result
+	var textTotal int
+	for _, r := range rows {
+		textTotal = int(r.Total)
+	}
+	// The key hits come first, once; the text matches follow without them.
+	var ids []string
+	for _, k := range keyHits {
+		res.Hits = append(res.Hits, k.hit)
+		ids = append(ids, k.id)
+	}
+	matched, err := appdb.SearchMatching(ctx, db, terms, ids)
+	if err != nil {
+		return Result{}, err
+	}
+	res.Total = textTotal
+	for _, k := range keyHits {
+		if !matched[k.id] {
+			res.Total++
+		}
+	}
+	isKey := map[string]bool{}
+	for _, k := range keyHits {
+		isKey[k.hit.Key] = true
+	}
+	for _, r := range rows {
+		key := core.TicketKey{Project: r.ProjectKey, Number: r.Number}.String()
+		if isKey[key] {
+			continue
+		}
+		res.Hits = append(res.Hits, Hit{
+			Key:      key,
 			Title:    r.Title,
 			Status:   r.StatusName,
 			Category: r.StatusCategory,
@@ -109,10 +143,58 @@ func Run(ctx context.Context, db *sql.DB, typed string, limit int64) (Result, er
 			ProjectName: r.ProjectName,
 			IconKind:    r.IconKind,
 			IconGlyph:   r.IconGlyph,
-		}
-		res.Total = int(r.Total)
+		})
+	}
+	if int64(len(res.Hits)) > limit {
+		res.Hits = res.Hits[:limit]
 	}
 	return res, nil
+}
+
+type keyHit struct {
+	id  string
+	hit Hit
+}
+
+// keyHits reads the tickets a typed ticket key (any case, leading zeros,
+// an old key) or bare number names. An explicit key finds a ticket in an
+// archived project too; a bare number lists non-archived projects only.
+func keyHits(ctx context.Context, db *sql.DB, typed string) ([]keyHit, error) {
+	typed = strings.TrimSpace(norm.NFC.String(typed))
+	q := gen.New(db)
+	var out []keyHit
+	add := func(id, title, body, status, category, pid, pkey, pname, kind, glyph string, n int64) {
+		for _, o := range out {
+			if o.id == id {
+				return
+			}
+		}
+		out = append(out, keyHit{id: id, hit: Hit{
+			Key: core.TicketKey{Project: pkey, Number: n}.String(), Title: title, Status: status, Category: category,
+			Snippet:   parts(appdb.SnippetOpening(body)),
+			ProjectID: pid, ProjectKey: pkey, ProjectName: pname, IconKind: kind, IconGlyph: glyph,
+		}})
+	}
+	if k, ok := core.ParseTicketKey(typed); ok {
+		rows, err := q.SearchKeyHits(ctx, gen.SearchKeyHitsParams{ProjectKey: k.Project, Number: k.Number})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			add(r.ID, r.Title, r.Body, r.StatusName, r.StatusCategory, r.ProjectID, r.ProjectKey, r.ProjectName, r.IconKind, r.IconGlyph, r.Number)
+		}
+		return out, nil
+	}
+	if n, err := strconv.ParseInt(typed, 10, 64); err == nil && n > 0 && !strings.ContainsFunc(typed, func(r rune) bool { return r < '0' || r > '9' }) {
+		rows, err := q.SearchNumberHits(ctx, n)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			add(r.ID, r.Title, r.Body, r.StatusName, r.StatusCategory, r.ProjectID, r.ProjectKey, r.ProjectName, r.IconKind, r.IconGlyph, r.Number)
+		}
+	}
+	return out, nil
 }
 
 // parts splits a snippet at its \x02 (start) and \x03 (end) markers.
