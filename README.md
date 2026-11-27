@@ -14,7 +14,7 @@ Status: v0.1.8, an early release. Local mode, for one person on their own machin
 
 (`brew install stazelabs/vaquero/vaquero` does the first two in one step.)
 
-Upgrade with `brew upgrade vaquero`; the next command restarts the server on the new version, after snapshotting the database if its layout changes. Release archives for macOS and Linux, with `checksums.txt`, are on the releases page. `vaquero docs installing-and-upgrading` has the details.
+Upgrade with `brew upgrade vaquero`; the next command restarts the server on the new version, after snapshotting the database if its layout changes. Release archives for macOS and Linux, with `checksums.txt`, are on the releases page. On Windows, Vaquero runs under WSL 2. `vaquero docs installing-and-upgrading` has the details.
 
 ## Build from source
 

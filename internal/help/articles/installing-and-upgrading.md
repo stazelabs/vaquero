@@ -4,7 +4,7 @@ section: getting-started
 summary: Installing Vaquero with Homebrew or from a release archive, keeping it running, and upgrading without losing anything.
 order: 2
 ---
-Vaquero is one program, `vaquero`, for macOS and Linux, on Intel or ARM.
+Vaquero is one program, `vaquero`, for macOS and Linux, on Intel or ARM. On Windows it runs under WSL 2 (see [On Windows](#on-windows)).
 
 ## Installing with Homebrew
 
@@ -79,6 +79,25 @@ On Linux without Homebrew, download the archive for your machine from the releas
     sha256sum --ignore-missing -c checksums.txt
     tar -xzf vaquero_0.1.0_linux_amd64.tar.gz
     install vaquero ~/.local/bin/
+
+## On Windows
+
+Vaquero has no native Windows build. It runs in a Linux distribution under WSL 2, the Windows Subsystem for Linux, and you use it from Windows through your browser.
+
+1. Install WSL with a Linux distribution. In PowerShell opened as administrator, run `wsl --install`, then restart. It installs WSL 2 with Ubuntu, unless you name another distribution with `-d`.
+2. Inside the distribution, install Vaquero exactly as on Linux: with Homebrew, or from the Linux release archive.
+3. Open `http://localhost:7878` in a Windows browser. WSL forwards `localhost` from Windows to the distribution (its `localhostForwarding` setting is on by default), and Vaquero accepts both `localhost` and `127.0.0.1`.
+
+Keep the data directory in the Linux file system, which is where the default puts it (`~/.local/share/vaquero`). Don't set `VQ_DATA_DIR` to a path under `/mnt/c` or another Windows drive: Microsoft advises keeping files on the Linux side for speed, and Vaquero's lock file and SQLite database rely on Linux file system behaviour that a mounted Windows drive may not give.
+
+`brew services` needs systemd, which a WSL distribution doesn't run unless you turn it on. In the distribution, add these lines to `/etc/wsl.conf`:
+
+    [boot]
+    systemd=true
+
+Then run `wsl --shutdown` in PowerShell and open the distribution again. Without systemd, every `vaquero` command still starts the server when it isn't running, as it does without brew services.
+
+An agent that runs in Windows can reach the API at `http://localhost:7878` as well. For an MCP client that runs inside WSL, run `vaquero mcp` there, as in [Connecting an agent](#connecting-an-agent).
 
 ## Upgrading
 
