@@ -134,9 +134,15 @@ type linearProject struct {
 	touched  bool // the import wrote to it
 }
 
+// importFlags registers import's flags on c: --project, which only import
+// linear reads (VAQ-198: also the valued names for splitVerb).
+func importFlags(c *cmd) *string {
+	return c.fs.String("project", "", "the project to import into, new or empty")
+}
+
 func cmdImportLinear(ctx context.Context, stdout, stderr io.Writer, args []string) int {
 	c := newCmd(stdout, stderr, linearUsage)
-	project := c.fs.String("project", "", "the project to import into, new or empty")
+	project := importFlags(c)
 	pos, err := c.parse(args, 1, 1)
 	if err != nil {
 		return c.finish(err)

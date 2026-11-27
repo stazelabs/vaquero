@@ -95,7 +95,7 @@ func (c *cmd) parse(args []string, min, max int) ([]string, error) {
 	var pos []string
 	for {
 		if err := c.fs.Parse(args); err != nil {
-			return nil, usageError{usage: c.usage, hint: dashHint}
+			return nil, usageError{usage: c.usage, hint: flagHint(err)}
 		}
 		args = c.fs.Args()
 		if len(args) == 0 {
@@ -109,6 +109,57 @@ func (c *cmd) parse(args []string, min, max int) ([]string, error) {
 		return nil, usageError{usage: c.usage}
 	}
 	return pos, nil
+}
+
+// flagHint words the flag package's refusal: an unknown flag is named, the
+// other refusals keep their text with the flag spelled --x, and the dash
+// hint follows.
+func flagHint(err error) string {
+	msg := err.Error()
+	hint := strings.ToUpper(dashHint[:1]) + dashHint[1:]
+	if name, ok := strings.CutPrefix(msg, "flag provided but not defined: -"); ok {
+		return "Unknown flag --" + strings.TrimLeft(name, "-") + ". " + hint
+	}
+	// "flag needs an argument: -x" and `invalid value "v" for flag -x: why`.
+	if i := strings.Index(msg, ": -"); i >= 0 && !strings.HasPrefix(msg[i+2:], "--") {
+		msg = msg[:i+2] + "-" + msg[i+2:]
+	}
+	if i := strings.Index(msg, " for flag -"); i >= 0 && !strings.HasPrefix(msg[i+10:], "--") {
+		msg = msg[:i+10] + "-" + msg[i+10:]
+	}
+	return strings.ToUpper(msg[:1]) + msg[1:] + ". " + hint
+}
+
+// valuedFlags names the flags of fs that take a value: every flag whose
+// Value isn't a boolean one (VAQ-198).
+func valuedFlags(fs *flag.FlagSet) []string {
+	var names []string
+	fs.VisitAll(func(f *flag.Flag) {
+		if b, ok := f.Value.(interface{ IsBoolFlag() bool }); ok && b.IsBoolFlag() {
+			return
+		}
+		names = append(names, f.Name)
+	})
+	return names
+}
+
+// escapeControls rewrites DEL and U+0080 to U+009F in encoded JSON as \u
+// escapes (VAQ-215): Go's encoder leaves them raw. Only a C2 lead byte
+// followed by 80 to 9F is rewritten, so no other character's bytes change.
+func escapeControls(b []byte) []byte {
+	out := make([]byte, 0, len(b))
+	for i := 0; i < len(b); i++ {
+		switch {
+		case b[i] == 0x7f:
+			out = append(out, `\u007f`...)
+		case b[i] == 0xC2 && i+1 < len(b) && b[i+1] >= 0x80 && b[i+1] <= 0x9F:
+			out = append(out, fmt.Sprintf(`\u%04x`, b[i+1])...)
+			i++
+		default:
+			out = append(out, b[i])
+		}
+	}
+	return out
 }
 
 // splitVerb finds a noun's sub-verb after leading flags (VAQ-192: flags may
@@ -328,7 +379,7 @@ func (c *cmd) tellUpgrade() {
 func (c *cmd) emit(v any, human func()) {
 	if c.jsonOut {
 		b, _ := json.MarshalIndent(v, "", "  ")
-		fmt.Fprintln(c.stdout, string(b))
+		fmt.Fprintln(c.stdout, string(escapeControls(b)))
 		return
 	}
 	human()
@@ -359,7 +410,7 @@ func (c *cmd) finish(err error) int {
 		switch {
 		case len(apiErr.Current) == 0:
 		case c.jsonOut:
-			fmt.Fprintln(c.stdout, string(apiErr.Current))
+			fmt.Fprintln(c.stdout, string(escapeControls(apiErr.Current)))
 		case c.printCurrent != nil:
 			c.printCurrent(apiErr.Current)
 		default:

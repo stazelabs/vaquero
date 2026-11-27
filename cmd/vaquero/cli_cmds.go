@@ -492,31 +492,55 @@ func linkWords(l api.Link) string {
 	return out[l.Kind]
 }
 
+// ticketOpts are the flags of ticket's show, new, edit, move and transfer.
+type ticketOpts struct {
+	title, body, status, prio, parent, milestone, assignee, tier, model *string
+	tags, addTags, removeTags                                           *stringList
+	version                                                             *int64
+}
+
+// ticketFlags registers them on c (VAQ-198: the one list, which also gives
+// splitVerb its valued names).
+func ticketFlags(c *cmd) ticketOpts {
+	f := ticketOpts{
+		title:     c.fs.String("title", "", "title"),
+		body:      c.fs.String("body", "", "description (- reads standard input)"),
+		status:    c.fs.String("status", "", "status name"),
+		prio:      c.fs.String("priority", "", "none, urgent, high, medium or low"),
+		parent:    c.fs.String("parent", "", "parent ticket key"),
+		milestone: c.fs.String("milestone", "", "milestone name"),
+		assignee:  c.fs.String("assignee", "", "assignee name"),
+		tier:      c.fs.String("tier", "", "design, light, standard or heavy; empty clears it"),
+		model:     c.fs.String("model", "", "exact model id; empty for the tier map's choice"),
+		tags:      new(stringList), addTags: new(stringList), removeTags: new(stringList),
+	}
+	c.fs.Var(f.tags, "tag", "tag (repeat for more)")
+	c.fs.Var(f.addTags, "add-tag", "add a tag (repeatable)")
+	c.fs.Var(f.removeTags, "remove-tag", "remove a tag (repeatable)")
+	f.version = c.fs.Int64("version", 0, "refuse the edit if the ticket changed since this version")
+	return f
+}
+
+// ticketValued names ticket's flags that take a value.
+func ticketValued() []string {
+	c := newCmd(io.Discard, io.Discard, "")
+	ticketFlags(c)
+	return valuedFlags(c.fs)
+}
+
 func cmdTicket(ctx context.Context, stdout, stderr io.Writer, args []string) int {
 	const usage = "vaquero ticket show TICKET | new KEY TITLE [fields] | edit TICKET [fields] [--add-tag T] [--remove-tag T] [--version N] | move TICKET STATUS | transfer TICKET KEY [--version N] | link TICKET blocks|relates|duplicates OTHER | unlink TICKET OTHER"
 	// link and unlink have their own flag sets; the other verbs read
 	// theirs below, from anywhere among the arguments.
-	switch verb, rest := splitVerb(args, "title", "body", "status", "priority", "parent", "milestone", "assignee", "tag", "add-tag", "remove-tag", "version", "tier", "model"); verb {
+	switch verb, rest := splitVerb(args, ticketValued()...); verb {
 	case "link":
 		return cmdTicketLink(ctx, stdout, stderr, rest)
 	case "unlink":
 		return cmdTicketUnlink(ctx, stdout, stderr, rest)
 	}
 	c := newCmd(stdout, stderr, usage)
-	title := c.fs.String("title", "", "title")
-	body := c.fs.String("body", "", "description (- reads standard input)")
-	status := c.fs.String("status", "", "status name")
-	prio := c.fs.String("priority", "", "none, urgent, high, medium or low")
-	parent := c.fs.String("parent", "", "parent ticket key")
-	milestone := c.fs.String("milestone", "", "milestone name")
-	assignee := c.fs.String("assignee", "", "assignee name")
-	tier := c.fs.String("tier", "", "design, light, standard or heavy; empty clears it")
-	model := c.fs.String("model", "", "exact model id; empty for the tier map's choice")
-	var tags, addTags, removeTags stringList
-	c.fs.Var(&tags, "tag", "tag (repeat for more)")
-	c.fs.Var(&addTags, "add-tag", "add a tag (repeatable)")
-	c.fs.Var(&removeTags, "remove-tag", "remove a tag (repeatable)")
-	version := c.fs.Int64("version", 0, "refuse the edit if the ticket changed since this version")
+	f := ticketFlags(c)
+	title, body, status, prio, parent, milestone, assignee, tier, model, version := f.title, f.body, f.status, f.prio, f.parent, f.milestone, f.assignee, f.tier, f.model, f.version
 	pos, err := c.parse(args, 2, 3)
 	if err != nil {
 		return c.finish(err)
@@ -547,13 +571,13 @@ func cmdTicket(ctx context.Context, stdout, stderr io.Writer, args []string) int
 			b["priority"] = p
 		}
 		if c.set("tag") {
-			b["tags"] = []string(tags)
+			b["tags"] = []string(*f.tags)
 		}
-		if len(addTags) > 0 {
-			b["add_tags"] = []string(addTags)
+		if len(*f.addTags) > 0 {
+			b["add_tags"] = []string(*f.addTags)
 		}
-		if len(removeTags) > 0 {
-			b["remove_tags"] = []string(removeTags)
+		if len(*f.removeTags) > 0 {
+			b["remove_tags"] = []string(*f.removeTags)
 		}
 		return b, nil
 	}

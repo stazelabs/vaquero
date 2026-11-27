@@ -41,10 +41,12 @@ const importFile = "vaquero.import.db"
 // (no cleanup) leaves import.pending for the next import or serve
 // (cleanPending).
 func cmdImport(ctx context.Context, stdout, stderr io.Writer, args []string) int {
-	if verb, rest := splitVerb(args, "project"); verb == "linear" {
+	c := newCmd(stdout, stderr, "vaquero import FILE")
+	importFlags(c)
+	if verb, rest := splitVerb(args, valuedFlags(c.fs)...); verb == "linear" {
 		return cmdImportLinear(ctx, stdout, stderr, rest)
 	}
-	c := newCmd(stdout, stderr, "vaquero import FILE")
+	c = newCmd(stdout, stderr, "vaquero import FILE")
 	pos, err := c.parse(args, 1, 1)
 	if err != nil {
 		return c.finish(err)

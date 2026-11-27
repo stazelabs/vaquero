@@ -31,7 +31,9 @@ type attachSource struct {
 // cmdAttachment is vaquero attachment new|list|delete|move.
 func cmdAttachment(ctx context.Context, stdout, stderr io.Writer, args []string) int {
 	const usage = "vaquero attachment new TICKET FILE... [--name NAME] | list TICKET | delete ID | move --to sqlite|dir|s3 [--delete-old]"
-	verb, rest := splitVerb(args, "name", "to")
+	c := newCmd(stdout, stderr, usage)
+	attachmentFlags(c)
+	verb, rest := splitVerb(args, valuedFlags(c.fs)...)
 	switch verb {
 	case "new":
 		return cmdAttachNew(ctx, stdout, stderr, rest)
@@ -42,7 +44,29 @@ func cmdAttachment(ctx context.Context, stdout, stderr io.Writer, args []string)
 	case "move":
 		return cmdAttachmentsMove(ctx, stdout, stderr, rest)
 	}
-	return newCmd(stdout, stderr, usage).finish(usageError{usage: usage})
+	// No verb: an unknown flag is named, else the usage.
+	_, err := c.parse(args, 0, -1)
+	if err == nil {
+		err = usageError{usage: usage}
+	}
+	return c.finish(err)
+}
+
+// attachmentFlags registers the flags of every attachment verb on c; the
+// verbs register their own (attachNewFlags, attachMoveFlags), and this is
+// the union that gives splitVerb its valued names (VAQ-198).
+func attachmentFlags(c *cmd) {
+	attachNewFlags(c)
+	attachMoveFlags(c)
+}
+
+func attachNewFlags(c *cmd) *string {
+	return c.fs.String("name", "", "the file's name, for standard input")
+}
+
+func attachMoveFlags(c *cmd) (to *string, deleteOld *bool) {
+	return c.fs.String("to", "", "the storage to move to: sqlite, dir or s3"),
+		c.fs.Bool("delete-old", false, "delete the old copies once the move is done")
 }
 
 // cmdAttachNew is vaquero attachment new TICKET FILE...: upload each file and
@@ -50,7 +74,7 @@ func cmdAttachment(ctx context.Context, stdout, stderr io.Writer, args []string)
 func cmdAttachNew(ctx context.Context, stdout, stderr io.Writer, args []string) int {
 	const usage = "vaquero attachment new TICKET FILE... [--name NAME]  (FILE - reads standard input; it needs --name)"
 	c := newCmd(stdout, stderr, usage)
-	name := c.fs.String("name", "", "the file's name, for standard input")
+	name := attachNewFlags(c)
 	pos, err := c.parse(args, 2, -1)
 	var sources []attachSource
 	if err == nil {

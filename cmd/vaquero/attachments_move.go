@@ -102,8 +102,7 @@ var moveSnapshot = appdb.SnapshotNext
 // copied: the server makes them again on demand.
 func cmdAttachmentsMove(ctx context.Context, stdout, stderr io.Writer, args []string) int {
 	c := newCmd(stdout, stderr, moveUsage)
-	to := c.fs.String("to", "", "the storage to move to: sqlite, dir or s3")
-	deleteOld := c.fs.Bool("delete-old", false, "delete the old copies once the move is done")
+	to, deleteOld := attachMoveFlags(c)
 	if _, err := c.parse(args, 0, 0); err != nil {
 		return c.finish(err)
 	}

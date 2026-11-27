@@ -162,3 +162,22 @@ func TestFileStripsControlsOnATerminal(t *testing.T) {
 		t.Fatalf("json: %v %+v", err, f)
 	}
 }
+
+// VAQ-215: --json leaves DEL and C1 as escapes, never raw, and decodes exact.
+func TestFileJSONHasNoRawC1(t *testing.T) {
+	cliEnv(t)
+	mustCLI(t, "ticket", "new", "VAQ", "Board")
+	r := gittest.Repo(t)
+	const raw = "a\u009bb\x7fc é—\n"
+	r.WriteCommit("docs/x.txt", raw, "Add (VAQ-1)")
+	mustCLI(t, "project", "edit", "VAQ", "--repo", r.Dir)
+
+	out := mustCLI(t, "file", "VAQ", "docs/x.txt", "--json")
+	if strings.ContainsRune(out, 0x7f) || strings.Contains(out, "\u009b") {
+		t.Fatalf("raw control in %q", out)
+	}
+	var f api.File
+	if err := json.Unmarshal([]byte(out), &f); err != nil || f.Text == nil || *f.Text != raw {
+		t.Fatalf("json: %v %+v", err, f)
+	}
+}
