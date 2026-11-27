@@ -168,7 +168,9 @@ func TestInbox(t *testing.T) {
 
 				// Dismiss hides the lapse, and it stays hidden.
 				p.until(`!!document.querySelector("[data-lapse] [data-dismiss]:not([hidden])")`)
-				p.click(`[data-lapse] [data-dismiss]`)
+				// Found and clicked in one step: the withdrawal's refreshes
+				// may still replace the inbox between a query and a click.
+				eval[bool](p, `(document.querySelector("[data-lapse] [data-dismiss]").click(), true)`)
 				p.until(`document.querySelector("[data-lapse]").hidden && document.querySelector('[data-inbox-group="check"]').hidden`)
 				p.goTo("/inbox")
 				p.until(`document.querySelector("[data-lapse]").hidden && document.querySelector('[data-inbox-group="check"]').hidden`)
@@ -348,4 +350,89 @@ func TestInboxBadgeIsLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.until(badge + ` === "1"`)
+}
+
+// VAQ-219: a refresh replaces the card while its answer is on its way,
+// and core then refuses the answer (the decision was withdrawn meanwhile).
+// The refusal lands on the live card, not the copy the refresh took out,
+// and that card takes the focus; the next answer moves focus as usual.
+// The stream is refused, so the withdrawal doesn't refresh the card away.
+func TestInboxLateRefusalShows(t *testing.T) {
+	env, qs, _ := inboxFixture(t)
+	p := open(t, env, 1280, 900)
+	p.srv.failWhen(func(r *http.Request) bool { return r.URL.Path == "/events/stream" })
+	p.goTo("/inbox")
+	p.until(`document.querySelectorAll("[data-inbox] [data-decision]").length === 4`)
+	answer := "/inbox/" + qs[0].ID + "/answer"
+	release := p.srv.holdWhen(t, func(r *http.Request) bool { return r.Method == "POST" && r.URL.Path == answer })
+	card := js(cardSel(qs[0].ID))
+	eval[bool](p, `(window.vqOld = document.querySelector(`+card+`), true)`)
+	p.click(cardSel(qs[0].ID) + ` button[value="Yes"]`)
+	p.until(`document.querySelector(` + card + ` + " form").classList.contains("htmx-request")`)
+	eval[bool](p, `(htmx.trigger(document.getElementById("inbox"), "vq:change"), true)`)
+	p.until(`!!document.querySelector(` + card + `) && document.querySelector(` + card + `) !== window.vqOld`)
+	if err := env.Deps.Core.WithdrawDecision(context.Background(), env.Deps.Actor.ID, qs[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	p.until(`(document.querySelector(` + js(cardSel(qs[0].ID)+" [data-card-error]") + `) || {}).textContent === "This decision was withdrawn."`)
+	p.until(`document.activeElement === document.querySelector(` + card + `)`)
+
+	p.click(cardSel(qs[1].ID) + ` button[value="Left"]`)
+	p.until(`!document.querySelector(` + js(cardSel(qs[1].ID)) + `)`)
+	p.until(`document.activeElement === document.querySelector(` + js(cardSel(qs[2].ID)) + `)`)
+}
+
+// VAQ-219: as above, but the refresh came after the withdrawal, so no
+// copy of the card is left: the refusal's sentence is a toast, and the
+// next answer moves focus as usual.
+func TestInboxLateRefusalWithoutItsCard(t *testing.T) {
+	env, qs, _ := inboxFixture(t)
+	p := open(t, env, 1280, 900)
+	p.srv.failWhen(func(r *http.Request) bool { return r.URL.Path == "/events/stream" })
+	p.goTo("/inbox")
+	p.until(`document.querySelectorAll("[data-inbox] [data-decision]").length === 4`)
+	answer := "/inbox/" + qs[0].ID + "/answer"
+	release := p.srv.holdWhen(t, func(r *http.Request) bool { return r.Method == "POST" && r.URL.Path == answer })
+	card := js(cardSel(qs[0].ID))
+	p.click(cardSel(qs[0].ID) + ` button[value="Yes"]`)
+	p.until(`document.querySelector(` + card + ` + " form").classList.contains("htmx-request")`)
+	if err := env.Deps.Core.WithdrawDecision(context.Background(), env.Deps.Actor.ID, qs[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	eval[bool](p, `(htmx.trigger(document.getElementById("inbox"), "vq:change"), true)`)
+	p.until(`!document.querySelector(` + card + `)`)
+	release()
+	p.until(`!!document.getElementById("vq-toast") && document.getElementById("vq-toast").textContent.indexOf("This decision was withdrawn.") >= 0`)
+	if eval[bool](p, `!!document.querySelector(`+card+`)`) {
+		t.Fatal("the refused card came back")
+	}
+
+	p.click(cardSel(qs[1].ID) + ` button[value="Left"]`)
+	p.until(`!document.querySelector(` + js(cardSel(qs[1].ID)) + `)`)
+	p.until(`document.activeElement === document.querySelector(` + js(cardSel(qs[2].ID)) + `)`)
+}
+
+// VAQ-219: an answer whose request fails outright leaves its card, says
+// so in a toast, and forgets the focus it would have moved: the next
+// answer moves focus as usual.
+func TestInboxFailedAnswerClearsPending(t *testing.T) {
+	env, qs, _ := inboxFixture(t)
+	p := open(t, env, 1280, 900)
+	p.goTo("/inbox")
+	p.until(`document.querySelectorAll("[data-inbox] [data-decision]").length === 4`)
+	answer := "/inbox/" + qs[0].ID + "/answer"
+	p.srv.failWhen(func(r *http.Request) bool { return r.Method == "POST" && r.URL.Path == answer })
+	p.click(cardSel(qs[0].ID) + ` button[value="Yes"]`)
+	p.until(`!!document.getElementById("vq-toast") && document.getElementById("vq-toast").textContent.indexOf("The answer couldn't be sent. Try again.") >= 0`)
+	if !eval[bool](p, `!!document.querySelector(`+js(cardSel(qs[0].ID))+`)`) {
+		t.Fatal("the card left after a failed answer")
+	}
+	if d := decision(t, env, qs[0].ID); d.State != "open" {
+		t.Fatalf("question 1 is %s", d.State)
+	}
+	p.srv.failWhen(nil)
+	p.click(cardSel(qs[1].ID) + ` button[value="Left"]`)
+	p.until(`!document.querySelector(` + js(cardSel(qs[1].ID)) + `)`)
+	p.until(`document.activeElement === document.querySelector(` + js(cardSel(qs[2].ID)) + `)`)
 }

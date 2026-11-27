@@ -264,3 +264,66 @@ func TestConfirmSurvivesLiveRefresh(t *testing.T) {
 		t.Fatalf("confirm left %d attachments (%v)", len(as), err)
 	}
 }
+
+// VAQ-217: a form replaced while the dialog asks (by hand here; the busy
+// rule keeps a live refresh off while the dialog is open). Confirm submits
+// the replacement, found by its action, with the button of the same name
+// and value; when the replacement has no such button, it says the item
+// changed and posts nothing.
+func TestConfirmReplacedFormFallback(t *testing.T) {
+	for _, keep := range []bool{true, false} {
+		name := "button gone"
+		if keep {
+			name = "same button"
+		}
+		t.Run(name, func(t *testing.T) {
+			env, f, id := confirmFixture(t)
+			p := open(t, env, 1280, 800)
+			p.goTo("/t/WEB-1")
+			// No page's confirm form has a named button yet: give Delete one.
+			eval[bool](p, `(function () {
+				var b = document.querySelector(`+js(deleteButton)+`);
+				b.name = "go";
+				b.value = "yes";
+				return true;
+			})()`)
+			p.recordSubmits()
+			before := f.events()
+			p.askDelete()
+			strip := ""
+			if !keep {
+				strip = `copy.querySelector("button").removeAttribute("name");`
+			}
+			eval[bool](p, `(function () {
+				var form = document.querySelector("form[data-confirm]");
+				var copy = form.cloneNode(true);
+				`+strip+`
+				form.replaceWith(copy);
+				return !form.isConnected && copy.isConnected;
+			})()`)
+			path := "POST /t/WEB-1/comments/" + id + "/delete"
+			if keep {
+				p.reloaded(func() { p.click("[data-confirm-ok]") },
+					`location.pathname === "/t/WEB-1" && !!document.getElementById("vq-toast") && document.getElementById("vq-toast").textContent.indexOf("Comment deleted.") >= 0`)
+				if n := p.srv.requests(path); n != 1 {
+					t.Fatalf("delete posted %d times, want 1", n)
+				}
+				if f.commentLive(id) || f.events() != before+1 {
+					t.Fatalf("comment live %v, events %d → %d; want deleted with one event", f.commentLive(id), before, f.events())
+				}
+				return
+			}
+			p.click("[data-confirm-ok]")
+			p.until(`!document.getElementById("vq-confirm").open && !!document.getElementById("vq-toast") && document.getElementById("vq-toast").textContent.indexOf("That item changed; try again.") >= 0`)
+			if n := eval[int](p, `window.vqPosts`); n != 0 {
+				t.Fatalf("Confirm submitted the copy without its button (%d submits)", n)
+			}
+			if n := p.srv.requests(path); n != 0 {
+				t.Fatalf("delete posted %d times, want none", n)
+			}
+			if !f.commentLive(id) || f.events() != before {
+				t.Fatalf("comment live %v, events %d → %d; want nothing changed", f.commentLive(id), before, f.events())
+			}
+		})
+	}
+}

@@ -486,6 +486,14 @@ window.vqDragging = false;
             submitter = buttons[i];
           }
         }
+        if (!submitter) {
+          // The button's name and value were part of the answer; without
+          // them the replacement would post something else (VAQ-217).
+          if (window.vqToast) {
+            window.vqToast("That item changed; try again.");
+          }
+          return;
+        }
       } else if (p.submitter) {
         submitter = form.querySelector('button[type="submit"], button:not([type])');
       }
@@ -1251,7 +1259,9 @@ window.vqFocusTarget = function (card) {
 // after. So the cards are remembered by id when the answer is sent, while
 // the card is in the page, and looked up again after each swap settles:
 // once the answered card is gone and nothing else has the focus, the next
-// card takes it.
+// card takes it. An answer that comes back after its card was replaced is
+// swapped into the live copy (VAQ-219); a failed one leaves the card,
+// toasts, and owes no focus.
 (function () {
   if (!document.querySelector("[data-inbox], [data-ticket-decisions]")) {
     return;
@@ -1272,14 +1282,54 @@ window.vqFocusTarget = function (card) {
     var next = at < 0 ? null : list[at + 1] || list[at - 1] || null;
     var mine = { answered: card.id, next: next ? next.dataset.card : "" };
     pending = mine;
-    // afterRequest is sent to the form itself, which hears it even when
-    // a refresh has taken it out of the page.
+    var nowhere = false; // the answer's card is gone, with no copy to take it
+    // afterRequest is sent to the form, and beforeSwap to the card the
+    // answer targets: each hears it even when a refresh has taken it out
+    // of the page (VAQ-219). Then the answer belongs on the live copy of
+    // its card: a refusal's sentence shows there, a taken answer removes
+    // it. With no copy left, a refusal's sentence is a toast.
+    function retarget(e) {
+      if (e.target !== card) {
+        return; // a swap inside the card, such as Show plan's
+      }
+      card.removeEventListener("htmx:beforeSwap", retarget);
+      var d = e.detail;
+      if (!d.shouldSwap || card.isConnected) {
+        return;
+      }
+      var live = document.getElementById(mine.answered);
+      if (live) {
+        d.target = live;
+        return;
+      }
+      d.shouldSwap = false;
+      nowhere = true;
+      var t = document.createElement("template");
+      t.innerHTML = d.serverResponse || "";
+      var why = t.content.querySelector("[data-card-error]");
+      if (why && why.textContent.trim() && window.vqToast) {
+        window.vqToast(why.textContent.trim());
+      }
+    }
+    card.addEventListener("htmx:beforeSwap", retarget);
     elt.addEventListener("htmx:afterRequest", function done(e) {
       elt.removeEventListener("htmx:afterRequest", done);
+      card.removeEventListener("htmx:beforeSwap", retarget); // when none came
       var xhr = e.detail && e.detail.xhr;
-      var refused = !e.detail.successful || (xhr && (xhr.responseText || "").trim() !== "");
+      if (!e.detail.successful) {
+        // An error answer or none: the card stays as it was, and no
+        // focus is owed (Review Focus 4).
+        if (pending === mine) {
+          pending = null;
+        }
+        if (window.vqToast) {
+          window.vqToast("The answer couldn't be sent. Try again.");
+        }
+        return;
+      }
+      var refused = xhr && (xhr.responseText || "").trim() !== "";
       if (refused && pending === mine) {
-        pending = { refused: mine.answered };
+        pending = nowhere ? null : { refused: mine.answered };
       }
     });
   });
