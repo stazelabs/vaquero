@@ -378,7 +378,7 @@ func filterMenu(name, label string, items []MenuItem, search bool) templ.Compone
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "\" autocomplete=\"off\" class=\"mb-1 w-full rounded border border-line bg-paper px-2 py-1 text-sm text-ink placeholder:text-muted focus:border-accent focus:outline-none\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "\" autocomplete=\"off\" class=\"mb-1 w-full rounded border border-line bg-paper px-2 py-1 text-sm text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

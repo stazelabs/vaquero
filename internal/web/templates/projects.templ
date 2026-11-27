@@ -601,6 +601,7 @@ templ workflowSection(v SettingsView) {
 		</h2>
 		<p class="mt-1 max-w-2xl text-sm text-muted">
 			Tickets carry an execution tier when the agent workflow is on; the tier map names the model each tier uses in each harness.
+			Only the owner turns the workflow on or off and changes the tier map.
 			@helpLink("agent-workflow", "About the agent workflow")
 		</p>
 		<form method="post" action={ templ.SafeURL("/p/" + v.Project.Key + "/workflow") } class="mt-3 max-w-2xl space-y-4">

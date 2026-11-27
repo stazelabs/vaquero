@@ -278,7 +278,7 @@ templ TicketPage(v TicketView) {
 									<span class="min-w-0 break-words">
 										<span class="text-xs text-muted">{ r.Kind }</span>
 										if r.External {
-											<a href={ templ.SafeURL(r.Href) } target="_blank" rel="noopener noreferrer" class="break-all hover:text-accent">{ r.Title }</a>
+											<a href={ templ.SafeURL(r.Href) } target="_blank" rel="noopener noreferrer" class="break-all hover:text-accent">{ r.Title } @IconClass("external", "inline h-3 w-3 shrink-0")</a>
 										} else {
 											<a href={ templ.SafeURL(r.Href) } class="break-all hover:text-accent">{ r.Title }</a>
 										}
@@ -541,6 +541,7 @@ templ ticketDecisions(v TicketView) {
 					@Icon("decision")
 					Decisions
 				</h2>
+				<p class="mt-1 text-sm text-muted">You answer as the owner.</p>
 				<div class="mt-2 space-y-3">
 					for _, c := range v.Decisions {
 						@DecisionCard(c)
@@ -562,8 +563,8 @@ templ readinessBlock(key string, r *ReadinessView) {
 		}
 		if r.Ready {
 			<p class="flex items-center gap-1.5 text-ink">
-				<span class={ categoryTint("done") }>
-					@Icon(readyIcon())
+				<span class="text-accent">
+					@IconClass("ready", "h-4 w-4 shrink-0")
 				</span>
 				Ready
 			</p>

@@ -7,6 +7,7 @@ import (
 
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/gitread/gittest"
+	"github.com/stazelabs/vaquero/internal/web/icons"
 	"github.com/stazelabs/vaquero/internal/web/webtest"
 )
 
@@ -49,6 +50,11 @@ func TestTicketPageReferences(t *testing.T) {
 		if !strings.Contains(sec, want) {
 			t.Errorf("References lacks %q:\n%s", want, sec)
 		}
+	}
+	// VAQ-207: the URL reference carries the external glyph; the path doesn't.
+	ext, _ := icons.UI("external")
+	if strings.Count(sec, ext.Inner) != 1 {
+		t.Errorf("want the external glyph once, on the URL:\n%s", sec)
 	}
 	if strings.Count(sec, `rel="noopener noreferrer"`) != 1 {
 		t.Errorf("only the URL opens in a new tab:\n%s", sec)

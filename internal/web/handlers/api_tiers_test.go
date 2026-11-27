@@ -243,7 +243,7 @@ func TestNoTierUIWithWorkflowOff(t *testing.T) {
 	c := e.Client()
 	for _, path := range []string{"/p/VAQ/new", "/t/VAQ-1/edit", "/t/VAQ-1"} {
 		body := c.Get(path).Body
-		for _, bad := range []string{`name="tier"`, `name="model"`, "data-tier", "m-1", ">Tier<"} {
+		for _, bad := range []string{`name="tier"`, `name="model"`, "data-tier", "m-1", ">Tier<", "You answer as the owner."} {
 			if strings.Contains(body, bad) {
 				t.Errorf("%s has %q", path, bad)
 			}

@@ -315,13 +315,6 @@ func removeImageNote(kind string) string {
 	return " Uploading it again brings it back."
 }
 
-// doneCategory names a category, not an icon; the literal passed to
-// CategoryIcon would read as an icon name to TestEveryIconNameKnown.
-const doneCategory = "done"
-
-// readyIcon is the mark beside "Ready": the done category's.
-func readyIcon() string { return CategoryIcon(doneCategory) }
-
 // The sidebar's recipes (VAQ-171). navRow is a 26 px row; navItemClass
 // marks the current item (data-current) with the paper background, a
 // 2 px accent bar on its left and weight 600.

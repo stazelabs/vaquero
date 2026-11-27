@@ -59,7 +59,7 @@ templ filterMenu(name, label string, items []MenuItem, search bool) {
 					placeholder={ "Search " + lower(label) }
 					aria-label={ "Search " + lower(label) }
 					autocomplete="off"
-					class="mb-1 w-full rounded border border-line bg-paper px-2 py-1 text-sm text-ink placeholder:text-muted focus:border-accent focus:outline-none"
+					class="mb-1 w-full rounded border border-line bg-paper px-2 py-1 text-sm text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30"
 				/>
 			}
 			<ul class="max-h-64 overflow-y-auto">

@@ -172,6 +172,7 @@ func listPage(w http.ResponseWriter, r *http.Request, d Deps, p gen.Project, f b
 	g := templates.ListGroup{Column: c, Shown: c.Cards[offset:end], Paged: true}
 	if end < len(c.Cards) {
 		g.Next = end
+		g.More = min(ListPageSize, len(c.Cards)-end)
 	}
 	render(w, r, d, http.StatusOK, templates.ListRows(p, f, g))
 }
@@ -211,6 +212,7 @@ func ProjectListView(d Deps) http.HandlerFunc {
 				}
 				if n < len(c.Cards) {
 					g.Shown, g.Next = c.Cards[:n], n
+					g.More = min(ListPageSize, len(c.Cards)-n)
 				}
 			}
 			groups = append(groups, g)

@@ -9,6 +9,7 @@ import (
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/db/gen"
 	"github.com/stazelabs/vaquero/internal/gitread/gittest"
+	"github.com/stazelabs/vaquero/internal/web/icons"
 	"github.com/stazelabs/vaquero/internal/web/webtest"
 )
 
@@ -41,6 +42,7 @@ func TestTicketPageShowsReadinessAndAsks(t *testing.T) {
 	page = c.Follow(r).Body
 	contains(t, page, "Approve the plan for VAQ-1", "data-decision", `action="/inbox/`, `value="Approve"`, `value="Request changes"`, `name="note"`)
 	lacks(t, page, `action="/t/VAQ-1/approval/ask"`)
+	contains(t, page, "You answer as the owner.") // VAQ-201, ruling U-R2
 
 	// A second ask shows the open one and writes nothing.
 	r = c.Post("/t/VAQ-1/approval/ask", nil)
@@ -61,6 +63,14 @@ func TestAnswerApprovalMakesTicketReady(t *testing.T) {
 	page := c.Follow(r).Body
 	contains(t, page, "Answered", "data-readiness", "Ready")
 	lacks(t, page, "Ask for plan approval.", "data-decision")
+	// VAQ-199: the Ready mark is the ready glyph in the accent, as on cards,
+	// never the done category's check.
+	ready, _ := icons.UI("ready")
+	done, _ := icons.UI("cat-done")
+	block := page[strings.Index(page, `id="readiness"`):]
+	block = block[:strings.Index(block, "Ready")+5]
+	contains(t, block, `class="text-accent"`, ready.Inner)
+	lacks(t, block, done.Inner)
 	if n := dbCount(t, e, `SELECT count(*) FROM decisions WHERE answered_by IS NOT NULL AND relayed_by IS NULL AND answer_note = 'ok'`); n != 1 {
 		t.Fatalf("answer not direct: %d", n)
 	}

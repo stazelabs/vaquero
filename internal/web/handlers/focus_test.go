@@ -120,7 +120,7 @@ func TestFilterMenus(t *testing.T) {
 	lacks(t, e.Client().Get("/p/VAQ").Body, `data-menu="category"`)
 }
 
-var showMore = regexp.MustCompile(`hx-get="(/p/VAQ/list\?[^"]*)"[^>]*>\s*Show 50 more`)
+var showMore = regexp.MustCompile(`hx-get="(/p/VAQ/list\?[^"]*)"[^>]*>\s*Show (\d+) more`)
 
 // Done and Cancelled start collapsed and page 50 at a time; the page
 // renders as many as the browser says it shows (shown=STATUS:N), so a live
@@ -148,6 +148,9 @@ func TestListDonePagesFifty(t *testing.T) {
 		t.Error("done starts open")
 	}
 	m := showMore.FindStringSubmatch(list)
+	if m != nil && m[2] != "50" {
+		t.Errorf("page 1 label: Show %s more, want 50", m[2])
+	}
 	if m == nil || !strings.Contains(m[1], "offset=50") || !strings.Contains(m[1], "group="+done) {
 		t.Fatalf("show more: %v", m)
 	}
@@ -157,11 +160,14 @@ func TestListDonePagesFifty(t *testing.T) {
 		t.Fatalf("page 2: %.200q", page2)
 	}
 	m = showMore.FindStringSubmatch(page2)
+	if m != nil && m[2] != "20" {
+		t.Errorf("page 2 label: Show %s more, want 20", m[2])
+	}
 	if m == nil || !strings.Contains(m[1], "offset=100") {
 		t.Fatalf("page 2 show more: %v", m)
 	}
 	page3 := c.Get(strings.ReplaceAll(m[1], "&amp;", "&")).Body
-	if strings.Count(page3, `data-card="VAQ-`) != 20 || strings.Contains(page3, "Show 50 more") {
+	if strings.Count(page3, `data-card="VAQ-`) != 20 || strings.Contains(page3, " more</button>") {
 		t.Fatalf("page 3: %d rows", strings.Count(page3, `data-card="VAQ-`))
 	}
 	// A refresh that says 100 are shown renders 100, with the button at 100.
