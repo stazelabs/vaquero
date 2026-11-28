@@ -53,7 +53,7 @@ A coding agent's hooks keep its session's state current by running `vaquero sess
 
 | Hook | Effect |
 |---|---|
-| `SessionStart` | When another live session shares this worktree, or this branch of the repository, prints a note saying which, as context for the agent. The agent then stops and asks you in the terminal whether to continue or stop before it claims a ticket, edits files or creates a branch. Where the command can't read its process ancestry (outside macOS and Linux) it prints nothing, rather than warn about the agent's own session |
+| `SessionStart` | When another live session shares this worktree, or this branch of the repository, prints a note saying which, as context for the agent. The agent then stops and asks you in the terminal whether to continue or stop before it claims a ticket, edits files or creates a branch. The note comes when the agent starts or resumes, not after a clear or a compaction, which carry on the same session. Where the command can't read its process ancestry (outside macOS and Linux) it prints nothing, rather than warn about the agent's own session |
 | `Stop`, and `Notification` of type `idle_prompt` | Waiting for your input |
 | `Notification` of type `permission_prompt` | Waiting for a permission |
 | `UserPromptSubmit`, `PostToolUse` | Working again |

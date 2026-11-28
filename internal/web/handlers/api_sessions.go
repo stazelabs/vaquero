@@ -421,6 +421,7 @@ type hookInput struct {
 	SessionID        string `json:"session_id"`
 	NotificationType string `json:"notification_type"`
 	Reason           string `json:"reason"`
+	Source           string `json:"source"`
 	Worktree         string `json:"vq_worktree"`
 	RepoRoot         string `json:"vq_repo_root"`
 	Branch           string `json:"vq_branch"`
@@ -433,7 +434,8 @@ type hookInput struct {
 // answered matched false. SessionStart answers, as context, the live
 // sessions sharing the hook's worktree or branch, leaving out the sender's
 // own (its harness pid is among the ancestors), whether or not its own
-// session has registered yet (ruling Y-R9).
+// session has registered yet (ruling Y-R9), when its source is startup or
+// resume (or missing); a clear or a compaction gets no context.
 //
 // A hook finds its session by ancestry, then pins it: the first hook
 // matched to a session that carries the harness's session_id records it
@@ -478,7 +480,12 @@ func APISessionHook(d Deps) http.HandlerFunc {
 					d.Logger.DebugContext(ctx, "session hook pin", "err", err)
 				}
 			}
-			out.Context = sharedContext(r, d, in, s, matched)
+			// The note comes once, when the harness starts or resumes: a
+			// clear or a compaction carries on in the same session, whose
+			// owner already answered it.
+			if in.Source == "" || in.Source == "startup" || in.Source == "resume" {
+				out.Context = sharedContext(r, d, in, s, matched)
+			}
 			api.WriteJSON(w, http.StatusOK, out)
 			return
 		}

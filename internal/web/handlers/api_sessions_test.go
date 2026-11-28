@@ -358,6 +358,17 @@ func TestSessionHookSessionStartContext(t *testing.T) {
 	if a := hook(t, e, tok, "10,20", start(place)); a.Context != want {
 		t.Fatalf("twin: %q", a.Context)
 	}
+	// Run Y final review: the note comes on startup, resume or no source;
+	// a clear or a compaction carries on, so it isn't asked again.
+	for source, says := range map[string]bool{"startup": true, "resume": true, "": true, "clear": false, "compact": false} {
+		body := `{"session_id":"abc","cwd":"/src/v","hook_event_name":"SessionStart"` + place + `}`
+		if source != "" {
+			body = `{"session_id":"abc","cwd":"/src/v","hook_event_name":"SessionStart","source":"` + source + `"` + place + `}`
+		}
+		if a := hook(t, e, tok, "10,20", body); (a.Context != "") != says {
+			t.Errorf("source %q: %q", source, a.Context)
+		}
+	}
 	// Without ancestors its own session can't be told apart: no context.
 	if a := hook(t, e, tok, "", start(place)); a.Context != "" {
 		t.Fatalf("no ancestors: %q", a.Context)
