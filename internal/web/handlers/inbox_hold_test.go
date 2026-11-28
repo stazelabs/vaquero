@@ -118,6 +118,16 @@ func TestInboxAnswerPair(t *testing.T) {
 		t.Fatal("not answered and moved on")
 	}
 
+	// An htmx hold, and the ruling-1 fallback, say so with a toast.
+	for _, form := range []url.Values{{"hold": {"Blue"}, "pair": {"1"}}, {"option": {"Blue"}}} {
+		_, hq := lastQuestion(t, e, p, "Hold by htmx", "")
+		r = c.PostHX("/inbox/"+hq.ID+"/answer", form)
+		got := r.Header.Get("HX-Trigger-After-Settle")
+		if r.Status != http.StatusOK || !strings.Contains(got, `"vq:refresh"`) || !strings.Contains(got, `"message":"Answered and held. Press Go when it should go ahead."`) {
+			t.Fatalf("%d %q", r.Status, got)
+		}
+	}
+
 	tk, q = lastQuestion(t, e, p, "Hold it", "")
 	r = c.Post("/inbox/"+q.ID+"/answer", url.Values{"hold": {"Blue"}, "pair": {"1"}})
 	if r.Status != http.StatusSeeOther || r.Location != "/inbox" {

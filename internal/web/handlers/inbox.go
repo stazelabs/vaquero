@@ -455,6 +455,10 @@ func InboxAnswer(d Deps) http.HandlerFunc {
 	}
 }
 
+// afterHeld is afterAnswer with the held notice, for an htmx card
+// whose answer was held (VAQ-222).
+const afterHeld = `{"vq:refresh":{"target":"body"},"vq:toast":{"message":"` + heldToast + `"}}`
+
 // heldToast is what a held answer says without htmx (VAQ-222).
 const heldToast = "Answered and held. Press Go when it should go ahead."
 
@@ -497,7 +501,11 @@ func cardDone(w http.ResponseWriter, r *http.Request, d Deps, err error, done, n
 		return
 	}
 	if !refused {
-		w.Header().Set("HX-Trigger-After-Settle", afterAnswer)
+		if done == heldToast {
+			w.Header().Set("HX-Trigger-After-Settle", afterHeld)
+		} else {
+			w.Header().Set("HX-Trigger-After-Settle", afterAnswer)
+		}
 		emptyCard(w)
 		return
 	}

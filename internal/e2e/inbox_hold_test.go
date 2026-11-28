@@ -112,6 +112,7 @@ func TestInboxMoveOnAndHold(t *testing.T) {
 				p.until(`document.activeElement === document.querySelector(` + js(cardSel(qs[2].ID)) + `)`)
 				p.key("!")
 				p.until(`!!document.querySelector('[data-inbox-group="held"] ` + cardSel(qs[2].ID) + `')`)
+				p.until(`!!document.querySelector('#vq-toast') && document.querySelector('#vq-toast').textContent.includes('Answered and held. Press Go when it should go ahead.')`)
 				if d := decision(t, env, qs[2].ID); d.Answer != "Red" || d.Held != 1 {
 					t.Fatalf("question 3: %q held %d", d.Answer, d.Held)
 				}

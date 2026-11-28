@@ -33,8 +33,8 @@
 
 // vqToast shows an error toast for a failure the page sees itself (an
 // upload, a board drop), cloned from the Shell's #vq-toast-template.
-window.vqToast = function (message) {
-  var tpl = document.getElementById("vq-toast-template");
+window.vqToast = function (message, ok) {
+  var tpl = document.getElementById(ok ? "vq-toast-ok-template" : "vq-toast-template");
   if (!tpl) {
     return;
   }
@@ -43,13 +43,28 @@ window.vqToast = function (message) {
     old.remove();
   }
   var el = tpl.content.firstElementChild.cloneNode(true);
+  el.id = "vq-toast";
   el.querySelector("[data-toast-message]").textContent = message;
   var btn = el.querySelector("[data-toast-close]");
   if (btn) {
     btn.addEventListener("click", function () { el.remove(); });
   }
   document.body.appendChild(el);
+  if (ok) {
+    setTimeout(function () {
+      el.classList.add("opacity-0");
+      setTimeout(function () { el.remove(); }, 600);
+    }, 5000);
+  }
 };
+
+// vq:toast (an HX-Trigger-After-Settle with {"message": …}) shows a plain
+// notice for an answer an htmx card can't redirect with (VAQ-222).
+document.body.addEventListener("vq:toast", function (e) {
+  if (e.detail && e.detail.message) {
+    window.vqToast(e.detail.message, true);
+  }
+});
 
 // vqEditing is whether the owner is at work in el: a field in it has the
 // focus, or one holds unsent text (a note being typed). Swapping el would

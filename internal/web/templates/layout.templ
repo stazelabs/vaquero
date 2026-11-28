@@ -60,6 +60,10 @@ templ ShellWith(title string, bar templ.Component) {
 			<template id="vq-toast-template">
 				@toast(flash.Flash{Kind: flash.Error})
 			</template>
+			// The same for a plain notice (an answer held in place); it fades.
+			<template id="vq-toast-ok-template">
+				@toastWith("vq-toast-ok", flash.Flash{Kind: flash.Success})
+			</template>
 		</body>
 	</html>
 }
@@ -67,8 +71,14 @@ templ ShellWith(title string, bar templ.Component) {
 // toast is the flash message: it fades after a few seconds (app.js) and its
 // × closes it. Errors stay until closed.
 templ toast(f flash.Flash) {
+	@toastWith("vq-toast", f)
+}
+
+// toastWith is toast under another id: the plain-notice template's, so
+// the page holds one #vq-toast (app.js sets it on the clone).
+templ toastWith(id string, f flash.Flash) {
 	<div
-		id="vq-toast"
+		id={ id }
 		role="status"
 		data-sticky?={ f.Kind == flash.Error }
 		class={ "fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-md items-center justify-between gap-4 rounded-md px-4 py-3 text-sm shadow-lg transition-opacity duration-500", toastClass(f.Kind) }
