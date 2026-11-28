@@ -431,11 +431,15 @@ window.vqDragging = false;
     } else {
       // The stream reopens from the last sequence seen and announces
       // anything missed while hidden; without one, refresh to be sure.
+      // Sessions live outside the sequence (a hook or a wait writes no
+      // event), so the stream can't announce what they did meanwhile:
+      // ask for them again.
       if (!seen) {
         refresh();
       }
       open();
       refreshMCP();
+      refreshSessions();
     }
   });
   window.addEventListener("pagehide", close);
