@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -157,7 +158,7 @@ func TestCLIConnectWritesTheMainCheckout(t *testing.T) {
 			g := g.(map[string]any)
 			for _, h := range g["hooks"].([]any) {
 				h := h.(map[string]any)
-				if h["command"] != "vaquero session hook" {
+				if h["command"] != hookCommand {
 					continue
 				}
 				ours++
@@ -363,13 +364,12 @@ func TestCLIConnectWithoutAServer(t *testing.T) {
 	for event, groups := range hooks {
 		for _, g := range groups.([]any) {
 			for _, h := range g.(map[string]any)["hooks"].([]any) {
-				args := strings.Fields(h.(map[string]any)["command"].(string))
-				if args[0] != "vaquero" {
-					t.Fatalf("%v", args)
+				if c := h.(map[string]any)["command"]; c != hookCommand {
+					t.Fatalf("%v", c)
 				}
 				in := `{"hook_event_name": "` + event + `", "session_id": "s", "cwd": "` + root + `"}`
 				code, out, _ := hookCLI(t, in)
-				if code != 0 || out != "" || strings.Join(args[1:], " ") != "session hook" {
+				if code != 0 || out != "" {
 					t.Fatalf("%s: %d %q", event, code, out)
 				}
 			}
@@ -493,6 +493,18 @@ func TestOrderedJSON(t *testing.T) {
 	}
 }
 
+// Run Y final review: the hook command works in a clone without vaquero
+// on its PATH: no output, no error, exit 0.
+func TestHookCommandWithoutVaquero(t *testing.T) {
+	cmd := exec.Command("/bin/sh", "-c", hookCommand)
+	cmd.Env = []string{"PATH=" + t.TempDir()}
+	cmd.Stdin = strings.NewReader(`{"hook_event_name":"SessionStart"}`)
+	out, err := cmd.CombinedOutput()
+	if err != nil || len(out) != 0 {
+		t.Fatalf("%v %q", err, out)
+	}
+}
+
 // Ours under another matcher, or twice, ends up once in a group of its
 // own; others' handlers sharing a group stay.
 func TestMergeSessionHooksMovesStrays(t *testing.T) {
@@ -505,7 +517,8 @@ func TestMergeSessionHooksMovesStrays(t *testing.T) {
 		t.Fatal(err)
 	}
 	change, err := mergeSessionHooks(v.(*object), "s", false)
-	if err != nil || change != "added 4 hooks and updated 1 hook" {
+	// Stop's handler was right but for the old, unguarded command.
+	if err != nil || change != "added 4 hooks and updated 2 hooks" {
 		t.Fatalf("%q %v", change, err)
 	}
 	var m struct {

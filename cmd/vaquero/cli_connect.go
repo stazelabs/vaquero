@@ -25,9 +25,17 @@ func init() {
 
 const connectUsage = "vaquero connect [KEY] [--agent NAME] [--dry-run]"
 
-// hookCommand is the command every hook connect writes runs; a hook
-// handler whose command is exactly this is Vaquero's.
-const hookCommand = "vaquero session hook"
+// hookCommand is the command every hook connect writes runs. It is
+// guarded, so a clone without vaquero on its PATH gets no hook error: the
+// shell's "not found" goes to /dev/null and the hook exits 0.
+const hookCommand = "vaquero session hook 2>/dev/null || true"
+
+// oldHookCommand is what connect wrote before hookCommand; a handler
+// running it is ours too, and is upgraded in place.
+const oldHookCommand = "vaquero session hook"
+
+// ourHook reports whether a hook handler's command is Vaquero's.
+func ourHook(cmd any) bool { return cmd == hookCommand || cmd == oldHookCommand }
 
 // connectHook is one hook vaquero connect writes (run Y, VAQ-235): its
 // event, matcher ("" for none), timeout in seconds and whether it runs in
@@ -408,7 +416,8 @@ func tense(dry bool, base, past string) string {
 
 // mergeSessionHooks puts Vaquero's handler once in each connectHooks
 // event, in a matcher group of its own, keeping every other group and
-// handler in its order. Ours (a handler whose command is hookCommand)
+// handler in its order. Ours (a handler whose command is hookCommand, or
+// oldHookCommand, which is upgraded)
 // already in a group with the right matcher is updated in place; ours
 // under another matcher, or a second copy, is taken out (and its group,
 // when that leaves it empty).
@@ -454,7 +463,7 @@ func mergeSessionHooks(doc *object, path string, dry bool) (string, error) {
 					keep = append(keep, x)
 					continue
 				}
-				if cmd, _ := handler.get("command"); cmd != hookCommand {
+				if cmd, _ := handler.get("command"); !ourHook(cmd) {
 					keep = append(keep, x)
 					continue
 				}
