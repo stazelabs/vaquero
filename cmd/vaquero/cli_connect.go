@@ -1,0 +1,506 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/stazelabs/vaquero/internal/api"
+	"github.com/stazelabs/vaquero/internal/core"
+	"github.com/stazelabs/vaquero/internal/gitread"
+)
+
+func init() {
+	cliCommands["connect"] = cmdConnect
+}
+
+const connectUsage = "vaquero connect [KEY] [--agent NAME] [--dry-run]"
+
+// hookCommand is the command every hook connect writes runs; a hook
+// handler whose command is exactly this is Vaquero's.
+const hookCommand = "vaquero session hook"
+
+// connectHook is one hook vaquero connect writes (run Y, VAQ-235): its
+// event, matcher ("" for none), timeout in seconds and whether it runs in
+// the background. SessionStart alone isn't async, so its note reaches the
+// agent before the first prompt (Y-R9).
+type connectHook struct {
+	event, matcher string
+	timeout        int
+	async          bool
+}
+
+var connectHooks = []connectHook{
+	{"SessionStart", "", 5, false},
+	{"Stop", "", 5, true},
+	{"Notification", "permission_prompt|idle_prompt", 5, true},
+	{"UserPromptSubmit", "", 5, true},
+	{"PostToolUse", "", 5, true},
+	{"SessionEnd", "", 2, true},
+}
+
+// connectFile is one file connect looked at: where, whether it was there,
+// its new bytes and what changed ("" for nothing).
+type connectFile struct {
+	Path    string `json:"path"`
+	Existed bool   `json:"existed"`
+	Changed bool   `json:"changed"`
+	Change  string `json:"change,omitempty"`
+	shown   string
+	body    []byte
+}
+
+// connectResult is connect's --json answer.
+type connectResult struct {
+	Root    string        `json:"root"`
+	DryRun  bool          `json:"dry_run"`
+	Files   []connectFile `json:"files"`
+	Project string        `json:"project,omitempty"`
+	// SetRepo is the command that points a project at this repository,
+	// when none (or not the one named) does.
+	SetRepo string `json:"set_repo,omitempty"`
+}
+
+// cmdConnect is vaquero connect: it wires the repository it runs in to
+// Vaquero for a coding agent, writing .mcp.json (the vaquero mcp server)
+// and .claude/settings.json (the session hooks) into the main checkout, so
+// every linked worktree shares them, and says which project uses the
+// repository. Both files are merged into, keeping everything Vaquero
+// doesn't own, and checked before either is written; a run that would
+// change nothing writes nothing.
+func cmdConnect(ctx context.Context, stdout, stderr io.Writer, args []string) int {
+	c := newCmd(stdout, stderr, connectUsage)
+	dry := c.fs.Bool("dry-run", false, "say what would change and write nothing")
+	pos, err := c.parse(args, 0, 1)
+	if err != nil {
+		return c.finish(err)
+	}
+	agent := strings.TrimSpace(c.agent)
+	if agent == "" {
+		agent = strings.TrimSpace(os.Getenv("VAQUERO_AGENT"))
+	}
+	if agent == "" {
+		agent = "claude"
+	}
+	if !core.ValidAgentName(agent) || strings.HasPrefix(agent, "-") {
+		return c.finish(usageError{usage: connectUsage, hint: core.AgentNameRule})
+	}
+	key := ""
+	if len(pos) == 1 {
+		key = strings.ToUpper(strings.TrimSpace(pos[0]))
+	}
+	return c.finish(c.runConnect(ctx, agent, key, *dry))
+}
+
+func (c *cmd) runConnect(ctx context.Context, agent, key string, dry bool) error {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	place, err := gitread.New().PlaceOf(ctx, cwd)
+	switch {
+	case errors.Is(err, gitread.ErrNotRepo):
+		return message("Run vaquero connect inside a git repository.")
+	case errors.Is(err, gitread.ErrNoGit), errors.Is(err, gitread.ErrOldGit), errors.Is(err, gitread.ErrVersionUnreadable):
+		return message(gitread.New().Missing())
+	case err != nil:
+		return err
+	}
+	root := place.RepoRoot
+	// From a linked worktree the files go to the main checkout: name them
+	// in full there, so nobody looks for them in the worktree.
+	shown := func(rel string) string {
+		if place.TopLevel == root {
+			return rel
+		}
+		return filepath.Join(root, rel)
+	}
+	mcp, err := planConnectFile(root, ".mcp.json", shown, func(doc *object, path string) (string, error) {
+		return mergeMCPServer(doc, path, agent, dry)
+	})
+	if err != nil {
+		return err
+	}
+	settings, err := planConnectFile(root, filepath.Join(".claude", "settings.json"), shown, func(doc *object, path string) (string, error) {
+		return mergeSessionHooks(doc, path, dry)
+	})
+	if err != nil {
+		return err
+	}
+	res := connectResult{Root: root, DryRun: dry, Files: []connectFile{mcp, settings}}
+
+	// Which project uses the repository: asked before writing, so an
+	// unknown key writes nothing; a server that can't be reached doesn't
+	// stop the files, which don't depend on the project.
+	note, err := c.connectProject(ctx, root, key, &res)
+	if err != nil {
+		return err
+	}
+
+	wrote := false
+	for _, f := range res.Files {
+		if !f.Changed || dry {
+			continue
+		}
+		path := filepath.Join(root, f.Path)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return err
+		}
+		if err := writeSyncedMode(path, f.body, 0o644); err != nil {
+			return err
+		}
+		wrote = true
+	}
+	for i := range res.Files {
+		res.Files[i].Path = filepath.Join(root, res.Files[i].Path)
+	}
+	c.emit(res, func() {
+		changed := false
+		for _, f := range res.Files {
+			if !f.Changed {
+				continue
+			}
+			changed = true
+			verb := "Wrote"
+			switch {
+			case dry && f.Existed:
+				verb = "Would update"
+			case dry:
+				verb = "Would write"
+			case f.Existed:
+				verb = "Updated"
+			}
+			fmt.Fprintf(c.stdout, "%s %s: %s.\n", verb, f.shown, f.Change)
+		}
+		if !changed {
+			fmt.Fprintln(c.stdout, "Already connected.")
+		}
+		if note != "" {
+			fmt.Fprintln(c.stdout, note)
+		}
+		if wrote {
+			fmt.Fprintln(c.stdout, "Commit both files so every clone and worktree is connected.")
+		}
+	})
+	return nil
+}
+
+// connectProject finds the project whose repo path is root (as a
+// session's project is found: the paths cleaned, no symlinks resolved, so
+// what it says is what a session there will get) and words it. With key,
+// that project is the one asked about.
+func (c *cmd) connectProject(ctx context.Context, root, key string, res *connectResult) (string, error) {
+	setRepo := func(k string) string { return "vaquero project edit " + k + " --repo " + shellWord(root) }
+	if err := c.connect(ctx); err != nil {
+		fmt.Fprintf(c.stderr, "vaquero: couldn't check the project: %v\n", err)
+		return "", nil
+	}
+	// Ask as the owner: --agent names the agent the files connect, not
+	// who asks, and an unknown agent name would be made by the asking.
+	c.client.Agent = ""
+	var ps []api.Project
+	if err := c.call(ctx, "GET", "/api/v1/projects", nil, &ps); err != nil {
+		fmt.Fprintf(c.stderr, "vaquero: couldn't check the project: %v\n", err)
+		return "", nil
+	}
+	uses := func(p api.Project) bool { return p.Repo != nil && filepath.Clean(p.Repo.Path) == root }
+	if key != "" {
+		i := slices.IndexFunc(ps, func(p api.Project) bool { return p.Key == key })
+		if i < 0 {
+			return "", message("No project " + key + ".")
+		}
+		if uses(ps[i]) {
+			res.Project = key
+			return "Project " + key + " uses this repository.", nil
+		}
+		res.SetRepo = setRepo(key)
+		return key + " doesn't use this repository. Set it with: " + res.SetRepo, nil
+	}
+	var keys []string
+	for _, p := range ps {
+		if !p.Archived && uses(p) {
+			keys = append(keys, p.Key)
+		}
+	}
+	slices.Sort(keys)
+	switch len(keys) {
+	case 0:
+		res.SetRepo = setRepo("KEY")
+		return "No project uses this repository. Set one with: " + res.SetRepo, nil
+	case 1:
+		res.Project = keys[0]
+		return "Project " + keys[0] + " uses this repository.", nil
+	}
+	return "Several projects use this repository: " + strings.Join(keys, ", ") + ".", nil
+}
+
+// shellWord is s as one shell word: as it is when it needs no quoting,
+// else in single quotes.
+func shellWord(s string) string {
+	plain := s != ""
+	for _, r := range s {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && !strings.ContainsRune("._/:@+,=-~", r) {
+			plain = false
+			break
+		}
+	}
+	if plain {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// planConnectFile reads root/rel (missing or blank is an empty object),
+// merges into it and, when anything changed, encodes the result. Nothing
+// is written here.
+func planConnectFile(root, rel string, shown func(string) string, merge func(doc *object, path string) (string, error)) (connectFile, error) {
+	f := connectFile{Path: rel, shown: shown(rel)}
+	b, err := os.ReadFile(filepath.Join(root, rel))
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		return f, err
+	default:
+		f.Existed = true
+	}
+	doc := newObject()
+	if len(bytes.TrimSpace(b)) > 0 {
+		v, err := decodeOrdered(b)
+		if err != nil {
+			return f, message(f.shown + " isn't valid JSON; fix it or move it aside.")
+		}
+		o, ok := v.(*object)
+		if !ok {
+			return f, message(f.shown + " isn't a JSON object; fix it or move it aside.")
+		}
+		doc = o
+	}
+	change, err := merge(doc, f.shown)
+	if err != nil {
+		return f, err
+	}
+	if change != "" {
+		f.Changed, f.Change, f.body = true, change, encodeOrdered(doc)
+	}
+	return f, nil
+}
+
+// shapeError is a file whose part at where isn't what connect merges into.
+func shapeError(path, where, want string) error {
+	return message(path + "'s " + where + " isn't " + want + "; fix it or move it aside.")
+}
+
+// mergeMCPServer sets mcpServers.vaquero to vaquero mcp --agent agent,
+// keeping every other server and key, and the entry's own other keys (such
+// as env). It returns what changed, worded for dry or done.
+func mergeMCPServer(doc *object, path, agent string, dry bool) (string, error) {
+	sv, ok := doc.get("mcpServers")
+	if !ok {
+		sv = newObject()
+		doc.set("mcpServers", sv)
+	}
+	servers, ok := sv.(*object)
+	if !ok {
+		return "", shapeError(path, "mcpServers", "a JSON object")
+	}
+	args := []any{"mcp", "--agent", agent}
+	cur, ok := servers.get("vaquero")
+	if !ok {
+		e := newObject()
+		e.set("command", "vaquero")
+		e.set("args", args)
+		servers.set("vaquero", e)
+		return tense(dry, "add", "added") + " the vaquero server", nil
+	}
+	e, isObj := cur.(*object)
+	if !isObj {
+		e = newObject()
+		servers.set("vaquero", e)
+	}
+	typ, hasType := e.get("type")
+	stdio := !hasType || typ == "stdio"
+	cmd, _ := e.get("command")
+	if have, _ := e.get("args"); isObj && stdio && cmd == "vaquero" && sameStrings(have, args) {
+		return "", nil
+	}
+	if !stdio {
+		// Another transport's entry: drop what only it reads.
+		e.del("type")
+		e.del("url")
+		e.del("headers")
+	}
+	e.set("command", "vaquero")
+	e.set("args", args)
+	return tense(dry, "change", "changed") + " the vaquero server to vaquero mcp --agent " + agent, nil
+}
+
+func sameStrings(v any, want []any) bool {
+	have, ok := v.([]any)
+	return ok && slices.Equal(have, want)
+}
+
+func tense(dry bool, base, past string) string {
+	if dry {
+		return base
+	}
+	return past
+}
+
+// mergeSessionHooks puts Vaquero's handler once in each connectHooks
+// event, in a matcher group of its own, keeping every other group and
+// handler in its order. Ours (a handler whose command is hookCommand)
+// already in a group with the right matcher is updated in place; ours
+// under another matcher, or a second copy, is taken out (and its group,
+// when that leaves it empty).
+func mergeSessionHooks(doc *object, path string, dry bool) (string, error) {
+	hv, ok := doc.get("hooks")
+	if !ok {
+		hv = newObject()
+		doc.set("hooks", hv)
+	}
+	hooks, ok := hv.(*object)
+	if !ok {
+		return "", shapeError(path, "hooks", "a JSON object")
+	}
+	added, updated := 0, 0
+	for _, h := range connectHooks {
+		ev, ok := hooks.get(h.event)
+		if !ok {
+			ev = []any{}
+		}
+		groups, ok := ev.([]any)
+		if !ok {
+			return "", shapeError(path, "hooks."+h.event, "a list")
+		}
+		found, changed := false, false
+		out := make([]any, 0, len(groups)+1)
+		for _, g := range groups {
+			group, ok := g.(*object)
+			if !ok {
+				out = append(out, g)
+				continue
+			}
+			list, _ := group.get("hooks")
+			handlers, ok := list.([]any)
+			if !ok {
+				out = append(out, g)
+				continue
+			}
+			keep := make([]any, 0, len(handlers))
+			removed := false
+			for _, x := range handlers {
+				handler, ok := x.(*object)
+				if !ok {
+					keep = append(keep, x)
+					continue
+				}
+				if cmd, _ := handler.get("command"); cmd != hookCommand {
+					keep = append(keep, x)
+					continue
+				}
+				if !found && matcherOf(group) == h.matcher {
+					found = true
+					if setHookHandler(handler, h) {
+						changed = true
+					}
+					keep = append(keep, x)
+					continue
+				}
+				removed, changed = true, true
+			}
+			if removed {
+				if len(keep) == 0 {
+					continue
+				}
+				group.set("hooks", keep)
+			}
+			out = append(out, g)
+		}
+		if !found {
+			group := newObject()
+			if h.matcher != "" {
+				group.set("matcher", h.matcher)
+			}
+			handler := newObject()
+			setHookHandler(handler, h)
+			group.set("hooks", []any{handler})
+			out = append(out, group)
+		}
+		switch {
+		case !found && !changed:
+			added++
+		case changed:
+			updated++
+		}
+		if !found || changed {
+			hooks.set(h.event, out)
+		}
+	}
+	var parts []string
+	if added > 0 {
+		parts = append(parts, tense(dry, "add", "added")+" "+hookCount(added))
+	}
+	if updated > 0 {
+		parts = append(parts, tense(dry, "update", "updated")+" "+hookCount(updated))
+	}
+	return strings.Join(parts, " and "), nil
+}
+
+func hookCount(n int) string {
+	if n == 1 {
+		return "1 hook"
+	}
+	return fmt.Sprintf("%d hooks", n)
+}
+
+// matcherOf is a group's matcher, "" for none ("*" matches everything,
+// as none does).
+func matcherOf(group *object) string {
+	m, _ := group.get("matcher")
+	s, _ := m.(string)
+	if s == "*" {
+		return ""
+	}
+	return s
+}
+
+// setHookHandler makes handler h's: type command, our command, h's
+// timeout, async true or absent. It reports whether anything changed.
+func setHookHandler(handler *object, h connectHook) bool {
+	typ, _ := handler.get("type")
+	cmd, _ := handler.get("command")
+	timeout, _ := handler.get("timeout")
+	async, hasAsync := handler.get("async")
+	same := typ == "command" && cmd == hookCommand && sameNumber(timeout, h.timeout) &&
+		(h.async && async == true || !h.async && !hasAsync)
+	if same {
+		return false
+	}
+	handler.set("type", "command")
+	handler.set("command", hookCommand)
+	handler.set("timeout", h.timeout)
+	if h.async {
+		handler.set("async", true)
+	} else {
+		handler.del("async")
+	}
+	return true
+}
+
+func sameNumber(v any, n int) bool {
+	switch t := v.(type) {
+	case json.Number:
+		f, err := t.Float64()
+		return err == nil && f == float64(n)
+	case int:
+		return t == n
+	}
+	return false
+}

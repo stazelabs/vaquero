@@ -61,6 +61,8 @@ A coding agent's hooks keep its session's state current by running `vaquero sess
 
 The command never fails its session: it always exits 0 within 2 seconds, prints nothing but `SessionStart`'s note, and never starts a server (with none running it does nothing). Set `VAQUERO_DEBUG=1` to see why a hook did nothing, on standard error.
 
+`vaquero connect`, run in the repository, writes these hooks into `.claude/settings.json` in the main checkout, beside the `vaquero` server in `.mcp.json`, keeping every other setting and hook. `SessionStart` runs with a 5-second timeout and is waited for, so its note reaches the agent; the others run in the background: `Stop`, `UserPromptSubmit` and `PostToolUse` with 5 seconds, `Notification` only for `permission_prompt` and `idle_prompt`, and `SessionEnd` with 2 seconds. Commit both files and every clone and worktree is connected the same way; see [the command line](/help/cli).
+
 ## On the board
 
 A claimed card shows who holds it, with a robot for an agent, and how long its lease has left ("12 min left"), counting down as you watch. When a claim lapses the card moves back to where it came from on its own. Claimed tickets are never marked Ready. The board's Agents filter shows the tickets assigned to agents.

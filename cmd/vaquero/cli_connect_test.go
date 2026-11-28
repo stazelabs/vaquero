@@ -1,0 +1,430 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stazelabs/vaquero/internal/client"
+	"github.com/stazelabs/vaquero/internal/gitread/gittest"
+)
+
+// connectRepo makes a repo with a commit on main and returns it with its
+// root as git spells it (symlinks resolved).
+func connectRepo(t *testing.T) (*gittest.R, string) {
+	t.Helper()
+	r := gittest.Repo(t)
+	r.WriteCommit("README.md", "x", "one")
+	root, err := filepath.EvalSymlinks(r.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r, root
+}
+
+func readJSON(t *testing.T, path string) map[string]any {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatalf("%s: %v\n%s", path, err, b)
+	}
+	return m
+}
+
+func putFile(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func fileBytes(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func assertNoFile(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatalf("%s exists: %v", path, err)
+	}
+}
+
+const otherSettings = `{
+  "permissions": {"allow": ["Bash(make test)"]},
+  "hooks": {
+    "Stop": [{"hooks": [{"type": "command", "command": "notify-me && echo <done>"}]}],
+    "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "check"}]}],
+    "PostToolUse": [{"hooks": [{"type": "command", "command": "vaquero session hook", "timeout": 30}]}]
+  },
+  "model": "x"
+}
+`
+
+// Run Y, VAQ-235: connect run in a linked worktree writes both files into
+// the main checkout, keeps what was there, and a second run changes
+// nothing.
+func TestCLIConnectWritesTheMainCheckout(t *testing.T) {
+	cliEnv(t)
+	r, root := connectRepo(t)
+	mustCLI(t, "project", "edit", "VAQ", "--repo", root)
+	wt := filepath.Join(t.TempDir(), "wt")
+	r.Git("worktree", "add", "-q", "-b", "feature/y", wt)
+	putFile(t, filepath.Join(root, ".mcp.json"), `{"mcpServers": {"other": {"command": "x"}}, "z": 1}`)
+	putFile(t, filepath.Join(root, ".claude", "settings.json"), otherSettings)
+	t.Chdir(wt)
+
+	out := mustCLI(t, "connect", "--agent", "builder")
+	mcpPath := filepath.Join(root, ".mcp.json")
+	setPath := filepath.Join(root, ".claude", "settings.json")
+	for _, want := range []string{
+		"Updated " + mcpPath + ": added the vaquero server.",
+		"Updated " + setPath + ": added 5 hooks and updated 1 hook.",
+		"Project VAQ uses this repository.",
+		"Commit both files so every clone and worktree is connected.",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("no %q in\n%s", want, out)
+		}
+	}
+	assertNoFile(t, filepath.Join(wt, ".mcp.json"))
+	assertNoFile(t, filepath.Join(wt, ".claude", "settings.json"))
+
+	// .mcp.json: the other server and key kept, in order, and ours added.
+	mcp := fileBytes(t, mcpPath)
+	want := `{
+  "mcpServers": {
+    "other": {
+      "command": "x"
+    },
+    "vaquero": {
+      "command": "vaquero",
+      "args": [
+        "mcp",
+        "--agent",
+        "builder"
+      ]
+    }
+  },
+  "z": 1
+}
+`
+	if mcp != want {
+		t.Fatalf(".mcp.json:\n%s", mcp)
+	}
+
+	// settings.json: other keys and hooks kept, in order and unescaped;
+	// ours once per event with the table's fields.
+	set := fileBytes(t, setPath)
+	if !strings.Contains(set, `"notify-me && echo <done>"`) {
+		t.Fatalf("the other hook was re-escaped:\n%s", set)
+	}
+	if strings.Index(set, `"permissions"`) > strings.Index(set, `"hooks"`) || strings.Index(set, `"hooks"`) > strings.Index(set, `"model"`) {
+		t.Fatalf("key order changed:\n%s", set)
+	}
+	m := readJSON(t, setPath)
+	hooks := m["hooks"].(map[string]any)
+	if pre := hooks["PreToolUse"].([]any); len(pre) != 1 {
+		t.Fatalf("PreToolUse: %v", pre)
+	}
+	type spec struct {
+		matcher string
+		timeout float64
+		async   bool
+	}
+	for event, s := range map[string]spec{
+		"SessionStart": {"", 5, false}, "Stop": {"", 5, true},
+		"Notification": {"permission_prompt|idle_prompt", 5, true}, "UserPromptSubmit": {"", 5, true},
+		"PostToolUse": {"", 5, true}, "SessionEnd": {"", 2, true},
+	} {
+		groups := hooks[event].([]any)
+		ours := 0
+		for _, g := range groups {
+			g := g.(map[string]any)
+			for _, h := range g["hooks"].([]any) {
+				h := h.(map[string]any)
+				if h["command"] != "vaquero session hook" {
+					continue
+				}
+				ours++
+				matcher, _ := g["matcher"].(string)
+				async, _ := h["async"].(bool)
+				if h["type"] != "command" || matcher != s.matcher || h["timeout"] != s.timeout || async != s.async {
+					t.Errorf("%s: %v in %v", event, h, g)
+				}
+				if _, has := h["async"]; !s.async && has {
+					t.Errorf("%s carries async", event)
+				}
+			}
+		}
+		if ours != 1 {
+			t.Errorf("%s: %d of ours", event, ours)
+		}
+	}
+	if stop := hooks["Stop"].([]any); len(stop) != 2 || !strings.Contains(stop[0].(map[string]any)["hooks"].([]any)[0].(map[string]any)["command"].(string), "notify-me") {
+		t.Fatalf("Stop: %v", stop)
+	}
+	for _, p := range []string{mcpPath, setPath} {
+		fi, err := os.Stat(p)
+		if err != nil || fi.Mode().Perm() != 0o644 {
+			t.Fatalf("%s: %v %v", p, fi.Mode(), err)
+		}
+		assertNoFile(t, p+".tmp")
+	}
+
+	// Again: nothing to do, nothing written.
+	before := []string{fileBytes(t, mcpPath), fileBytes(t, setPath)}
+	out = mustCLI(t, "connect", "--agent", "builder")
+	if !strings.Contains(out, "Already connected.") || strings.Contains(out, "Commit both") || strings.Contains(out, "Updated") {
+		t.Fatalf("second run:\n%s", out)
+	}
+	if fileBytes(t, mcpPath) != before[0] || fileBytes(t, setPath) != before[1] {
+		t.Fatal("the second run rewrote a file")
+	}
+
+	// Another agent name changes only the server.
+	out = mustCLI(t, "connect", "--agent", "other")
+	if !strings.Contains(out, "Updated "+mcpPath+": changed the vaquero server to vaquero mcp --agent other.") || strings.Contains(out, "settings.json") {
+		t.Fatalf("new agent:\n%s", out)
+	}
+}
+
+// A fresh repo, run at its root: relative paths, files created, .claude
+// made, the agent name from VAQUERO_AGENT else claude.
+func TestCLIConnectFreshRepo(t *testing.T) {
+	cliEnv(t)
+	_, root := connectRepo(t)
+	t.Chdir(root)
+	t.Setenv("VAQUERO_AGENT", "")
+	out := mustCLI(t, "connect")
+	for _, want := range []string{
+		"Wrote .mcp.json: added the vaquero server.",
+		"Wrote .claude/settings.json: added 6 hooks.",
+		"No project uses this repository. Set one with: vaquero project edit KEY --repo " + root,
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("no %q in\n%s", want, out)
+		}
+	}
+	if args := readJSON(t, filepath.Join(root, ".mcp.json"))["mcpServers"].(map[string]any)["vaquero"].(map[string]any)["args"].([]any); args[2] != "claude" {
+		t.Fatalf("%v", args)
+	}
+	if fi, err := os.Stat(filepath.Join(root, ".claude")); err != nil || fi.Mode().Perm() != 0o755 {
+		t.Fatalf(".claude: %v %v", fi.Mode(), err)
+	}
+
+	// VAQUERO_AGENT names it when --agent doesn't.
+	t.Setenv("VAQUERO_AGENT", "envy")
+	if out := mustCLI(t, "connect"); !strings.Contains(out, "--agent envy") {
+		t.Fatalf("%s", out)
+	}
+}
+
+// --dry-run says what it would do and writes nothing.
+func TestCLIConnectDryRun(t *testing.T) {
+	cliEnv(t)
+	_, root := connectRepo(t)
+	t.Chdir(root)
+	out := mustCLI(t, "connect", "--dry-run", "--agent", "builder")
+	for _, want := range []string{"Would write .mcp.json: add the vaquero server.", "Would write .claude/settings.json: add 6 hooks."} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("no %q in\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "Commit both") {
+		t.Fatalf("%s", out)
+	}
+	assertNoFile(t, filepath.Join(root, ".mcp.json"))
+	assertNoFile(t, filepath.Join(root, ".claude"))
+
+	putFile(t, filepath.Join(root, ".mcp.json"), `{"mcpServers":{"vaquero":{"command":"vaquero","args":["mcp","--agent","old"]}}}`)
+	out = mustCLI(t, "connect", "--dry-run", "--agent", "builder")
+	if !strings.Contains(out, "Would update .mcp.json: change the vaquero server to vaquero mcp --agent builder.") {
+		t.Fatalf("%s", out)
+	}
+	if !strings.Contains(fileBytes(t, filepath.Join(root, ".mcp.json")), `"old"`) {
+		t.Fatal("dry run wrote .mcp.json")
+	}
+}
+
+// Invalid JSON in either file is refused before either is written.
+func TestCLIConnectRefusesInvalidJSON(t *testing.T) {
+	cliEnv(t)
+	_, root := connectRepo(t)
+	t.Chdir(root)
+	putFile(t, filepath.Join(root, ".claude", "settings.json"), `{"hooks": `)
+	code, _, errOut := cli(t, "connect")
+	if code != 1 || strings.TrimSpace(errOut) != ".claude/settings.json isn't valid JSON; fix it or move it aside." {
+		t.Fatalf("%d %q", code, errOut)
+	}
+	assertNoFile(t, filepath.Join(root, ".mcp.json"))
+
+	putFile(t, filepath.Join(root, ".claude", "settings.json"), `{"hooks": {"Stop": {}}}`)
+	code, _, errOut = cli(t, "connect")
+	if code != 1 || !strings.Contains(errOut, ".claude/settings.json's hooks.Stop isn't a list; fix it or move it aside.") {
+		t.Fatalf("%d %q", code, errOut)
+	}
+	putFile(t, filepath.Join(root, ".claude", "settings.json"), `{}`)
+	putFile(t, filepath.Join(root, ".mcp.json"), `[1]`)
+	code, _, errOut = cli(t, "connect")
+	if code != 1 || strings.TrimSpace(errOut) != ".mcp.json isn't a JSON object; fix it or move it aside." {
+		t.Fatalf("%d %q", code, errOut)
+	}
+	if fileBytes(t, filepath.Join(root, ".claude", "settings.json")) != `{}` {
+		t.Fatal("settings.json was written")
+	}
+}
+
+// A named project with another (or no) repo path gets the line that sets
+// it, and the files are written anyway; an unknown key writes nothing;
+// several projects on one repo are listed.
+func TestCLIConnectProjectMatch(t *testing.T) {
+	cliEnv(t)
+	_, root := connectRepo(t)
+	t.Chdir(root)
+	out := mustCLI(t, "connect", "vaq")
+	if !strings.Contains(out, "VAQ doesn't use this repository. Set it with: vaquero project edit VAQ --repo "+root) {
+		t.Fatalf("%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".mcp.json")); err != nil {
+		t.Fatal(err)
+	}
+
+	code, _, errOut := cli(t, "connect", "NOPE")
+	if code != 1 || strings.TrimSpace(errOut) != "No project NOPE." {
+		t.Fatalf("%d %q", code, errOut)
+	}
+
+	mustCLI(t, "project", "edit", "VAQ", "--repo", root)
+	mustCLI(t, "project", "new", "OTH", "Other")
+	mustCLI(t, "project", "edit", "OTH", "--repo", root)
+	out = mustCLI(t, "connect")
+	if !strings.Contains(out, "Several projects use this repository: OTH, VAQ.") {
+		t.Fatalf("%s", out)
+	}
+	if out := mustCLI(t, "connect", "OTH"); !strings.Contains(out, "Project OTH uses this repository.") {
+		t.Fatalf("%s", out)
+	}
+}
+
+// Outside a work tree connect exits 1; a bad agent name is refused.
+func TestCLIConnectRefusals(t *testing.T) {
+	cliEnv(t)
+	t.Chdir(t.TempDir())
+	code, _, errOut := cli(t, "connect")
+	if code != 1 || strings.TrimSpace(errOut) != "Run vaquero connect inside a git repository." {
+		t.Fatalf("%d %q", code, errOut)
+	}
+	_, root := connectRepo(t)
+	t.Chdir(root)
+	for _, bad := range []string{"-x", "a/b"} {
+		if code, _, errOut := cli(t, "connect", "--agent="+bad); code != 2 || !strings.Contains(errOut, "Agent names are") {
+			t.Fatalf("%q: %d %q", bad, code, errOut)
+		}
+	}
+	if code, _, _ := cli(t, "connect", "A", "B"); code != 2 {
+		t.Fatalf("two keys: %d", code)
+	}
+	assertNoFile(t, filepath.Join(root, ".mcp.json"))
+}
+
+// With no server to ask, connect still writes the files, and every hook
+// it wrote exits 0 printing nothing.
+func TestCLIConnectWithoutAServer(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	cfg := client.Config{Profiles: []client.Profile{{Name: "gone", URL: "http://127.0.0.1:1", Token: "vq_x"}}}
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VAQUERO_SERVER", "gone")
+	_, root := connectRepo(t)
+	t.Chdir(root)
+	code, out, errOut := cli(t, "connect")
+	if code != 0 || !strings.Contains(out, "Wrote .mcp.json") || !strings.Contains(errOut, "couldn't check the project") {
+		t.Fatalf("%d %q %q", code, out, errOut)
+	}
+	hooks := readJSON(t, filepath.Join(root, ".claude", "settings.json"))["hooks"].(map[string]any)
+	for event, groups := range hooks {
+		for _, g := range groups.([]any) {
+			for _, h := range g.(map[string]any)["hooks"].([]any) {
+				args := strings.Fields(h.(map[string]any)["command"].(string))
+				if args[0] != "vaquero" {
+					t.Fatalf("%v", args)
+				}
+				in := `{"hook_event_name": "` + event + `", "session_id": "s", "cwd": "` + root + `"}`
+				code, out, _ := hookCLI(t, in)
+				if code != 0 || out != "" || strings.Join(args[1:], " ") != "session hook" {
+					t.Fatalf("%s: %d %q", event, code, out)
+				}
+			}
+		}
+	}
+}
+
+// The ordered reader and writer keep keys, numbers and strings as
+// written, and refuse trailing data and deep nesting.
+func TestOrderedJSON(t *testing.T) {
+	in := `{"b": 1.50, "a": [true, null, "<&>"], "e": {}, "f": [], "b": 2e3}`
+	v, err := decodeOrdered([]byte(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "{\n  \"b\": 2e3,\n  \"a\": [\n    true,\n    null,\n    \"<&>\"\n  ],\n  \"e\": {},\n  \"f\": []\n}\n"
+	if got := string(encodeOrdered(v)); got != want {
+		t.Fatalf("%s", got)
+	}
+	for _, bad := range []string{`{} {}`, `{"a": }`, strings.Repeat("[", 300) + strings.Repeat("]", 300)} {
+		if _, err := decodeOrdered([]byte(bad)); err == nil {
+			t.Errorf("%q decoded", bad)
+		}
+	}
+}
+
+// Ours under another matcher, or twice, ends up once in a group of its
+// own; others' handlers sharing a group stay.
+func TestMergeSessionHooksMovesStrays(t *testing.T) {
+	in := `{"hooks": {"Notification": [
+	  {"matcher": "other", "hooks": [{"type": "command", "command": "keep"}, {"type": "command", "command": "vaquero session hook"}]},
+	  {"hooks": [{"type": "command", "command": "vaquero session hook"}]}
+	], "Stop": [{"matcher": "*", "hooks": [{"type": "command", "command": "vaquero session hook", "timeout": 5.0, "async": true}]}]}}`
+	v, err := decodeOrdered([]byte(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	change, err := mergeSessionHooks(v.(*object), "s", false)
+	if err != nil || change != "added 4 hooks and updated 1 hook" {
+		t.Fatalf("%q %v", change, err)
+	}
+	var m struct {
+		Hooks map[string][]struct {
+			Matcher string
+			Hooks   []struct{ Command string }
+		}
+	}
+	if err := json.Unmarshal(encodeOrdered(v), &m); err != nil {
+		t.Fatal(err)
+	}
+	n := m.Hooks["Notification"]
+	if len(n) != 2 || n[0].Matcher != "other" || len(n[0].Hooks) != 1 || n[0].Hooks[0].Command != "keep" ||
+		n[1].Matcher != "permission_prompt|idle_prompt" || n[1].Hooks[0].Command != hookCommand {
+		t.Fatalf("%+v", n)
+	}
+	if again, _ := mergeSessionHooks(v.(*object), "s", false); again != "" {
+		t.Fatalf("again: %q", again)
+	}
+}

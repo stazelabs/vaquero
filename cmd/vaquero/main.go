@@ -65,6 +65,7 @@ agents:
   decision     show, ask, rule on, answer or withdraw a decision
   wait         wait until decisions are answered or a ticket is ready
   mcp          an MCP server on standard input and output, for agent clients
+  connect      wire this repository's agent sessions to Vaquero (.mcp.json and hooks)
   sessions     list the live agent sessions (--all adds those ended today)
   session      doing TEXT: say what this session is doing; hook: for agent hooks
   workflow     print a workflow prompt or an audit pack template (no server)

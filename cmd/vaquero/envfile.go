@@ -114,12 +114,22 @@ func envLine(key, v string) string {
 // closed, renamed, then the directory synced. A .tmp left by an earlier
 // run is removed first, so its mode is never kept.
 func writeSynced(path string, b []byte) error {
+	return writeSyncedMode(path, b, 0o600)
+}
+
+// writeSyncedMode is writeSynced at perm, whatever the umask.
+func writeSyncedMode(path string, b []byte, perm os.FileMode) error {
 	tmp := path + ".tmp"
 	if err := os.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 	if err != nil {
+		return err
+	}
+	if err := f.Chmod(perm); err != nil {
+		f.Close()
+		os.Remove(tmp)
 		return err
 	}
 	if _, err := f.Write(b); err != nil {
