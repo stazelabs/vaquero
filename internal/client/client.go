@@ -13,10 +13,14 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/stazelabs/vaquero/internal/procs"
 )
 
 // Client talks to one vaquero server.
@@ -152,8 +156,27 @@ func (c *Client) request(ctx context.Context, method, path string, body io.Reade
 	if c.Version != "" {
 		req.Header.Set("Vaquero-Client", "vaquero-cli/"+c.Version)
 	}
+	if a := Ancestors(); a != "" {
+		req.Header.Set("Vaquero-Ancestors", a)
+	}
 	return req, nil
 }
+
+// Ancestors is this process's ancestors' ids, nearest first, joined with
+// commas (run Y, ruling Y-R2): sent as Vaquero-Ancestors on every request,
+// so a command run in an agent's session is found in it. "" where they
+// can't be read. Read once; a variable so tests can replace it.
+var Ancestors = sync.OnceValue(func() string {
+	pids, err := procs.Ancestors(os.Getpid())
+	if err != nil {
+		return ""
+	}
+	parts := make([]string, len(pids))
+	for i, p := range pids {
+		parts[i] = strconv.Itoa(p)
+	}
+	return strings.Join(parts, ",")
+})
 
 // failure is the *Error for a non-2xx answer with body data.
 func failure(status int, data []byte) *Error {

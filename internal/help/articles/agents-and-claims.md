@@ -47,7 +47,7 @@ A session is one coding agent at work. When the agent's client starts `vaquero m
 
 `vaquero sessions` lists the live sessions (`--all` adds those that ended in the last day) with their agent, branch, worktree, project, what each waits on, what it says it is doing, and SHARED when another live session works in the same worktree or on the same branch of the same repository. An agent says what it is doing with `vaquero session doing TEXT` (at most 120 characters), which finds its session through the processes it runs in, or with the `set_doing` tool.
 
-### Hooks
+## Session hooks
 
 A coding agent's hooks keep its session's state current by running `vaquero session hook`, which reads the hook's input on standard input and sends it to the server with the hook's process ancestry, so the server finds the session the hook runs in:
 

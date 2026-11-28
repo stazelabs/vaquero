@@ -40,6 +40,7 @@ func TestUnknownFlagNamed(t *testing.T) {
 		"ticket": "show", "attachment": "new", "import": "linear", "project": "show",
 		"status": "new", "tag": "edit", "milestone": "new", "decision": "show", "plan": "show",
 		"ref": "new", "comment": "new", "token": "new", "server": "new", "backup": "list",
+		"session": "doing",
 	}
 	for name := range cliCommands {
 		if name == "docs" {
