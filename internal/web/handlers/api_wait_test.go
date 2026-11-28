@@ -318,3 +318,39 @@ func TestWaitWithdrawnEndsEarly(t *testing.T) {
 		t.Fatalf("%s", r.body)
 	}
 }
+
+// Ruling Z-R4: a wait that ends not done leaves the session waiting on the
+// decision, so repeats don't flicker it; a done one restores nothing; a
+// for_me wait records the open decisions the caller asked.
+func TestWaitKeepsDecisionUntilDone(t *testing.T) {
+	e, tok := agentEnv(t)
+	s := startAs(t, e, tok, "claude", nil)
+	hdr := http.Header{"Vaquero-Session": {s.Session.ID}}
+	a := askAs(t, e, tok, "claude", "Which way?")
+	b := askAs(t, e, tok, "claude", "And then?")
+	askAs(t, e, tok, "codex", "Theirs?")
+
+	if r := waitGot(t, waitCall(e, tok, "claude", "decision="+a.ID+"&timeout=1", hdr)); r.ans.Done {
+		t.Fatalf("%s", r.body)
+	}
+	if ss := sessionNamed(t, e, tok, "claude"); ss.Waiting != "decision" || !slices.Equal(ss.WaitingOn, []string{a.ID}) {
+		t.Fatalf("after a timeout: %+v", ss)
+	}
+
+	if r := waitGot(t, waitCall(e, tok, "claude", "for_me=1&timeout=1", hdr)); r.ans.Done {
+		t.Fatalf("%s", r.body)
+	}
+	if ss := sessionNamed(t, e, tok, "claude"); ss.Waiting != "decision" || !slices.Equal(ss.WaitingOn, []string{a.ID, b.ID}) {
+		t.Fatalf("for_me: %+v", ss)
+	}
+
+	if r := e.Client().API("POST", "/api/v1/decisions/"+a.ID+"/answer", tok, map[string]any{"option": "Left"}); r.Status != 200 {
+		t.Fatalf("answer: %d %s", r.Status, r.Body)
+	}
+	if r := waitGot(t, waitCall(e, tok, "claude", "decision="+a.ID, hdr)); !r.ans.Done {
+		t.Fatalf("%s", r.body)
+	}
+	if ss := sessionNamed(t, e, tok, "claude"); ss.Waiting != "" || len(ss.WaitingOn) != 0 {
+		t.Fatalf("after done: %+v", ss)
+	}
+}

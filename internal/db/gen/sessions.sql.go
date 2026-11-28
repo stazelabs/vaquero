@@ -26,7 +26,7 @@ func (q *Queries) EndSession(ctx context.Context, arg EndSessionParams) error {
 }
 
 const getSession = `-- name: GetSession :one
-SELECT id, name, actor_id, harness, model, harness_pid, harness_session, worktree, repo_root, branch, project_id, started_at, seen_at, ended_at, waiting, waiting_on, doing, changed_at FROM sessions WHERE id = ?
+SELECT id, name, actor_id, harness, model, harness_pid, harness_session, worktree, repo_root, branch, project_id, started_at, seen_at, ended_at, waiting, waiting_on, doing, changed_at, active_at, waiting_since FROM sessions WHERE id = ?
 `
 
 func (q *Queries) GetSession(ctx context.Context, id string) (Session, error) {
@@ -51,14 +51,16 @@ func (q *Queries) GetSession(ctx context.Context, id string) (Session, error) {
 		&i.WaitingOn,
 		&i.Doing,
 		&i.ChangedAt,
+		&i.ActiveAt,
+		&i.WaitingSince,
 	)
 	return i, err
 }
 
 const insertSession = `-- name: InsertSession :exec
 INSERT INTO sessions (id, name, actor_id, harness, model, harness_pid, worktree, repo_root, branch, project_id,
-                      started_at, seen_at, changed_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                      started_at, seen_at, changed_at, active_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertSessionParams struct {
@@ -75,6 +77,7 @@ type InsertSessionParams struct {
 	StartedAt  string
 	SeenAt     string
 	ChangedAt  string
+	ActiveAt   string
 }
 
 func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) error {
@@ -92,12 +95,13 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) er
 		arg.StartedAt,
 		arg.SeenAt,
 		arg.ChangedAt,
+		arg.ActiveAt,
 	)
 	return err
 }
 
 const listLapsedSessions = `-- name: ListLapsedSessions :many
-SELECT id, name, actor_id, harness, model, harness_pid, harness_session, worktree, repo_root, branch, project_id, started_at, seen_at, ended_at, waiting, waiting_on, doing, changed_at FROM sessions WHERE ended_at IS NULL AND seen_at <= ? ORDER BY seen_at, id
+SELECT id, name, actor_id, harness, model, harness_pid, harness_session, worktree, repo_root, branch, project_id, started_at, seen_at, ended_at, waiting, waiting_on, doing, changed_at, active_at, waiting_since FROM sessions WHERE ended_at IS NULL AND seen_at <= ? ORDER BY seen_at, id
 `
 
 func (q *Queries) ListLapsedSessions(ctx context.Context, seenAt string) ([]Session, error) {
@@ -128,6 +132,8 @@ func (q *Queries) ListLapsedSessions(ctx context.Context, seenAt string) ([]Sess
 			&i.WaitingOn,
 			&i.Doing,
 			&i.ChangedAt,
+			&i.ActiveAt,
+			&i.WaitingSince,
 		); err != nil {
 			return nil, err
 		}
@@ -257,8 +263,72 @@ func (q *Queries) ListSessionClaims(ctx context.Context, arg ListSessionClaimsPa
 	return items, nil
 }
 
+const listSessionLastEvents = `-- name: ListSessionLastEvents :many
+SELECT s.id AS session_id, e.seq, e.kind, e.at,
+       CAST(COALESCE(p.key || '-' || t.number, '') AS TEXT) AS ticket_key
+FROM sessions s
+JOIN events e ON e.seq = (
+    SELECT MAX(x.seq) FROM events x
+    WHERE json_extract(x.meta, '$.session_id') = s.id AND x.actor_id = s.actor_id)
+LEFT JOIN tickets t ON t.id = e.ticket_id
+LEFT JOIN projects p ON p.id = t.project_id
+WHERE s.id IN (/*SLICE:ids*/?)
+ORDER BY s.id
+`
+
+type ListSessionLastEventsRow struct {
+	SessionID string
+	Seq       int64
+	Kind      string
+	At        string
+	TicketKey string
+}
+
+// Each named session's newest event, by the session's id in meta (never its
+// name, which a later session may reuse), through events_session: the
+// sequence, kind, instant and the ticket's key now (” for none). A session
+// with no event has no row. Only the session's own actor's events count.
+func (q *Queries) ListSessionLastEvents(ctx context.Context, ids []string) ([]ListSessionLastEventsRow, error) {
+	query := listSessionLastEvents
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSessionLastEventsRow{}
+	for rows.Next() {
+		var i ListSessionLastEventsRow
+		if err := rows.Scan(
+			&i.SessionID,
+			&i.Seq,
+			&i.Kind,
+			&i.At,
+			&i.TicketKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSessions = `-- name: ListSessions :many
-SELECT s.id, s.name, s.actor_id, s.harness, s.model, s.harness_pid, s.harness_session, s.worktree, s.repo_root, s.branch, s.project_id, s.started_at, s.seen_at, s.ended_at, s.waiting, s.waiting_on, s.doing, s.changed_at, a.name AS actor_name, a.display_name AS actor_display_name, COALESCE(p.key, '') AS project_key
+SELECT s.id, s.name, s.actor_id, s.harness, s.model, s.harness_pid, s.harness_session, s.worktree, s.repo_root, s.branch, s.project_id, s.started_at, s.seen_at, s.ended_at, s.waiting, s.waiting_on, s.doing, s.changed_at, s.active_at, s.waiting_since, a.name AS actor_name, a.display_name AS actor_display_name, COALESCE(p.key, '') AS project_key
 FROM sessions s
 JOIN actors a ON a.id = s.actor_id
 LEFT JOIN projects p ON p.id = s.project_id
@@ -295,6 +365,8 @@ type ListSessionsRow struct {
 	WaitingOn        string
 	Doing            string
 	ChangedAt        string
+	ActiveAt         string
+	WaitingSince     string
 	ActorName        string
 	ActorDisplayName string
 	ProjectKey       string
@@ -336,6 +408,8 @@ func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]L
 			&i.WaitingOn,
 			&i.Doing,
 			&i.ChangedAt,
+			&i.ActiveAt,
+			&i.WaitingSince,
 			&i.ActorName,
 			&i.ActorDisplayName,
 			&i.ProjectKey,
@@ -416,7 +490,7 @@ func (q *Queries) ListSessionsByPIDs(ctx context.Context, arg ListSessionsByPIDs
 }
 
 const listSharedSessions = `-- name: ListSharedSessions :many
-SELECT id, name, actor_id, harness, model, harness_pid, harness_session, worktree, repo_root, branch, project_id, started_at, seen_at, ended_at, waiting, waiting_on, doing, changed_at FROM sessions
+SELECT id, name, actor_id, harness, model, harness_pid, harness_session, worktree, repo_root, branch, project_id, started_at, seen_at, ended_at, waiting, waiting_on, doing, changed_at, active_at, waiting_since FROM sessions
 WHERE ended_at IS NULL AND id <> ?1
   AND NOT (CAST(?2 AS INTEGER) > 0 AND harness_pid = CAST(?2 AS INTEGER))
   AND ((?3 <> '' AND worktree = ?3)
@@ -471,6 +545,8 @@ func (q *Queries) ListSharedSessions(ctx context.Context, arg ListSharedSessions
 			&i.WaitingOn,
 			&i.Doing,
 			&i.ChangedAt,
+			&i.ActiveAt,
+			&i.WaitingSince,
 		); err != nil {
 			return nil, err
 		}
@@ -486,7 +562,7 @@ func (q *Queries) ListSharedSessions(ctx context.Context, arg ListSharedSessions
 }
 
 const listSharingSessions = `-- name: ListSharingSessions :many
-SELECT id, name, actor_id, harness, model, harness_pid, harness_session, worktree, repo_root, branch, project_id, started_at, seen_at, ended_at, waiting, waiting_on, doing, changed_at FROM sessions
+SELECT id, name, actor_id, harness, model, harness_pid, harness_session, worktree, repo_root, branch, project_id, started_at, seen_at, ended_at, waiting, waiting_on, doing, changed_at, active_at, waiting_since FROM sessions
 WHERE ended_at IS NULL AND seen_at > ?1
   AND ((?2 <> '' AND worktree = ?2)
     OR (?3 <> '' AND ?4 <> '' AND repo_root = ?4 AND branch = ?3))
@@ -536,6 +612,8 @@ func (q *Queries) ListSharingSessions(ctx context.Context, arg ListSharingSessio
 			&i.WaitingOn,
 			&i.Doing,
 			&i.ChangedAt,
+			&i.ActiveAt,
+			&i.WaitingSince,
 		); err != nil {
 			return nil, err
 		}
@@ -548,6 +626,25 @@ func (q *Queries) ListSharingSessions(ctx context.Context, arg ListSharingSessio
 		return nil, err
 	}
 	return items, nil
+}
+
+const markSessionActive = `-- name: MarkSessionActive :exec
+UPDATE sessions SET active_at = ?1
+WHERE id = ?2 AND actor_id = ?3 AND ended_at IS NULL
+`
+
+type MarkSessionActiveParams struct {
+	At      string
+	ID      string
+	ActorID string
+}
+
+// An event the session caused (ruling Z-R8): derived data written in the
+// event's transaction, not a second event. Only the actor's own live
+// session is marked.
+func (q *Queries) MarkSessionActive(ctx context.Context, arg MarkSessionActiveParams) error {
+	_, err := q.db.ExecContext(ctx, markSessionActive, arg.At, arg.ID, arg.ActorID)
+	return err
 }
 
 const pruneSessions = `-- name: PruneSessions :execrows
@@ -595,7 +692,9 @@ func (q *Queries) SetClaimSession(ctx context.Context, arg SetClaimSessionParams
 }
 
 const touchSession = `-- name: TouchSession :exec
-UPDATE sessions SET seen_at = ?, waiting = ?, waiting_on = ?, doing = ?, changed_at = ?, harness_session = ? WHERE id = ?
+UPDATE sessions SET seen_at = ?, waiting = ?, waiting_on = ?, doing = ?, changed_at = ?, harness_session = ?,
+                    branch = ?, active_at = ?, waiting_since = ?
+WHERE id = ?
 `
 
 type TouchSessionParams struct {
@@ -605,10 +704,14 @@ type TouchSessionParams struct {
 	Doing          string
 	ChangedAt      string
 	HarnessSession string
+	Branch         string
+	ActiveAt       string
+	WaitingSince   string
 	ID             string
 }
 
-// A sign of life (no event): seen_at, plus what it waits on and does, and
+// A sign of life (no event): seen_at, plus what it waits on and does, the
+// branch it is on now, when it was last active and when its wait began, and
 // the harness's own session id once a hook names it.
 func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) error {
 	_, err := q.db.ExecContext(ctx, touchSession,
@@ -618,6 +721,9 @@ func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) erro
 		arg.Doing,
 		arg.ChangedAt,
 		arg.HarnessSession,
+		arg.Branch,
+		arg.ActiveAt,
+		arg.WaitingSince,
 		arg.ID,
 	)
 	return err

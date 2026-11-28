@@ -222,6 +222,8 @@ type Session struct {
 	WaitingOn      string
 	Doing          string
 	ChangedAt      string
+	ActiveAt       string
+	WaitingSince   string
 }
 
 type Setting struct {

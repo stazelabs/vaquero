@@ -205,3 +205,11 @@ WHERE d.asked_by = sqlc.arg(asked_by) AND d.id IN (
     SELECT json_extract(e.payload, '$.decision_id') FROM events e
     WHERE e.seq > sqlc.arg(since) AND e.kind IN ('decision.answered', 'decision.withdrawn', 'decision.resumed'))
 ORDER BY d.asked_at, d.id;
+
+-- name: ListOpenDecisionIDsAskedBy :many
+-- The open decisions asked_by asked, oldest first, at most lim: what a
+-- for_me wait records its session as waiting on (ruling Z-R4).
+SELECT id FROM decisions
+WHERE asked_by = sqlc.arg(asked_by) AND state = 'open'
+ORDER BY asked_at, id
+LIMIT sqlc.arg(lim);

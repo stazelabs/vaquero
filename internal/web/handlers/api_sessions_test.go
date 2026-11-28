@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stazelabs/vaquero/internal/api"
+	"github.com/stazelabs/vaquero/internal/timefmt"
 	"github.com/stazelabs/vaquero/internal/web/webtest"
 )
 
@@ -613,5 +614,67 @@ func TestHookPinsOnlyFromNearAncestors(t *testing.T) {
 	// Now "n" matches nothing and can't end A.
 	if h := hook(t, e, tok, "300,200,100", ev("n", "SessionEnd", `,"reason":"other"`)); h.Matched || ended() {
 		t.Fatalf("deep end: %+v ended=%v", h, ended())
+	}
+}
+
+// VAQ-233, ruling Z-R8: a touch carries the branch now and whether the
+// session just did something; the busy hooks mark it active, a stop
+// doesn't.
+func TestSessionTouchBranchAndActivity(t *testing.T) {
+	e, tok := agentEnv(t)
+	s := startAs(t, e, tok, "claude", map[string]any{"harness_pid": 555, "branch": "main"}).Session
+	at := func(n int) string {
+		t.Helper()
+		later := func() time.Time { return webtest.Start.Add(time.Duration(n) * time.Minute) }
+		e.Deps.Now, e.Deps.Core.Now = later, later
+		e.Rebuild()
+		return timefmt.Format(later())
+	}
+	row := func() (branch, active string) {
+		t.Helper()
+		got, err := e.Deps.R.GetSession(bg, s.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Branch, got.ActiveAt
+	}
+	c := e.Client()
+	c.Agent = "claude"
+	one := at(1)
+	if r := c.API("POST", "/api/v1/sessions/"+s.ID+"/touch", tok, map[string]any{"branch": "run-z"}); r.Status != 200 {
+		t.Fatalf("touch: %d %s", r.Status, r.Body)
+	}
+	if b, a := row(); b != "run-z" || a == one {
+		t.Fatalf("plain touch: %s %s", b, a)
+	}
+	if r := c.API("POST", "/api/v1/sessions/"+s.ID+"/touch", tok, map[string]any{"active": true}); r.Status != 200 {
+		t.Fatalf("touch: %d %s", r.Status, r.Body)
+	}
+	if b, a := row(); b != "run-z" || a != one {
+		t.Fatalf("active touch: %s %s", b, a)
+	}
+	ev := func(name string) string {
+		return `{"session_id":"abc","cwd":"/src","hook_event_name":"` + name + `"}`
+	}
+	two := at(2)
+	if a := hook(t, e, tok, "555", ev("PostToolUse")); !a.Matched {
+		t.Fatalf("tool: %+v", a)
+	}
+	if _, a := row(); a != two {
+		t.Fatalf("after a tool: %s", a)
+	}
+	at(3)
+	if a := hook(t, e, tok, "555", ev("Stop")); !a.Matched {
+		t.Fatalf("stop: %+v", a)
+	}
+	if _, a := row(); a != two {
+		t.Fatalf("a stop marked it active: %s", a)
+	}
+	four := at(4)
+	if a := hook(t, e, tok, "555", ev("UserPromptSubmit")); !a.Matched {
+		t.Fatalf("prompt: %+v", a)
+	}
+	if _, a := row(); a != four {
+		t.Fatalf("after a prompt: %s", a)
 	}
 }

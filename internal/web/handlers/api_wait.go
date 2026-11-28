@@ -81,7 +81,7 @@ func APIWait(d Deps) http.HandlerFunc {
 		_ = rc.SetReadDeadline(time.Time{})
 		_ = rc.SetWriteDeadline(time.Time{})
 		if inSession {
-			waitingOn(r, d, s, in.decisions)
+			waitingOn(r, d, s, in)
 		}
 		poll := d.StreamPoll
 		if poll <= 0 {
@@ -298,14 +298,28 @@ func waitTicket(ctx context.Context, d Deps, id string) (api.WaitTicket, error) 
 	return out, nil
 }
 
-// waitingOn marks session s as waiting on decisions (none, for a wait on
-// a ticket or for_me) while a wait holds. It writes no event, and a
-// refusal (the session ended meanwhile) is only logged.
-func waitingOn(r *http.Request, d Deps, s sessionRef, decisions []string) {
+// waitingOn marks session s as waiting on a decision while a wait holds:
+// on the decisions it names, and for for_me also on the open decisions the
+// caller asked as it begins (ruling Z-R4), at most maxWaitDecisions in all.
+// A wait on a ticket alone names none, so the session reads as working. It
+// writes no event, and a refusal (the session ended meanwhile) is only
+// logged.
+func waitingOn(r *http.Request, d Deps, s sessionRef, in waitRequest) {
 	ctx := r.Context()
-	waiting, ids := core.WaitingDecision, slices.Clone(decisions)
+	waiting, ids := core.WaitingDecision, slices.Clone(in.decisions)
 	if ids == nil {
 		ids = []string{}
+	}
+	if in.forMe && len(ids) < maxWaitDecisions {
+		asked, err := d.R.ListOpenDecisionIDsAskedBy(ctx, gen.ListOpenDecisionIDsAskedByParams{AskedBy: apiActor(r).ID, Lim: maxWaitDecisions})
+		if err != nil {
+			d.Logger.DebugContext(ctx, "wait open decisions", "err", err)
+		}
+		for _, id := range asked {
+			if len(ids) < maxWaitDecisions && !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
+		}
 	}
 	if _, err := d.Core.TouchSession(ctx, apiActor(r).ID, s.ID, core.SessionState{Waiting: &waiting, WaitingOn: &ids}); err != nil {
 		d.Logger.DebugContext(ctx, "wait session touch", "err", err)

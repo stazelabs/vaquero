@@ -1,7 +1,7 @@
 -- name: InsertSession :exec
 INSERT INTO sessions (id, name, actor_id, harness, model, harness_pid, worktree, repo_root, branch, project_id,
-                      started_at, seen_at, changed_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                      started_at, seen_at, changed_at, active_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetSession :one
 SELECT * FROM sessions WHERE id = ?;
@@ -29,9 +29,35 @@ ORDER BY started_at, id;
 SELECT id, repo_path FROM projects WHERE repo_path <> '' AND archived_at IS NULL ORDER BY key;
 
 -- name: TouchSession :exec
--- A sign of life (no event): seen_at, plus what it waits on and does, and
+-- A sign of life (no event): seen_at, plus what it waits on and does, the
+-- branch it is on now, when it was last active and when its wait began, and
 -- the harness's own session id once a hook names it.
-UPDATE sessions SET seen_at = ?, waiting = ?, waiting_on = ?, doing = ?, changed_at = ?, harness_session = ? WHERE id = ?;
+UPDATE sessions SET seen_at = ?, waiting = ?, waiting_on = ?, doing = ?, changed_at = ?, harness_session = ?,
+                    branch = ?, active_at = ?, waiting_since = ?
+WHERE id = ?;
+
+-- name: MarkSessionActive :exec
+-- An event the session caused (ruling Z-R8): derived data written in the
+-- event's transaction, not a second event. Only the actor's own live
+-- session is marked.
+UPDATE sessions SET active_at = sqlc.arg(at)
+WHERE id = sqlc.arg(id) AND actor_id = sqlc.arg(actor_id) AND ended_at IS NULL;
+
+-- name: ListSessionLastEvents :many
+-- Each named session's newest event, by the session's id in meta (never its
+-- name, which a later session may reuse), through events_session: the
+-- sequence, kind, instant and the ticket's key now ('' for none). A session
+-- with no event has no row. Only the session's own actor's events count.
+SELECT s.id AS session_id, e.seq, e.kind, e.at,
+       CAST(COALESCE(p.key || '-' || t.number, '') AS TEXT) AS ticket_key
+FROM sessions s
+JOIN events e ON e.seq = (
+    SELECT MAX(x.seq) FROM events x
+    WHERE json_extract(x.meta, '$.session_id') = s.id AND x.actor_id = s.actor_id)
+LEFT JOIN tickets t ON t.id = e.ticket_id
+LEFT JOIN projects p ON p.id = t.project_id
+WHERE s.id IN (sqlc.slice('ids'))
+ORDER BY s.id;
 
 -- name: EndSession :exec
 UPDATE sessions SET ended_at = ? WHERE id = ? AND ended_at IS NULL;

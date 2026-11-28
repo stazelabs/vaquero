@@ -34,6 +34,8 @@ func TestSeedCarriesThisReleasesPayloads(t *testing.T) {
 			AND json_extract(payload, '$.changes.avatar') IS NOT NULL`,
 		"a held question": `SELECT count(*) FROM decisions WHERE kind = 'question' AND state = 'answered' AND held = 1`,
 		"a held approval": `SELECT count(*) FROM decisions WHERE kind = 'approval' AND state = 'answered' AND held = 1`,
+		"a session's id in meta": `SELECT count(*) FROM events WHERE json_extract(meta, '$.session_id') IS NOT NULL
+			AND json_extract(meta, '$.session') IS NOT NULL`,
 		"a held answer's event": `SELECT count(*) FROM events WHERE kind = 'decision.answered'
 			AND json_extract(payload, '$.held') = 1 AND json_extract(payload, '$.kind') = 'question'`,
 	} {

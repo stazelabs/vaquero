@@ -81,11 +81,19 @@ type StartedSession struct {
 // KeepDecision leaves Waiting and WaitingOn as they are while the session
 // waits on a decision: only a wait sets and clears that mark, so a hook's
 // touch passes it.
+//
+// Run Z (VAQ-233): Branch is the branch the session is on now ("" when
+// detached); a changed one moves changed_at. Active says the session did
+// something (a tool call, a busy hook), which sets active_at; a new doing
+// line does too (ruling Z-R8). waiting_since moves when Waiting turns
+// non-empty or changes kind, and clears when it turns empty.
 type SessionState struct {
 	Waiting        *string
 	WaitingOn      *[]string
 	Doing          *string
 	HarnessSession *string
+	Branch         *string
+	Active         bool
 	KeepDecision   bool
 }
 
@@ -118,6 +126,18 @@ func sessionPath(f fields, field, p string) string {
 	return filepath.Clean(p)
 }
 
+// sessionBranch checks a branch name, trimmed.
+func sessionBranch(f fields, b string) string {
+	b = strings.TrimSpace(b)
+	switch {
+	case hasControl(b) || strings.ContainsAny(b, "\t\n\r"):
+		f.add("branch", controlMsg)
+	case len(b) > MaxSessionBranch:
+		f.add("branch", "Use a shorter branch name.")
+	}
+	return b
+}
+
 // sessionLabel checks a one-line value (no control characters), cut to
 // max characters.
 func sessionLabel(f fields, field, s string, max int) string {
@@ -139,13 +159,7 @@ func (c *Core) StartSession(ctx context.Context, by string, in SessionInput) (St
 	model := sessionLabel(f, "model", in.Model, MaxOriginField)
 	worktree := sessionPath(f, "worktree", in.Worktree)
 	root := sessionPath(f, "repo_root", in.RepoRoot)
-	branch := strings.TrimSpace(in.Branch)
-	switch {
-	case hasControl(branch) || strings.ContainsAny(branch, "\t\n\r"):
-		f.add("branch", controlMsg)
-	case len(branch) > MaxSessionBranch:
-		f.add("branch", "Use a shorter branch name.")
-	}
+	branch := sessionBranch(f, in.Branch)
 	if in.HarnessPID < 0 {
 		f.add("harness_pid", "A process id is a positive number.")
 	}
@@ -180,12 +194,12 @@ func (c *Core) StartSession(ctx context.Context, by string, in SessionInput) (St
 			ID: idgen.New(), Name: freeName(actor.Name, taken), ActorID: by,
 			Harness: harness, Model: model, HarnessPid: int64(in.HarnessPID),
 			Worktree: worktree, RepoRoot: root, Branch: branch, ProjectID: nullString(projectID),
-			StartedAt: stamp, SeenAt: stamp, ChangedAt: stamp,
+			StartedAt: stamp, SeenAt: stamp, ChangedAt: stamp, ActiveAt: stamp,
 		}
 		if err := q.InsertSession(ctx, gen.InsertSessionParams{
 			ID: s.ID, Name: s.Name, ActorID: s.ActorID, Harness: s.Harness, Model: s.Model, HarnessPid: s.HarnessPid,
 			Worktree: s.Worktree, RepoRoot: s.RepoRoot, Branch: s.Branch, ProjectID: s.ProjectID,
-			StartedAt: s.StartedAt, SeenAt: s.SeenAt, ChangedAt: s.ChangedAt,
+			StartedAt: s.StartedAt, SeenAt: s.SeenAt, ChangedAt: s.ChangedAt, ActiveAt: s.ActiveAt,
 		}); err != nil {
 			return fmt.Errorf("insert session: %w", err)
 		}
@@ -301,6 +315,10 @@ func (c *Core) TouchSession(ctx context.Context, by, id string, st SessionState)
 			f.add("harness_session", "Use a shorter session id.")
 		}
 	}
+	var branch string
+	if st.Branch != nil {
+		branch = sessionBranch(f, *st.Branch)
+	}
 	if err := f.err(); err != nil {
 		return gen.Session{}, err
 	}
@@ -325,14 +343,27 @@ func (c *Core) TouchSession(ctx context.Context, by, id string, st SessionState)
 		if s.HarnessSession == "" {
 			next.HarnessSession = harnessSession
 		}
+		if st.Branch != nil {
+			next.Branch = branch
+		}
 		stamp := timefmt.Format(now)
 		next.SeenAt = stamp
-		if next.Waiting != s.Waiting || next.WaitingOn != s.WaitingOn || next.Doing != s.Doing {
+		if next.Waiting != s.Waiting || next.WaitingOn != s.WaitingOn || next.Doing != s.Doing || next.Branch != s.Branch {
 			next.ChangedAt = stamp
+		}
+		if st.Active || next.Doing != s.Doing {
+			next.ActiveAt = stamp
+		}
+		switch {
+		case next.Waiting == "":
+			next.WaitingSince = ""
+		case next.Waiting != s.Waiting:
+			next.WaitingSince = stamp
 		}
 		if err := q.TouchSession(ctx, gen.TouchSessionParams{
 			SeenAt: next.SeenAt, Waiting: next.Waiting, WaitingOn: next.WaitingOn, Doing: next.Doing, ChangedAt: next.ChangedAt,
-			HarnessSession: next.HarnessSession, ID: s.ID,
+			HarnessSession: next.HarnessSession, Branch: next.Branch, ActiveAt: next.ActiveAt, WaitingSince: next.WaitingSince,
+			ID: s.ID,
 		}); err != nil {
 			return fmt.Errorf("touch session: %w", err)
 		}

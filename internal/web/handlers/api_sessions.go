@@ -198,11 +198,15 @@ func APISessionStart(d Deps) http.HandlerFunc {
 }
 
 // touchRequest is POST /api/v1/sessions/{id}/touch's body: a field left
-// out stays as it is.
+// out stays as it is. Branch is the branch the session is on now; Active
+// says it just did something (the bridge sends it after a tool call, never
+// on its timed touch; ruling Z-R8).
 type touchRequest struct {
 	Waiting   *string   `json:"waiting"`
 	WaitingOn *[]string `json:"waiting_on"`
 	Doing     *string   `json:"doing"`
+	Branch    *string   `json:"branch"`
+	Active    bool      `json:"active"`
 }
 
 // APISessionTouch is POST /api/v1/sessions/{id}/touch: a sign of life,
@@ -228,7 +232,9 @@ func APISessionTouch(d Deps) http.HandlerFunc {
 			}
 			id = s.ID
 		}
-		s, err := d.Core.TouchSession(r.Context(), apiActor(r).ID, id, core.SessionState{Waiting: in.Waiting, WaitingOn: in.WaitingOn, Doing: in.Doing})
+		s, err := d.Core.TouchSession(r.Context(), apiActor(r).ID, id, core.SessionState{
+			Waiting: in.Waiting, WaitingOn: in.WaitingOn, Doing: in.Doing, Branch: in.Branch, Active: in.Active,
+		})
 		if errors.Is(err, core.ErrNotFound) {
 			api.WriteFailure(w, api.NotFound("No live session "+clipID(id)+"."))
 			return
@@ -450,13 +456,13 @@ type hookInput struct {
 // no recorded id matches as before. Only hooks pin: the CLI's own-session
 // calls (vaquero session doing, a claim's session) keep plain ancestry.
 //
-// Stop waits for input, a
-// Notification permission_prompt for permission and idle_prompt for input,
-// UserPromptSubmit and PostToolUse are busy again (none of them changes a
+// Stop waits for input, a Notification permission_prompt for permission
+// and idle_prompt for input, UserPromptSubmit and PostToolUse are busy
+// again and mark the session active (ruling Z-R8; none of them changes a
 // session waiting on a decision: only a wait sets and clears that), and
-// SessionEnd ends the
-// session, except for reason clear or resume (the harness goes on, and its
-// bridge with it); the other events and notifications change nothing.
+// SessionEnd ends the session, except for reason clear or resume (the
+// harness goes on, and its bridge with it); the other events and
+// notifications change nothing.
 func APISessionHook(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -517,7 +523,7 @@ func APISessionHook(d Deps) http.HandlerFunc {
 			touch(st)
 		case "UserPromptSubmit", "PostToolUse":
 			none := []string{}
-			st.Waiting, st.WaitingOn = str(""), &none
+			st.Waiting, st.WaitingOn, st.Active = str(""), &none, true
 			touch(st)
 		case "SessionEnd":
 			// clear and resume start over in the same harness, whose

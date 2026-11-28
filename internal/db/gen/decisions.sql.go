@@ -1010,6 +1010,43 @@ func (q *Queries) ListInboxDecisions(ctx context.Context) ([]Decision, error) {
 	return items, nil
 }
 
+const listOpenDecisionIDsAskedBy = `-- name: ListOpenDecisionIDsAskedBy :many
+SELECT id FROM decisions
+WHERE asked_by = ?1 AND state = 'open'
+ORDER BY asked_at, id
+LIMIT ?2
+`
+
+type ListOpenDecisionIDsAskedByParams struct {
+	AskedBy string
+	Lim     int64
+}
+
+// The open decisions asked_by asked, oldest first, at most lim: what a
+// for_me wait records its session as waiting on (ruling Z-R4).
+func (q *Queries) ListOpenDecisionIDsAskedBy(ctx context.Context, arg ListOpenDecisionIDsAskedByParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listOpenDecisionIDsAskedBy, arg.AskedBy, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStepTickets = `-- name: ListStepTickets :many
 SELECT dt.decision_id, dt.ticket_id, s.category AS status_category,
        CAST((SELECT count(*) FROM decision_tickets o

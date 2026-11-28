@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/stazelabs/vaquero/internal/client"
 	"github.com/stazelabs/vaquero/internal/db/gen"
+	"github.com/stazelabs/vaquero/internal/gitread/gittest"
 )
 
 // fakeServer answers what vaquero mcp asks and records it.
@@ -22,9 +24,10 @@ type fakeServer struct {
 	mu        sync.Mutex
 	calls     []string // "METHOD path"
 	registers []map[string]any
-	sessions  []string // Vaquero-Session of each /mcp post
-	failFirst bool     // refuse the first registration
-	goneOnce  bool     // answer the first touch 404, as for a lapsed session
+	touches   []map[string]any // each touch's body ({} for none)
+	sessions  []string         // Vaquero-Session of each /mcp post
+	failFirst bool             // refuse the first registration
+	goneOnce  bool             // answer the first touch 404, as for a lapsed session
 	// registerDelay holds each registration this long before answering.
 	registerDelay time.Duration
 	// touchEvery is the bridge's touch interval (40 ms when 0).
@@ -97,6 +100,9 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusCreated)
 		_, _ = io.WriteString(w, `{"session":{"id":"01SESSION","name":"builder"},"shared":[{"session":"codex","branch":"main","worktree":"/src/v"}]}`)
 	case call == "POST /api/v1/sessions/01SESSION/touch":
+		touch := map[string]any{}
+		_ = json.Unmarshal(body, &touch)
+		f.touches = append(f.touches, touch)
 		if f.goneOnce {
 			f.goneOnce = false
 			w.WriteHeader(http.StatusNotFound)
@@ -362,5 +368,54 @@ func TestMCPBridgeEndsASessionRegisteredAtExit(t *testing.T) {
 	}
 	if f.seen("DELETE /api/v1/sessions/01SESSION") != 1 {
 		t.Fatalf("the session made at exit wasn't ended: %v", f.calls)
+	}
+}
+
+// VAQ-233: each touch reads the branch again, so a checkout between ticks
+// shows on the next touch; only a touch after a tool call says the session
+// was active, never a timed one.
+func TestBridgeTouchSendsBranch(t *testing.T) {
+	r := gittest.Repo(t)
+	r.WriteCommit("README.md", "x", "one")
+	t.Chdir(r.Dir)
+	f := &fakeServer{}
+	w, done, errOut := fakeBridge(t, f)
+	touches := func() []map[string]any {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return slices.Clone(f.touches)
+	}
+	touchedWith := func(key string, want any) func() bool {
+		return func() bool {
+			return slices.ContainsFunc(touches(), func(m map[string]any) bool { return m[key] == want })
+		}
+	}
+	if _, err := io.WriteString(w, initLine+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "touched on main", touchedWith("branch", "main"))
+	r.Branch("feature")
+	eventually(t, "touched on feature", touchedWith("branch", "feature"))
+	if touchedWith("active", true)() {
+		t.Fatalf("active before any tool call: %v", touches())
+	}
+	if _, err := io.WriteString(w, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_projects","arguments":{}}}`+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "an active touch", touchedWith("active", true))
+	n := len(touches())
+	eventually(t, "timed touches", func() bool { return len(touches()) >= n+3 })
+	active := 0
+	for _, m := range touches() {
+		if m["active"] == true {
+			active++
+		}
+	}
+	if active != 1 {
+		t.Fatalf("%d active touches for one tool call: %v", active, touches())
+	}
+	w.Close()
+	if code := <-done; code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut.String())
 	}
 }

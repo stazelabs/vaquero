@@ -13,9 +13,10 @@ import (
 // version, the harness and its version, the model, the run and the agent
 // session (run Y: Session is its name, SessionID its id). None of it is
 // identity or verified; the actor is who made the change. emit stores it
-// with each event as meta, every field but SessionID, which only Claim
-// reads (to record the claim's session, when it is a live one of the
-// claimant's).
+// with each event as meta (SessionID as session_id, since names are reused
+// once a session ends, VAQ-233) and marks that session active when it is
+// the actor's own live one; Claim records the claim's session the same
+// way.
 type Origin struct {
 	Surface, Client, Harness, Model, Run, Session string
 	SessionID                                     string
@@ -49,7 +50,10 @@ func OriginFrom(ctx context.Context) Origin {
 // empty, each trimmed and cut to MaxOriginField characters; {} when none.
 func (o Origin) meta() string {
 	m := map[string]string{}
-	for k, v := range map[string]string{"surface": o.Surface, "client": o.Client, "harness": o.Harness, "model": o.Model, "run": o.Run, "session": o.Session} {
+	for k, v := range map[string]string{
+		"surface": o.Surface, "client": o.Client, "harness": o.Harness, "model": o.Model, "run": o.Run,
+		"session": o.Session, "session_id": o.SessionID,
+	} {
 		if v = units.Clip(strings.TrimSpace(v), MaxOriginField); v != "" {
 			m[k] = v
 		}

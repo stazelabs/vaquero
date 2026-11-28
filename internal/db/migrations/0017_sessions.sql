@@ -11,6 +11,11 @@
 -- harness_session is the harness's own session id, recorded from the first
 -- hook matched to the session by ancestry; a hook naming another id then
 -- doesn't match it ('' until recorded).
+-- Run Z (VAQ-233, ruling Z-R8): active_at is the last time the session did
+-- anything (its start, an event it caused, a tool call, a busy hook, a new
+-- doing line; a plain touch doesn't count), and waiting_since when its
+-- current wait began ('' while it waits on nothing). A changed branch
+-- moves changed_at too.
 CREATE TABLE sessions (
     id          TEXT PRIMARY KEY,
     name        TEXT NOT NULL,
@@ -29,10 +34,17 @@ CREATE TABLE sessions (
     waiting     TEXT NOT NULL DEFAULT '' CHECK (waiting IN ('', 'input', 'permission', 'decision')),
     waiting_on  TEXT NOT NULL DEFAULT '',
     doing       TEXT NOT NULL DEFAULT '' CHECK (length(doing) <= 120),
-    changed_at  TEXT NOT NULL
+    changed_at  TEXT NOT NULL,
+    active_at   TEXT NOT NULL DEFAULT '',
+    waiting_since TEXT NOT NULL DEFAULT ''
 );
 CREATE UNIQUE INDEX sessions_live_name ON sessions (name) WHERE ended_at IS NULL;
 CREATE INDEX sessions_live_seen ON sessions (seen_at) WHERE ended_at IS NULL;
+
+-- A change made in a session carries the session's id in its meta (names
+-- are reused once a session ends): a session's newest event is one lookup.
+CREATE INDEX events_session ON events (json_extract(meta, '$.session_id'), seq)
+WHERE json_extract(meta, '$.session_id') IS NOT NULL;
 
 -- The session a claim was taken in. It goes with the claim: whatever ends
 -- the claim (unclaim, a lapse, done or cancelled, a new assignee) clears

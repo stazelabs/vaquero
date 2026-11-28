@@ -14,6 +14,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -228,8 +229,11 @@ type mcpBridge struct {
 	token, harness, session string
 	// harnessSeen fires once initialize arrived; poke after each call.
 	harnessSeen, poke chan struct{}
-	http              *http.Client
-	out, log          io.Writer
+	// called is set by each forwarded tools/call and taken by the next
+	// touch, which then says the session was active (ruling Z-R8).
+	called   atomic.Bool
+	http     *http.Client
+	out, log io.Writer
 	// restart, for the local profile, starts the server again when it
 	// stopped mid-session, and returns the token to use; restartMu lets
 	// one forward at a time do it.
@@ -268,6 +272,11 @@ func (b *mcpBridge) forward(ctx context.Context, msg []byte) {
 	}
 	fail := func(code int, message string) { reply(rpcError(head.ID, code, message)) }
 	defer b.pokeSession()
+	if head.Method == "tools/call" {
+		// Deferred after the poke, so it runs first: the touch the poke
+		// asks for sees it.
+		defer b.called.Store(true)
+	}
 	gen := b.generation()
 	res, err := b.post(ctx, msg)
 	if err != nil && b.restart != nil && dialFailed(err) {
@@ -498,8 +507,11 @@ func (b *mcpBridge) sessionID() string {
 }
 
 // keepSession registers the session and keeps it live until ctx ends.
+// The place is read while initialize is awaited, and again for each later
+// registration and each touch, so the session follows a checkout.
 func (b *mcpBridge) keepSession(ctx context.Context) {
 	place := bridgePlace(ctx)
+	read := true
 	select {
 	case <-b.harnessSeen:
 	case <-time.After(sessionRegisterWait):
@@ -511,6 +523,10 @@ func (b *mcpBridge) keepSession(ctx context.Context) {
 		if ctx.Err() != nil {
 			return // input ended: no new session now
 		}
+		if !read {
+			place = bridgePlace(ctx)
+		}
+		read = false
 		if err := b.register(ctx, place); err != nil {
 			if !failed && ctx.Err() == nil {
 				fmt.Fprintf(b.log, "vaquero mcp: the session isn't registered (trying again): %v\n", err)
@@ -606,10 +622,19 @@ func sharedWords(o api.SharedSession) string {
 
 // touch keeps the session live, and reports whether the server no longer
 // has it (it lapsed while the machine slept, say, or was ended), which
-// forgets its id.
+// forgets its id. It sends the branch checked out now (when the bridge's
+// folder is in a work tree), and active when a tool call was forwarded
+// since the last touch (VAQ-233): a timed touch alone is never activity.
 func (b *mcpBridge) touch(ctx context.Context) (gone bool) {
 	id := b.sessionID()
-	err := b.sessionCall(ctx, http.MethodPost, "/api/v1/sessions/"+url.PathEscape(id)+"/touch", nil, nil)
+	body := map[string]any{}
+	if p := bridgePlace(ctx); p.worktree != "" {
+		body["branch"] = p.branch
+	}
+	if b.called.Swap(false) {
+		body["active"] = true
+	}
+	err := b.sessionCall(ctx, http.MethodPost, "/api/v1/sessions/"+url.PathEscape(id)+"/touch", body, nil)
 	if e, ok := errors.AsType[*sessionStatus](err); ok && e.code == http.StatusNotFound {
 		b.mu.Lock()
 		if b.session == id {

@@ -528,7 +528,7 @@ func TestClaimNamesItsSession(t *testing.T) {
 	if got := ticket(t, d, f.T1.ID).ClaimSessionID.String; got != s.ID {
 		t.Fatalf("claim_session_id %q, want %s", got, s.ID)
 	}
-	if m := newestMeta(t, c); m["session"] != s.Name || m["session_id"] != "" {
+	if m := newestMeta(t, c); m["session"] != s.Name || m["session_id"] != s.ID {
 		t.Fatalf("meta %v", m)
 	}
 	if _, err := c.Release(in, claude.ID, f.T1.ID); err != nil {
@@ -586,5 +586,136 @@ func TestClaimNamesItsSession(t *testing.T) {
 	}
 	if got := ticket(t, d, f.O1.ID).ClaimSessionID.String; got != again.ID {
 		t.Fatalf("renewal: %q, want %s", got, again.ID)
+	}
+}
+
+// VAQ-233: a touch reports the branch the session is on now, which counts
+// as a change; Active marks the session active, and a plain touch doesn't.
+func TestTouchBranchAndActive(t *testing.T) {
+	c, d, f := newFixture(t)
+	k := newClock(c)
+	claude := agent(t, c, f.Owner, "claude")
+	s := startSession(t, c, claude.ID, core.SessionInput{Branch: "main"}).Session
+	if s.ActiveAt != timefmt.Format(start) {
+		t.Fatalf("start: active_at %q", s.ActiveAt)
+	}
+	before := eventCount(t, d)
+	touch := func(st core.SessionState) gen.Session {
+		t.Helper()
+		got, err := c.TouchSession(bg, claude.ID, s.ID, st)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	k.add(30 * time.Second)
+	main, feature := "main", "run-z"
+	if got := touch(core.SessionState{Branch: &main}); got.ChangedAt != s.ChangedAt || got.ActiveAt != s.ActiveAt || got.Branch != "main" {
+		t.Fatalf("same branch: %+v", got)
+	}
+	k.add(30 * time.Second)
+	got := touch(core.SessionState{Branch: &feature})
+	if got.Branch != "run-z" || got.ChangedAt != timefmt.Format(k.t) || got.ActiveAt != s.ActiveAt {
+		t.Fatalf("new branch: %+v", got)
+	}
+	if session(t, d, s.ID).Branch != "run-z" {
+		t.Fatal("branch not stored")
+	}
+	k.add(30 * time.Second)
+	got = touch(core.SessionState{Active: true})
+	if got.ActiveAt != timefmt.Format(k.t) || got.ChangedAt == got.ActiveAt {
+		t.Fatalf("active: %+v", got)
+	}
+	active := got.ActiveAt
+	k.add(30 * time.Second)
+	if got = touch(core.SessionState{}); got.ActiveAt != active {
+		t.Fatalf("plain touch moved active_at: %+v", got)
+	}
+	// A new doing line is activity too (ruling Z-R8).
+	k.add(30 * time.Second)
+	doing := "Reading the plan"
+	if got = touch(core.SessionState{Doing: &doing}); got.ActiveAt != timefmt.Format(k.t) {
+		t.Fatalf("doing: %+v", got)
+	}
+	if n := eventCount(t, d); n != before {
+		t.Fatalf("touches wrote %d events", n-before)
+	}
+	for _, b := range []string{"a\nb", strings.Repeat("x", core.MaxSessionBranch+1)} {
+		var inv *core.Invalid
+		if _, err := c.TouchSession(bg, claude.ID, s.ID, core.SessionState{Branch: &b}); !errors.As(err, &inv) {
+			t.Errorf("%q: %v", b, err)
+		}
+	}
+}
+
+// VAQ-233: waiting_since is when the current wait began: set when waiting
+// turns non-empty or changes kind, kept while it stays, cleared with it.
+func TestWaitingSince(t *testing.T) {
+	c, _, f := newFixture(t)
+	k := newClock(c)
+	claude := agent(t, c, f.Owner, "claude")
+	s := startSession(t, c, claude.ID, core.SessionInput{}).Session
+	if s.WaitingSince != "" {
+		t.Fatalf("start: %q", s.WaitingSince)
+	}
+	touch := func(w string) gen.Session {
+		t.Helper()
+		got, err := c.TouchSession(bg, claude.ID, s.ID, core.SessionState{Waiting: &w})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	k.add(time.Second)
+	in := timefmt.Format(k.t)
+	if got := touch(core.WaitingInput); got.WaitingSince != in {
+		t.Fatalf("input: %q", got.WaitingSince)
+	}
+	k.add(time.Second)
+	if got := touch(core.WaitingInput); got.WaitingSince != in {
+		t.Fatalf("input again: %q", got.WaitingSince)
+	}
+	k.add(time.Second)
+	if got := touch(core.WaitingPermission); got.WaitingSince != timefmt.Format(k.t) {
+		t.Fatalf("permission: %q", got.WaitingSince)
+	}
+	k.add(time.Second)
+	if got := touch(""); got.WaitingSince != "" {
+		t.Fatalf("cleared: %q", got.WaitingSince)
+	}
+}
+
+// VAQ-233, ruling Z-R8: an event caused in a session marks the session
+// active in the event's own transaction, and its meta names the session by
+// id as well as by name; another actor's session is never marked.
+func TestEventMarksSessionActive(t *testing.T) {
+	c, d, f := newFixture(t)
+	k := newClock(c)
+	claude := agent(t, c, f.Owner, "claude")
+	codex := agent(t, c, f.Owner, "codex")
+	s := startSession(t, c, claude.ID, core.SessionInput{}).Session
+	theirs := startSession(t, c, codex.ID, core.SessionInput{}).Session
+	k.add(time.Minute)
+	in := core.WithOrigin(bg, core.Origin{Surface: core.SurfaceMCP, Session: s.Name, SessionID: s.ID})
+	before := eventCount(t, d)
+	if _, err := c.AddComment(in, claude.ID, f.T1.ID, "On it."); err != nil {
+		t.Fatal(err)
+	}
+	if n := eventCount(t, d); n != before+1 {
+		t.Fatalf("%d events", n-before)
+	}
+	if got := session(t, d, s.ID); got.ActiveAt != timefmt.Format(k.t) || got.ChangedAt != s.ChangedAt {
+		t.Fatalf("session %+v", got)
+	}
+	if m := newestMeta(t, c); m["session_id"] != s.ID || m["session"] != s.Name {
+		t.Fatalf("meta %v", m)
+	}
+	k.add(time.Minute)
+	other := core.WithOrigin(bg, core.Origin{SessionID: theirs.ID})
+	if _, err := c.AddComment(other, claude.ID, f.T1.ID, "Again."); err != nil {
+		t.Fatal(err)
+	}
+	if got := session(t, d, theirs.ID); got.ActiveAt != theirs.ActiveAt {
+		t.Fatalf("another actor's session marked: %+v", got)
 	}
 }

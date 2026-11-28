@@ -162,6 +162,8 @@ type Change struct {
 // stored as NULL; a nil payload is {}. The Origin on ctx is stored as meta.
 // A payload with ticket_ids also gets its event_tickets rows, the lookup a
 // ticket's history reads (ruling P-R1): derived data, not a second event.
+// So is the active_at of the session the origin names, when it is the
+// actor's own live one (ruling Z-R8).
 func (c *Core) emit(ctx context.Context, q *gen.Queries, actorID, kind, projectID, ticketID string, payload any) error {
 	body := []byte("{}")
 	if payload != nil {
@@ -170,17 +172,24 @@ func (c *Core) emit(ctx context.Context, q *gen.Queries, actorID, kind, projectI
 			return fmt.Errorf("event payload: %w", err)
 		}
 	}
+	origin := OriginFrom(ctx)
+	at := timefmt.Format(c.Now())
 	seq, err := q.AppendEvent(ctx, gen.AppendEventParams{
-		At:        timefmt.Format(c.Now()),
+		At:        at,
 		ActorID:   actorID,
 		Kind:      kind,
 		ProjectID: nullString(projectID),
 		TicketID:  nullString(ticketID),
 		Payload:   string(body),
-		Meta:      OriginFrom(ctx).meta(),
+		Meta:      origin.meta(),
 	})
 	if err != nil {
 		return fmt.Errorf("append event: %w", err)
+	}
+	if origin.SessionID != "" {
+		if err := q.MarkSessionActive(ctx, gen.MarkSessionActiveParams{At: at, ID: origin.SessionID, ActorID: actorID}); err != nil {
+			return fmt.Errorf("session active: %w", err)
+		}
 	}
 	// Most payloads have no ticket_ids; skip the insert for them.
 	if bytes.Contains(body, []byte(`"ticket_ids"`)) {
