@@ -23,6 +23,11 @@ type fakeServer struct {
 	registers []map[string]any
 	sessions  []string // Vaquero-Session of each /mcp post
 	failFirst bool     // refuse the first registration
+	goneOnce  bool     // answer the first touch 404, as for a lapsed session
+	// registerDelay holds each registration this long before answering.
+	registerDelay time.Duration
+	// touchEvery is the bridge's touch interval (40 ms when 0).
+	touchEvery time.Duration
 }
 
 func (f *fakeServer) seen(call string) int {
@@ -38,10 +43,16 @@ func (f *fakeServer) seen(call string) int {
 }
 
 func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	call := r.Method + " " + r.URL.Path
+	f.mu.Lock()
+	f.calls = append(f.calls, call)
+	delay := f.registerDelay
+	f.mu.Unlock()
+	if call == "POST /api/v1/sessions" && delay > 0 {
+		time.Sleep(delay)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	call := r.Method + " " + r.URL.Path
-	f.calls = append(f.calls, call)
 	w.Header().Set("Content-Type", "application/json")
 	switch {
 	case call == "GET /api/v1/me":
@@ -69,6 +80,11 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusCreated)
 		_, _ = io.WriteString(w, `{"session":{"id":"01SESSION","name":"builder"},"shared":[{"session":"codex","branch":"main","worktree":"/src/v"}]}`)
 	case call == "POST /api/v1/sessions/01SESSION/touch":
+		if f.goneOnce {
+			f.goneOnce = false
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		_, _ = io.WriteString(w, `{}`)
 	case call == "DELETE /api/v1/sessions/01SESSION":
 		w.WriteHeader(http.StatusNoContent)
@@ -91,7 +107,11 @@ func fakeBridge(t *testing.T, f *fakeServer) (io.WriteCloser, <-chan int, *syncB
 	if err := cfg.Save(); err != nil {
 		t.Fatal(err)
 	}
-	for v, d := range map[*time.Duration]time.Duration{&sessionTouchEvery: 40 * time.Millisecond, &sessionRegisterWait: 60 * time.Millisecond} {
+	every := f.touchEvery
+	if every == 0 {
+		every = 40 * time.Millisecond
+	}
+	for v, d := range map[*time.Duration]time.Duration{&sessionTouchEvery: every, &sessionRegisterWait: 60 * time.Millisecond} {
 		old := *v
 		*v = d
 		t.Cleanup(func() { *v = old })
@@ -228,5 +248,48 @@ func TestMCPBridgeCallsCarryTheSession(t *testing.T) {
 	}
 	if n := len(live()); n != 0 {
 		t.Fatalf("%d live after the bridge ended", n)
+	}
+}
+
+// Review fix: a touch answered 404 (the session lapsed, or a hook ended
+// it) registers again at once, not at the next tick.
+func TestMCPBridgeReregistersAtOnce(t *testing.T) {
+	f := &fakeServer{goneOnce: true, touchEvery: time.Hour}
+	w, done, errOut := fakeBridge(t, f)
+	if _, err := io.WriteString(w, initLine+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "registered", func() bool { return f.seen("POST /api/v1/sessions") >= 1 })
+	// A call pokes a touch, which is answered 404.
+	if _, err := io.WriteString(w, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "registered again", func() bool { return f.seen("POST /api/v1/sessions") == 2 })
+	w.Close()
+	if code := <-done; code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+}
+
+// Review fix: input ending while a registration is in flight waits for it
+// (within the 2 s bound) and ends the session it made.
+func TestMCPBridgeEndsASessionRegisteredAtExit(t *testing.T) {
+	f := &fakeServer{registerDelay: 300 * time.Millisecond}
+	w, done, errOut := fakeBridge(t, f)
+	if _, err := io.WriteString(w, initLine+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "registering", func() bool { return f.seen("POST /api/v1/sessions") == 1 })
+	w.Close()
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("exit %d: %s", code, errOut.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the bridge didn't end")
+	}
+	if f.seen("DELETE /api/v1/sessions/01SESSION") != 1 {
+		t.Fatalf("the session made at exit wasn't ended: %v", f.calls)
 	}
 }

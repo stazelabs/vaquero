@@ -49,11 +49,14 @@ const mcpLineMax = 4 << 20
 // does) with the harness, the model, its parent's process id (the
 // harness's; 0 when orphaned) and where the working directory sits in git,
 // sends its id as Vaquero-Session on every /mcp post, touches it every
-// sessionTouchEvery and after each call, and ends it when standard input
-// ends. All of that runs beside the forwarding, never in its way: a
+// sessionTouchEvery and after each call (registering again at once when
+// the server no longer has it), and ends it when standard input ends,
+// after a registration in flight then has finished. All of that runs beside the forwarding, never in its way: a
 // session that can't be registered is tried again at the next touch, and
 // the bridge works the same without one.
 func cmdMCP(ctx context.Context, stdout, stderr io.Writer, args []string) int {
+	// The session keeper writes diagnostics beside the forwarding.
+	stderr = &lockedWriter{w: stderr}
 	c := newCmd(stdout, stderr, "vaquero mcp [--server NAME] [--agent NAME] [--model ID]")
 	var model string
 	c.fs.StringVar(&model, "model", "", "the model this session runs (default $VAQUERO_MODEL), recorded with each change")
@@ -327,6 +330,18 @@ func (b *mcpBridge) fail(id json.RawMessage, code int, message string) {
 	b.write(append(line, '\n'))
 }
 
+// lockedWriter serialises writes from the forwarding and the keeper.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
+}
+
 // Session timing (run Y); tests shorten them.
 var (
 	// sessionTouchEvery is how often the bridge touches its session, well
@@ -365,6 +380,9 @@ func (b *mcpBridge) keepSession(ctx context.Context) {
 	}
 	failed := false
 	register := func() {
+		if ctx.Err() != nil {
+			return // input ended: no new session now
+		}
 		if err := b.register(ctx, place); err != nil {
 			if !failed && ctx.Err() == nil {
 				fmt.Fprintf(b.log, "vaquero mcp: the session isn't registered (trying again): %v\n", err)
@@ -388,7 +406,11 @@ func (b *mcpBridge) keepSession(ctx context.Context) {
 		}
 		switch {
 		case b.sessionID() != "":
-			b.touch(ctx)
+			// A session the server no longer has is registered again at
+			// once, so calls go without one for as short a time as can be.
+			if b.touch(ctx) {
+				register()
+			}
 		case ticked:
 			register()
 		}
@@ -417,8 +439,11 @@ func bridgePlace(ctx context.Context) sessionPlace {
 	return p
 }
 
-// register starts the session.
+// register starts the session. It runs to its end (within
+// sessionCallWait) even when ctx ends meanwhile, at exit, so the id of a
+// session the server made is kept for endSession to end.
 func (b *mcpBridge) register(ctx context.Context, p sessionPlace) error {
+	ctx = context.WithoutCancel(ctx)
 	b.mu.Lock()
 	harness := b.harness
 	b.mu.Unlock()
@@ -451,9 +476,10 @@ func sharedWords(o api.SharedSession) string {
 	}
 }
 
-// touch keeps the session live; one the server no longer has (it lapsed
-// while the machine slept, say) is registered again at the next tick.
-func (b *mcpBridge) touch(ctx context.Context) {
+// touch keeps the session live, and reports whether the server no longer
+// has it (it lapsed while the machine slept, say, or was ended), which
+// forgets its id.
+func (b *mcpBridge) touch(ctx context.Context) (gone bool) {
 	id := b.sessionID()
 	err := b.sessionCall(ctx, http.MethodPost, "/api/v1/sessions/"+url.PathEscape(id)+"/touch", nil, nil)
 	if e, ok := errors.AsType[*sessionStatus](err); ok && e.code == http.StatusNotFound {
@@ -462,7 +488,9 @@ func (b *mcpBridge) touch(ctx context.Context) {
 			b.session = ""
 		}
 		b.mu.Unlock()
+		return true
 	}
+	return false
 }
 
 // endSession ends the session, within sessionCallWait.
