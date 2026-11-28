@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -113,19 +114,36 @@ func (c *cmd) parse(args []string, min, max int) ([]string, error) {
 
 // flagHint words the flag package's refusal: an unknown flag is named, the
 // other refusals keep their text with the flag spelled --x, and the dash
-// hint follows.
+// hint follows. -h and --help give no hint, so the usage shows alone. The
+// flag is found by each message's fixed prefix (a quoted value skipped with
+// strconv.QuotedPrefix), so a value holding ": -" can't move it.
 func flagHint(err error) string {
+	if errors.Is(err, flag.ErrHelp) {
+		return ""
+	}
 	msg := err.Error()
 	hint := strings.ToUpper(dashHint[:1]) + dashHint[1:]
 	if name, ok := strings.CutPrefix(msg, "flag provided but not defined: -"); ok {
 		return "Unknown flag --" + strings.TrimLeft(name, "-") + ". " + hint
 	}
-	// "flag needs an argument: -x" and `invalid value "v" for flag -x: why`.
-	if i := strings.Index(msg, ": -"); i >= 0 && !strings.HasPrefix(msg[i+2:], "--") {
-		msg = msg[:i+2] + "-" + msg[i+2:]
+	if name, ok := strings.CutPrefix(msg, "flag needs an argument: -"); ok {
+		msg = "flag needs an argument: --" + name
 	}
-	if i := strings.Index(msg, " for flag -"); i >= 0 && !strings.HasPrefix(msg[i+10:], "--") {
-		msg = msg[:i+10] + "-" + msg[i+10:]
+	// `invalid value "v" for flag -x: why` and `invalid boolean value "v"
+	// for -x: why`.
+	for _, form := range [][2]string{{"invalid value ", " for flag -"}, {"invalid boolean value ", " for -"}} {
+		rest, ok := strings.CutPrefix(msg, form[0])
+		if !ok {
+			continue
+		}
+		q, qerr := strconv.QuotedPrefix(rest)
+		if qerr != nil {
+			break
+		}
+		if after, ok := strings.CutPrefix(rest[len(q):], form[1]); ok {
+			msg = form[0] + q + form[1] + "-" + after
+		}
+		break
 	}
 	return strings.ToUpper(msg[:1]) + msg[1:] + ". " + hint
 }

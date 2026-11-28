@@ -63,6 +63,49 @@ func TestUnknownFlagNamed(t *testing.T) {
 	}
 }
 
+// VAQ-197: each refusal of the flag package is worded with --, the flag
+// found by the message's known prefix (a value holding ": -" can't move
+// it), and -h or --help gives no hint, only the usage.
+func TestFlagHint(t *testing.T) {
+	newFS := func() *flag.FlagSet {
+		fs := flag.NewFlagSet("t", flag.ContinueOnError)
+		fs.SetOutput(new(bytes.Buffer))
+		fs.Bool("json", false, "")
+		fs.Int("version", 0, "")
+		return fs
+	}
+	hint := strings.ToUpper(dashHint[:1]) + dashHint[1:]
+	cases := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--bogus"}, "Unknown flag --bogus. " + hint},
+		{[]string{"--version"}, "Flag needs an argument: --version. " + hint},
+		{[]string{"--version=a: -b"}, `Invalid value "a: -b" for flag --version: parse error. ` + hint},
+		{[]string{"--json=maybe"}, `Invalid boolean value "maybe" for --json: parse error. ` + hint},
+		{[]string{"-h"}, ""},
+		{[]string{"--help"}, ""},
+	}
+	for _, c := range cases {
+		err := newFS().Parse(c.args)
+		if err == nil {
+			t.Fatalf("%v: parsed", c.args)
+		}
+		if got := flagHint(err); got != c.want {
+			t.Errorf("%v:\n got %q\nwant %q", c.args, got, c.want)
+		}
+	}
+
+	// Through a command: --help prints the usage alone, exit 2 as before.
+	for _, h := range []string{"-h", "--help"} {
+		var out, errb bytes.Buffer
+		code := run([]string{"ticket", "show", h}, &out, &errb)
+		if code != 2 || !strings.HasPrefix(errb.String(), "usage: ") || strings.Contains(errb.String(), "help requested") {
+			t.Errorf("ticket show %s: exit %d, stderr %q", h, code, errb.String())
+		}
+	}
+}
+
 func TestValuedFlags(t *testing.T) {
 	fs := flag.NewFlagSet("x", flag.ContinueOnError)
 	fs.String("s", "", "")
