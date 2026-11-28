@@ -210,6 +210,39 @@ func TestCLISessionHookForwardsOnlyItsFields(t *testing.T) {
 	}
 }
 
+// Run Y final review: the hook ignores VAQUERO_AGENT and --agent and acts
+// as the token's own actor, so a name that differs from .mcp.json's still
+// matches the session, and no agent is made by the hook.
+func TestCLISessionHookIgnoresTheAgentName(t *testing.T) {
+	e := cliEnv(t)
+	s := harnessSession(t, e, "claude", core.SessionInput{})
+	t.Setenv("VAQUERO_AGENT", "someone-else")
+	for _, args := range [][]string{{"session", "hook"}, {"session", "hook", "--agent", "another"}} {
+		stdin = strings.NewReader(`{"session_id":"abc","cwd":"/","hook_event_name":"Stop"}`)
+		code, out, errOut := cli(t, args...)
+		stdin = nil
+		if code != 0 || out != "" || errOut != "" {
+			t.Fatalf("%v: %d %q %q", args, code, out, errOut)
+		}
+		got, err := e.Deps.R.GetSession(context.Background(), s.Session.ID)
+		if err != nil || got.Waiting != "input" {
+			t.Fatalf("%v: didn't match: %+v %v", args, got, err)
+		}
+		if _, err := e.Deps.Core.TouchSession(context.Background(), e.Deps.Actor.ID, s.Session.ID, core.SessionState{Waiting: new(string)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	actors, err := e.Deps.R.ListActors(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range actors {
+		if a.Name == "someone-else" || a.Name == "another" {
+			t.Fatalf("the hook made agent %s", a.Name)
+		}
+	}
+}
+
 // Ruling Y-R9: SessionStart prints, as plain text, who else is in the
 // hook's worktree; its own session is left out.
 func TestCLISessionHookSessionStart(t *testing.T) {

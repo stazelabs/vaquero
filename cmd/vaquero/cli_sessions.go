@@ -276,12 +276,12 @@ func runHook(ctx context.Context, c *cmd, logf func(string, ...any)) string {
 	if local {
 		p.Token = client.LocalToken(p.DataDir)
 	}
-	agent := c.agent
-	if agent == "" {
-		agent = os.Getenv("VAQUERO_AGENT")
-	}
+	// No agent, whatever --agent or VAQUERO_AGENT say: a hook acts as the
+	// token's own actor (the owner, locally), which may touch any session
+	// its ancestors resolve to. Acting as an agent the session's .mcp.json
+	// doesn't name would match nothing, and would make that agent.
 	deadline, _ := ctx.Deadline()
-	cl := &client.Client{BaseURL: p.URL, Token: p.Token, Agent: agent, Version: version.Version,
+	cl := &client.Client{BaseURL: p.URL, Token: p.Token, Version: version.Version,
 		HTTP: &http.Client{Timeout: time.Until(deadline)}}
 	body, _ := json.Marshal(hook) // a decoded object always encodes
 	var ans api.HookAnswer
