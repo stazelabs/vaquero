@@ -35,6 +35,7 @@ const (
 	MaxSessionPath      = 4096 // bytes of a worktree or repo root
 	MaxSessionBranch    = 255  // bytes of a branch name
 	MaxSessionWaitingOn = 20   // decision ids waited on
+	MaxHarnessSession   = 128  // bytes of the harness's own session id
 )
 
 // What a session can wait on: the owner's input, a permission prompt, or
@@ -71,11 +72,15 @@ type StartedSession struct {
 }
 
 // SessionState is what a touch reports; nil leaves a field as it is.
-// WaitingOn lists decision ids; an empty list clears it.
+// WaitingOn lists decision ids; an empty list clears it. HarnessSession is
+// the harness's own session id, from a hook matched by ancestry: it is
+// recorded only while none is, and never changes after (a hook naming
+// another id doesn't match the session; see the hook handler).
 type SessionState struct {
-	Waiting   *string
-	WaitingOn *[]string
-	Doing     *string
+	Waiting        *string
+	WaitingOn      *[]string
+	Doing          *string
+	HarnessSession *string
 }
 
 // SessionPayload is a session.started, session.ended or session.lapsed
@@ -280,6 +285,16 @@ func (c *Core) TouchSession(ctx context.Context, by, id string, st SessionState)
 			f.add("doing", fmt.Sprintf("Say it in %d characters or fewer.", MaxSessionDoing))
 		}
 	}
+	var harnessSession string
+	if st.HarnessSession != nil {
+		harnessSession = strings.TrimSpace(*st.HarnessSession)
+		switch {
+		case hasControl(harnessSession) || strings.ContainsAny(harnessSession, "\t\n\r"):
+			f.add("harness_session", controlMsg)
+		case len(harnessSession) > MaxHarnessSession:
+			f.add("harness_session", "Use a shorter session id.")
+		}
+	}
 	if err := f.err(); err != nil {
 		return gen.Session{}, err
 	}
@@ -300,13 +315,17 @@ func (c *Core) TouchSession(ctx context.Context, by, id string, st SessionState)
 		if st.Doing != nil {
 			next.Doing = doing
 		}
+		if s.HarnessSession == "" {
+			next.HarnessSession = harnessSession
+		}
 		stamp := timefmt.Format(now)
 		next.SeenAt = stamp
 		if next.Waiting != s.Waiting || next.WaitingOn != s.WaitingOn || next.Doing != s.Doing {
 			next.ChangedAt = stamp
 		}
 		if err := q.TouchSession(ctx, gen.TouchSessionParams{
-			SeenAt: next.SeenAt, Waiting: next.Waiting, WaitingOn: next.WaitingOn, Doing: next.Doing, ChangedAt: next.ChangedAt, ID: s.ID,
+			SeenAt: next.SeenAt, Waiting: next.Waiting, WaitingOn: next.WaitingOn, Doing: next.Doing, ChangedAt: next.ChangedAt,
+			HarnessSession: next.HarnessSession, ID: s.ID,
 		}); err != nil {
 			return fmt.Errorf("touch session: %w", err)
 		}

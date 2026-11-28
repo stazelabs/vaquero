@@ -435,3 +435,59 @@ func TestSessionTwinsAndCurrent(t *testing.T) {
 		}
 	}
 }
+
+// Run Y final review: a hook pins its session by the harness's session_id.
+// Once session A recorded "a", a hook naming "b" from under A's harness (a
+// second agent started from A's shell, its own bridge not registered)
+// matches nothing: it doesn't mark or end A, and its SessionStart lists A
+// as sharing the work.
+func TestSessionHookPinsTheHarnessSession(t *testing.T) {
+	e, tok := agentEnv(t)
+	place := map[string]any{"harness_pid": 600, "worktree": "/src/v", "repo_root": "/src/v", "branch": "main"}
+	a := startAs(t, e, tok, "claude", place).Session
+	state := func() api.Session {
+		t.Helper()
+		for _, x := range listed(t, e, tok, "?all=1") {
+			if x.ID == a.ID {
+				return x
+			}
+		}
+		t.Fatal("gone")
+		return api.Session{}
+	}
+	ev := func(id, name, extra string) string {
+		return `{"session_id":"` + id + `","cwd":"/src/v","hook_event_name":"` + name + `"` + extra + `}`
+	}
+	// A session with no recorded id matches as before, and records it.
+	if h := hook(t, e, tok, "9,600", ev("a", "UserPromptSubmit", "")); !h.Matched {
+		t.Fatalf("first hook: %+v", h)
+	}
+	if h := hook(t, e, tok, "9,600", ev("a", "Stop", "")); !h.Matched || state().Waiting != "input" {
+		t.Fatalf("own hook: %+v %+v", h, state())
+	}
+	if h := hook(t, e, tok, "9,600", ev("a", "UserPromptSubmit", "")); !h.Matched || state().Waiting != "" {
+		t.Fatalf("own busy: %+v", h)
+	}
+	// The nested harness's hooks: ancestors 70 (sh), 80 (its harness), then A's.
+	nested := "70,80,9,600"
+	if h := hook(t, e, tok, nested, ev("b", "Stop", "")); h.Matched || state().Waiting != "" {
+		t.Fatalf("nested stop: %+v %+v", h, state())
+	}
+	if h := hook(t, e, tok, nested, ev("b", "SessionEnd", `,"reason":"other"`)); h.Matched || state().EndedAt != nil {
+		t.Fatalf("nested end: %+v %+v", h, state())
+	}
+	start := ev("b", "SessionStart", `,"source":"startup","vq_worktree":"/src/v","vq_repo_root":"/src/v","vq_branch":"main"`)
+	if h := hook(t, e, tok, nested, start); h.Matched || !strings.Contains(h.Context, "claude is on branch main in /src/v.") {
+		t.Fatalf("nested start: %+v", h)
+	}
+	// A hook naming no id still matches by ancestry.
+	if h := hook(t, e, tok, "9,600", `{"hook_event_name":"Stop"}`); !h.Matched {
+		t.Fatalf("no id: %+v", h)
+	}
+	// The CLI's own-session calls keep plain ancestry.
+	c := e.Client()
+	c.Header = http.Header{"Vaquero-Ancestors": {nested}}
+	if r := c.API("POST", "/api/v1/sessions/current/touch", tok, map[string]string{"doing": "x"}); r.Status != 200 {
+		t.Fatalf("doing: %d %s", r.Status, r.Body)
+	}
+}

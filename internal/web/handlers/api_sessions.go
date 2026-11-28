@@ -418,6 +418,7 @@ func sessionDTO(r *http.Request, d Deps, id string) (api.Session, error) {
 // fields starting vq_). Other fields are ignored.
 type hookInput struct {
 	Event            string `json:"hook_event_name"`
+	SessionID        string `json:"session_id"`
 	NotificationType string `json:"notification_type"`
 	Reason           string `json:"reason"`
 	Worktree         string `json:"vq_worktree"`
@@ -432,7 +433,19 @@ type hookInput struct {
 // answered matched false. SessionStart answers, as context, the live
 // sessions sharing the hook's worktree or branch, leaving out the sender's
 // own (its harness pid is among the ancestors), whether or not its own
-// session has registered yet (ruling Y-R9). Stop waits for input, a
+// session has registered yet (ruling Y-R9).
+//
+// A hook finds its session by ancestry, then pins it: the first hook
+// matched to a session that carries the harness's session_id records it
+// (harness_session, no event), and after that a hook naming another
+// session_id doesn't match that session (matched false, and SessionStart
+// lists it as sharing). So a harness started from inside an agent's
+// session (its Bash tool running a second agent), whose own bridge hasn't
+// registered, never marks, ends or hides the outer session. A session with
+// no recorded id matches as before. Only hooks pin: the CLI's own-session
+// calls (vaquero session doing, a claim's session) keep plain ancestry.
+//
+// Stop waits for input, a
 // Notification permission_prompt for permission and idle_prompt for input,
 // UserPromptSubmit and PostToolUse are busy again, and SessionEnd ends the
 // session, except for reason clear or resume (the harness goes on, and its
@@ -447,8 +460,24 @@ func APISessionHook(d Deps) http.HandlerFunc {
 			return
 		}
 		s, matched := ownSession(r, d)
+		// pin is the harness session id to record on s, "" for none.
+		pin := ""
+		if matched {
+			s, matched, pin = pinHookSession(r, d, s, strings.TrimSpace(in.SessionID))
+		}
+		by := apiActor(r).ID
+		str := func(v string) *string { return &v }
+		st := core.SessionState{}
+		if pin != "" {
+			st.HarnessSession = &pin
+		}
 		out := api.HookAnswer{Matched: matched}
 		if in.Event == "SessionStart" {
+			if matched && pin != "" {
+				if _, err := d.Core.TouchSession(ctx, by, s.ID, st); err != nil {
+					d.Logger.DebugContext(ctx, "session hook pin", "err", err)
+				}
+			}
 			out.Context = sharedContext(r, d, in, s, matched)
 			api.WriteJSON(w, http.StatusOK, out)
 			return
@@ -457,27 +486,33 @@ func APISessionHook(d Deps) http.HandlerFunc {
 			api.WriteJSON(w, http.StatusOK, out)
 			return
 		}
-		by := apiActor(r).ID
-		str := func(v string) *string { return &v }
 		var err error
+		touch := func(st core.SessionState) {
+			_, err = d.Core.TouchSession(ctx, by, s.ID, st)
+		}
 		switch in.Event {
 		case "Stop":
-			_, err = d.Core.TouchSession(ctx, by, s.ID, core.SessionState{Waiting: str(core.WaitingInput)})
+			st.Waiting = str(core.WaitingInput)
+			touch(st)
 		case "Notification":
 			switch in.NotificationType {
 			case "permission_prompt":
-				_, err = d.Core.TouchSession(ctx, by, s.ID, core.SessionState{Waiting: str(core.WaitingPermission)})
+				st.Waiting = str(core.WaitingPermission)
 			case "idle_prompt":
-				_, err = d.Core.TouchSession(ctx, by, s.ID, core.SessionState{Waiting: str(core.WaitingInput)})
+				st.Waiting = str(core.WaitingInput)
 			}
+			touch(st)
 		case "UserPromptSubmit", "PostToolUse":
 			none := []string{}
-			_, err = d.Core.TouchSession(ctx, by, s.ID, core.SessionState{Waiting: str(""), WaitingOn: &none})
+			st.Waiting, st.WaitingOn = str(""), &none
+			touch(st)
 		case "SessionEnd":
 			// clear and resume start over in the same harness, whose
 			// bridge, and so its session, lives on.
 			if in.Reason != "clear" && in.Reason != "resume" {
 				err = d.Core.EndSession(ctx, by, s.ID)
+			} else if pin != "" {
+				touch(st)
 			}
 		default:
 			out.Matched = false
@@ -488,6 +523,27 @@ func APISessionHook(d Deps) http.HandlerFunc {
 		}
 		api.WriteJSON(w, http.StatusOK, out)
 	}
+}
+
+// pinHookSession checks a hook's match s against the harness session id
+// recorded on it: a hook naming another id (hookID) doesn't match it. It
+// answers the match, whether it holds, and the id to record ("" when one
+// is recorded already, the hook names none, or the session can't be read).
+func pinHookSession(r *http.Request, d Deps, s sessionRef, hookID string) (sessionRef, bool, string) {
+	if hookID == "" {
+		return s, true, ""
+	}
+	row, err := d.R.GetSession(r.Context(), s.ID)
+	if err != nil {
+		return s, true, ""
+	}
+	switch row.HarnessSession {
+	case "":
+		return s, true, hookID
+	case hookID:
+		return s, true, ""
+	}
+	return sessionRef{}, false, ""
 }
 
 // sharedContext is SessionStart's context: one line per other live session

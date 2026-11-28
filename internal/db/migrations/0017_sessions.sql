@@ -8,6 +8,9 @@
 -- ancestors (Y-R2). waiting is what the session waits on, waiting_on the
 -- decision ids it waits for (a JSON array, or ''), doing a short line of
 -- what it does; changed_at moves only when one of those three changes.
+-- harness_session is the harness's own session id, recorded from the first
+-- hook matched to the session by ancestry; a hook naming another id then
+-- doesn't match it ('' until recorded).
 CREATE TABLE sessions (
     id          TEXT PRIMARY KEY,
     name        TEXT NOT NULL,
@@ -15,6 +18,7 @@ CREATE TABLE sessions (
     harness     TEXT NOT NULL DEFAULT '',
     model       TEXT NOT NULL DEFAULT '',
     harness_pid INTEGER NOT NULL DEFAULT 0,
+    harness_session TEXT NOT NULL DEFAULT '',
     worktree    TEXT NOT NULL DEFAULT '',
     repo_root   TEXT NOT NULL DEFAULT '',
     branch      TEXT NOT NULL DEFAULT '',

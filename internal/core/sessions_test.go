@@ -354,6 +354,37 @@ func TestTouchSessionWritesNoEvent(t *testing.T) {
 	}
 }
 
+// Run Y final review: the harness's own session id is recorded once, by a
+// touch that names it, and never changes after; recording it writes no
+// event and doesn't move changed_at.
+func TestTouchSessionRecordsTheHarnessSessionOnce(t *testing.T) {
+	c, d, f := newFixture(t)
+	claude := agent(t, c, f.Owner, "claude")
+	s := startSession(t, c, claude.ID, core.SessionInput{}).Session
+	before := eventCount(t, d)
+	a, b := "a", "b"
+	got, err := c.TouchSession(bg, f.Owner.ID, s.ID, core.SessionState{HarnessSession: &a})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.HarnessSession != "a" || session(t, d, s.ID).HarnessSession != "a" || got.ChangedAt != s.ChangedAt {
+		t.Fatalf("recorded: %+v", got)
+	}
+	if got, err = c.TouchSession(bg, claude.ID, s.ID, core.SessionState{HarnessSession: &b}); err != nil || got.HarnessSession != "a" {
+		t.Fatalf("overwritten: %+v %v", got, err)
+	}
+	if n := eventCount(t, d); n != before {
+		t.Fatalf("wrote %d events", n-before)
+	}
+	ctl, long := "a\nb", strings.Repeat("x", core.MaxHarnessSession+1)
+	for _, v := range []string{ctl, long} {
+		var inv *core.Invalid
+		if _, err := c.TouchSession(bg, claude.ID, s.ID, core.SessionState{HarnessSession: &v}); !errors.As(err, &inv) {
+			t.Errorf("%q: %v", v, err)
+		}
+	}
+}
+
 func TestEndSessionOnce(t *testing.T) {
 	c, d, f := newFixture(t)
 	claude := agent(t, c, f.Owner, "claude")

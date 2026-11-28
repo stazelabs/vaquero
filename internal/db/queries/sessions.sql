@@ -29,8 +29,9 @@ ORDER BY started_at, id;
 SELECT id, repo_path FROM projects WHERE repo_path <> '' AND archived_at IS NULL ORDER BY key;
 
 -- name: TouchSession :exec
--- A sign of life (no event): seen_at, plus what it waits on and does.
-UPDATE sessions SET seen_at = ?, waiting = ?, waiting_on = ?, doing = ?, changed_at = ? WHERE id = ?;
+-- A sign of life (no event): seen_at, plus what it waits on and does, and
+-- the harness's own session id once a hook names it.
+UPDATE sessions SET seen_at = ?, waiting = ?, waiting_on = ?, doing = ?, changed_at = ?, harness_session = ? WHERE id = ?;
 
 -- name: EndSession :exec
 UPDATE sessions SET ended_at = ? WHERE id = ? AND ended_at IS NULL;

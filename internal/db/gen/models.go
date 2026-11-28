@@ -204,23 +204,24 @@ type ProjectLink struct {
 }
 
 type Session struct {
-	ID         string
-	Name       string
-	ActorID    string
-	Harness    string
-	Model      string
-	HarnessPid int64
-	Worktree   string
-	RepoRoot   string
-	Branch     string
-	ProjectID  sql.NullString
-	StartedAt  string
-	SeenAt     string
-	EndedAt    sql.NullString
-	Waiting    string
-	WaitingOn  string
-	Doing      string
-	ChangedAt  string
+	ID             string
+	Name           string
+	ActorID        string
+	Harness        string
+	Model          string
+	HarnessPid     int64
+	HarnessSession string
+	Worktree       string
+	RepoRoot       string
+	Branch         string
+	ProjectID      sql.NullString
+	StartedAt      string
+	SeenAt         string
+	EndedAt        sql.NullString
+	Waiting        string
+	WaitingOn      string
+	Doing          string
+	ChangedAt      string
 }
 
 type Setting struct {
