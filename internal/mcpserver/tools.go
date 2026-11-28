@@ -313,7 +313,7 @@ func addTools(s *mcp.Server, c *caller) {
 		"The commits on the project's main branch that mention a ticket's key, newest first, with their diffstat and the release that first holds the newest. Needs the project's repository.",
 		func(in keyArgs) request { return get(ticketPath(in.Key, "/commits"), nil) })
 	add(s, c, "list_decisions", "List decisions", true,
-		"Questions, rulings and approvals, newest first, each with its options, state, answer (direct from the owner or relayed), and for an approved plan the approvals it pinned.",
+		"Questions, rulings and approvals, newest first, each with its options, state, answer (direct from the owner or relayed), and for an approved plan the approvals it pinned. An approval answered Approve with held true isn't a go yet: wait until held is false (the owner's Go).",
 		func(in listDecisionsArgs) request {
 			q := url.Values{}
 			set(q, "project", in.Project)
@@ -426,7 +426,7 @@ func addTools(s *mcp.Server, c *caller) {
 			return request{method: http.MethodPut, path: ticketPath(in.Key, "/plan"), body: b}
 		})
 	add(s, c, "ask_decision", "Ask for a decision", false,
-		"Park a question for the owner, ask for an approval, or record a ruling you made (kind ruling, with answer and note), open to the owner's overruling. Never answer your own question: relay the owner's answer with answer_decision.",
+		"Park a question for the owner, ask for an approval, or record a ruling you made (kind ruling, with answer and note), open to the owner's overruling. Never answer your own question: relay the owner's answer with answer_decision. An approval answered Approve with held true isn't a go yet: wait until held is false (the owner's Go) before acting.",
 		func(in askDecisionArgs) request {
 			b := map[string]any{"project": in.Project, "kind": in.Kind, "question": in.Question}
 			for k, v := range map[string]string{"subject": in.Subject, "recommended": in.Recommended, "recommendation": in.Recommendation, "why": in.Why, "run": in.Run} {

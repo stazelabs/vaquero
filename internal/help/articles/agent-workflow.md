@@ -57,6 +57,8 @@ Asking for a plan approval notes, for each ticket, its requirement, its plan rev
 
 A plan approval also pins the ticket's files: every [reference](/help/repositories) to a repo path, at the main branch's current commit, with the file's content then. URL references aren't pinned. Asking is refused when a referenced file isn't on main ("docs/x.md isn't on main; merge it before asking for approval."), or when the repository can't be read. If a pinned file's content changes on main before the answer, or the ticket gains or loses a repo-path reference, Approve is refused ("A file VAQ-12 references changed since this was asked; ask again."); a commit that leaves the file's content as it was changes nothing.
 
+An approval answered Approve with `held` true isn't a go yet: the owner has recorded the answer but not released the step, so wait until `held` is false (the owner's Go) before building, merging or releasing.
+
 An answered approval is final. To take one back, ask for a new plan approval and answer it Request changes: the latest answered plan approval of a ticket is the one that counts. Editing the ticket's requirement or plan also leaves the approval behind.
 
 ## Readiness
@@ -91,7 +93,7 @@ Vaquero ships the workflow as prompts: instructions an agent follows for a longe
 
 | Prompt | Arguments | What it does |
 |---|---|---|
-| `plan` | `ticket` | Writes the ticket's plan and asks you to approve it, without building anything |
+| `plan` | `ticket` (optional: with none, the first ticket `ready_tickets` lists with `work: "plan"`) | Writes the ticket's plan and asks you to approve it, without building anything |
 | `audit` | `project`, `kind` (`qa`, `hygiene`, `continuity` or `docs`) | Runs one kind of audit over the project and, once you say yes, files each finding as its own Backlog ticket tagged `audit-KIND`, without fixing anything; the docs audit corrects the documentation itself and files only what it can't fix |
 
 To start one in Claude Code, with Vaquero connected as an MCP server called `vaquero` (see [MCP](/help/mcp#connecting-a-client)), type its slash command, such as `/mcp__vaquero__plan VAQ-12` or `/mcp__vaquero__audit VAQ qa`. Any other MCP client lists them as the server's prompts. Without MCP prompts, print the same text and hand it to the agent:

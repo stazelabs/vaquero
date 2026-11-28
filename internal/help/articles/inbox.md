@@ -22,7 +22,7 @@ A link to a decision, `/decisions/ID`, opens the inbox at its card (in Decide, o
 
 ## On hold
 
-After Decide, On hold lists every answer you held, the oldest first, in projects that aren't archived: what was asked, your answer, how long it has been held, and Go, which names its step ("Go: move to Todo", "Go: build it"). Go takes the step as things stand now: a question moves only the tickets still in a backlog status, and a held plan approval starts counting toward readiness, so the ticket can be built. Holds don't add to the number beside Inbox in the sidebar; they wait for you on purpose. A ticket's page shows its held answers too, above its open cards, with the same Go. From the command line, `vaquero decision go ID` does the same.
+After Decide, On hold lists every answer you held, the oldest first, in projects that aren't archived: what was asked, your answer, how long it has been held, and Go, which names its step ("Go: move to Todo", "Go: build it"). Go takes the step as things stand now: a question moves only the tickets still in a backlog status that have no other open question naming them, and a held plan approval starts counting toward readiness, so the ticket can be built. Holds don't add to the number beside Inbox in the sidebar; they wait for you on purpose. A ticket's page shows its held answers too, above its open cards, with the same Go. From the command line, `vaquero decision go ID` does the same.
 
 ## Review, Check and rulings
 

@@ -14,6 +14,7 @@ import (
 	"github.com/stazelabs/vaquero/internal/client"
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/idgen"
+	"github.com/stazelabs/vaquero/internal/readiness"
 )
 
 type apiTicket = api.Ticket
@@ -434,7 +435,7 @@ func printTicket(w io.Writer, t apiTicket) {
 		default:
 			fmt.Fprintf(w, "Readiness: not ready. %s\n", strings.Join(r.Reasons, " "))
 		}
-		if r.Action == "go" { // held: the approval to resume
+		if r.Action == readiness.ActionGo { // held: the approval to resume
 			fmt.Fprintf(w, "Go with: vaquero decision go %s\n", r.DecisionID)
 		} else if r.Action != "" { // the ticket page has the Ask button
 			fmt.Fprintf(w, "Ask with: vaquero open %s\n", t.Key)
