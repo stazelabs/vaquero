@@ -67,10 +67,18 @@ import (
 //     (MovedSubTicket), ticket_ids their ids (their histories find the move
 //     through it); open_decisions how many open decisions naming them stay
 //     in the old project, left out when none do.
+//   - session.started, session.ended, session.lapsed: SessionPayload
+//     ({"session_id", "name", "branch"?, "worktree"?}), by the session's
+//     actor (an end by the owner is the owner's), a project event when the
+//     session has a project, else on no project. A lapse is its actor's,
+//     one event per session (run Y, ruling Y-R4).
 //
-// Every successful operation appends exactly one event, with one
-// exception: Heartbeat, which only extends a lease, appends none (a busy
-// agent would otherwise fill the history).
+// Every successful operation appends exactly one event, with two
+// exceptions that are signs of life, not changes (a busy agent would
+// otherwise fill the history): Heartbeat, which only extends a lease, and
+// TouchSession, which only says a session is alive and what it waits on
+// or does. ExpireClaims and ExpireSessions write one event per claim or
+// session they end.
 const (
 	EvProjectCreated    = "project.created"
 	EvProjectUpdated    = "project.updated"
@@ -117,6 +125,9 @@ const (
 	EvTicketMoved       = "ticket.moved"
 	EvRefAdded          = "ref.added"
 	EvRefRemoved        = "ref.removed"
+	EvSessionStarted    = "session.started"
+	EvSessionEnded      = "session.ended"
+	EvSessionLapsed     = "session.lapsed"
 )
 
 // RefPayload is a ref.added or ref.removed event's payload.
@@ -196,6 +207,7 @@ func EventKinds() []string {
 		EvTagRenamed, EvTagMerged, EvTagDeleted,
 		EvPlanCreated, EvPlanRevised, EvTicketMoved, EvRefAdded, EvRefRemoved,
 		EvDecisionAsked, EvDecisionRuled, EvDecisionAnswered, EvDecisionWithdrawn, EvDecisionResumed,
+		EvSessionStarted, EvSessionEnded, EvSessionLapsed,
 	}
 }
 

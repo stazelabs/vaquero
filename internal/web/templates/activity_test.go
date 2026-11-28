@@ -22,6 +22,19 @@ func TestEveryEventKindHasWording(t *testing.T) {
 	}
 }
 
+func TestSessionWording(t *testing.T) {
+	for want, e := range map[string]EventView{
+		"started session claude-2 on main": {Kind: core.EvSessionStarted, Payload: map[string]any{"name": "claude-2", "branch": "main"}},
+		"started session claude":           {Kind: core.EvSessionStarted, Payload: map[string]any{"name": "claude"}},
+		"ended session claude":             {Kind: core.EvSessionEnded, Payload: map[string]any{"name": "claude"}},
+		"let session claude lapse":         {Kind: core.EvSessionLapsed, Payload: map[string]any{"name": "claude"}},
+	} {
+		if got := EventSentence(e); got != want {
+			t.Errorf("%s: %q, want %q", e.Kind, got, want)
+		}
+	}
+}
+
 func TestJoinAnd(t *testing.T) {
 	for want, in := range map[string][]string{"": nil, "a": {"a"}, "a and b": {"a", "b"}, "a, b and c": {"a", "b", "c"}} {
 		if got := joinAnd(in); got != want {

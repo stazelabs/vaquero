@@ -28,6 +28,9 @@ type fixture struct {
 	Bug, UI   gen.Tag        // T1's and T2's tags
 	// ProjectLink: VAQ relates to OTH.
 	ProjectLink gen.ProjectLink
+	// Session: none in the fixture; opSetup starts one where an operation
+	// needs it.
+	Session gen.Session
 }
 
 func newFixture(t *testing.T) (*core.Core, dbtest.DB, fixture) {

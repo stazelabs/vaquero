@@ -30,14 +30,15 @@ func TestExportImportKeepsMeta(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The seed records one change with provenance too; the import keeps
-	// every event's meta as exported.
-	var withMeta, empty, mine int
+	// The seed records two changes with provenance too (a comment, and a
+	// claim taken in a session, whose name is in its meta); the import
+	// keeps every event's meta as exported.
+	var withMeta, empty, mine, session int
 	if err := loaded.R.QueryRow(`SELECT count(*) FILTER (WHERE meta <> '{}'), count(*) FILTER (WHERE meta = '{}'),
-		count(*) FILTER (WHERE meta = ?) FROM events`, want).Scan(&withMeta, &empty, &mine); err != nil {
+		count(*) FILTER (WHERE meta = ?), count(*) FILTER (WHERE json_extract(meta, '$.session') = 'builder') FROM events`, want).Scan(&withMeta, &empty, &mine, &session); err != nil {
 		t.Fatal(err)
 	}
-	if withMeta != 2 || mine != 1 || empty == 0 {
-		t.Fatalf("%d events with meta (%d this one), %d without", withMeta, mine, empty)
+	if withMeta != 3 || mine != 1 || session != 1 || empty == 0 {
+		t.Fatalf("%d events with meta (%d this one, %d in a session), %d without", withMeta, mine, session, empty)
 	}
 }

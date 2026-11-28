@@ -271,8 +271,8 @@ func TestExportLeavesOutSecrets(t *testing.T) {
 		t.Fatal("seed made no tokens")
 	}
 	var claimed int
-	if err := d.R.QueryRowContext(bg, "SELECT count(*) FROM tickets WHERE claimed_by IS NOT NULL").Scan(&claimed); err != nil || claimed == 0 {
-		t.Fatalf("seed made no claim: %v %d", err, claimed)
+	if err := d.R.QueryRowContext(bg, "SELECT count(*) FROM tickets WHERE claimed_by IS NOT NULL AND claim_session_id IS NOT NULL").Scan(&claimed); err != nil || claimed == 0 {
+		t.Fatalf("seed made no claim in a session: %v %d", err, claimed)
 	}
 	if _, err := d.W.ExecContext(bg, "INSERT INTO settings (key, value, updated_at) VALUES ('instance_id', ?, 'x')", instance); err != nil {
 		t.Fatal(err)
@@ -295,7 +295,7 @@ func TestExportLeavesOutSecrets(t *testing.T) {
 	}
 	tb := tables(t, unpack(t, b)[0].data)
 	for _, tk := range tb["tickets"] {
-		for _, col := range []string{"claimed_by", "claim_expires_at", "claim_prev_status_id"} {
+		for _, col := range []string{"claimed_by", "claim_expires_at", "claim_prev_status_id", "claim_session_id"} {
 			if v, ok := tk[col]; !ok || v != nil {
 				t.Errorf("%s %s = %v (present %v)", tk["id"], col, v, ok)
 			}
@@ -348,7 +348,7 @@ func TestExportEveryColumn(t *testing.T) {
 	// Every table is exported or deliberately left out, so a new
 	// migration's table can't be forgotten.
 	// event_tickets is derived from the events and rebuilt on import.
-	left := []string{"api_tokens", "mcp_calls", "blobs", "goose_db_version", "sqlite_sequence", "event_tickets"}
+	left := []string{"api_tokens", "mcp_calls", "blobs", "goose_db_version", "sqlite_sequence", "event_tickets", "sessions"}
 	// The search indexes: each FTS5 virtual table and its shadow tables.
 	vt, err := d.R.QueryContext(bg, "SELECT name FROM sqlite_schema WHERE type = 'table' AND sql LIKE 'CREATE VIRTUAL TABLE%'")
 	if err != nil {

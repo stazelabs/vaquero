@@ -10,11 +10,15 @@ import (
 
 // Origin is where a change came from, as the caller reported it: the
 // surface it arrived on (web, cli, api, mcp), the vaquero client and its
-// version, the harness and its version, the model, and the run. None of it
-// is identity or verified; the actor is who made the change. emit stores it
-// with each event as meta.
+// version, the harness and its version, the model, the run and the agent
+// session (run Y: Session is its name, SessionID its id). None of it is
+// identity or verified; the actor is who made the change. emit stores it
+// with each event as meta, every field but SessionID, which only Claim
+// reads (to record the claim's session, when it is a live one of the
+// claimant's).
 type Origin struct {
-	Surface, Client, Harness, Model, Run string
+	Surface, Client, Harness, Model, Run, Session string
+	SessionID                                     string
 }
 
 // MaxOriginField is the most characters meta keeps of each value.
@@ -45,7 +49,7 @@ func OriginFrom(ctx context.Context) Origin {
 // empty, each trimmed and cut to MaxOriginField characters; {} when none.
 func (o Origin) meta() string {
 	m := map[string]string{}
-	for k, v := range map[string]string{"surface": o.Surface, "client": o.Client, "harness": o.Harness, "model": o.Model, "run": o.Run} {
+	for k, v := range map[string]string{"surface": o.Surface, "client": o.Client, "harness": o.Harness, "model": o.Model, "run": o.Run, "session": o.Session} {
 		if v = units.Clip(strings.TrimSpace(v), MaxOriginField); v != "" {
 			m[k] = v
 		}

@@ -48,6 +48,10 @@ type coreOp struct {
 // rows, calls snap, then runs the operation.
 var lateFail = map[string]func(c *core.Core, f fixture, snap func()) error{}
 
+// opSetup arranges what an operation needs that is an event of its own (a
+// session to end, say), after the fixture and before the counts.
+var opSetup = map[string]func(t *testing.T, c *core.Core, f *fixture){}
+
 // eventRefused is the message of the trigger that makes the next event
 // insert fail, so a rollback test knows the operation got as far as its
 // event.
@@ -73,6 +77,9 @@ func TestEveryOperationEmitsOneEventOrNothing(t *testing.T) {
 	for _, op := range ops {
 		t.Run(op.name, func(t *testing.T) {
 			c, d, f := newFixture(t)
+			if setup := opSetup[op.name]; setup != nil {
+				setup(t, c, &f)
+			}
 			snap := snapshot(t, d)
 			if err := op.bad(c, f); err == nil {
 				t.Fatal("bad input accepted")
@@ -99,6 +106,9 @@ func TestEveryOperationRollsBackPartWay(t *testing.T) {
 	for _, op := range ops {
 		t.Run(op.name, func(t *testing.T) {
 			c, d, f := newFixture(t)
+			if setup := opSetup[op.name]; setup != nil {
+				setup(t, c, &f)
+			}
 			snap := snapshot(t, d)
 			if late := lateFail[op.name]; late != nil {
 				err := late(c, f, func() { snap = snapshot(t, d); refuseEvents(t, c) })

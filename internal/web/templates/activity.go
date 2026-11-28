@@ -236,6 +236,15 @@ func EventSentence(e EventView) string {
 		return "added the " + s("kind") + " reference " + refTarget(e) + " to " + e.TicketKey
 	case core.EvRefRemoved:
 		return "removed the " + s("kind") + " reference " + refTarget(e) + " from " + e.TicketKey
+	case core.EvSessionStarted:
+		if b := s("branch"); b != "" {
+			return fmt.Sprintf("started session %s on %s", s("name"), b)
+		}
+		return "started session " + s("name")
+	case core.EvSessionEnded:
+		return "ended session " + s("name")
+	case core.EvSessionLapsed:
+		return "let session " + s("name") + " lapse"
 	case core.EvActorCreated:
 		return "joined"
 	case core.EvActorUpdated:
@@ -484,6 +493,7 @@ var eventIcons = map[string]string{
 	core.EvProjectLinked: "link", core.EvProjectUnlinked: "delete",
 	core.EvTagMerged: "merge", core.EvTagDeleted: "delete",
 	core.EvTicketClaimed: "claim", core.EvTicketReleased: "unclaim", core.EvClaimLapsed: "lapsed",
+	core.EvSessionStarted: "agent", core.EvSessionEnded: "agent", core.EvSessionLapsed: "lapsed",
 }
 
 // prefixIcons are the glyphs for each kind's first word.

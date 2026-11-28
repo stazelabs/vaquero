@@ -82,7 +82,10 @@ func untilText(stamp string) string {
 // the project's first in-progress status, and the status it came from is
 // kept so a lapsed claim can return it. Claiming one's own live claim
 // renews it. Refused when another live claim holds it, when it is done or
-// cancelled, or when it is assigned to someone else.
+// cancelled, or when it is assigned to someone else. The claim records the
+// session it is taken in (claim_session_id) when ctx's Origin.SessionID
+// names a live session of by's; whatever ends the claim clears it (the
+// trigger in 0017_sessions.sql).
 func (c *Core) Claim(ctx context.Context, by, ticketID string, lease time.Duration) (gen.Ticket, error) {
 	lease, err := leaseFor(lease)
 	if err != nil {
@@ -145,6 +148,15 @@ func (c *Core) Claim(ctx context.Context, by, ticketID string, lease time.Durati
 			UpdatedAt: stamp, ID: t.ID,
 		}); err != nil {
 			return fmt.Errorf("claim: %w", err)
+		}
+		// The session the claim is taken in (run Y), set on every claim
+		// and renewal: none when the origin names no live session of by's.
+		sessionID, err := c.claimSession(ctx, q, by)
+		if err != nil {
+			return err
+		}
+		if err := q.SetClaimSession(ctx, gen.SetClaimSessionParams{ClaimSessionID: nullString(sessionID), ID: t.ID}); err != nil {
+			return fmt.Errorf("claim session: %w", err)
 		}
 		if out, err = q.GetTicket(ctx, t.ID); err != nil {
 			return fmt.Errorf("reread: %w", err)

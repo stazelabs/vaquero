@@ -4,7 +4,10 @@
 // makes its change, appends exactly one row to events, and commits. A
 // refused operation (*Invalid or ErrNotFound) writes nothing. The web UI,
 // and later the REST API and MCP, all call these functions, so they cannot
-// disagree about what an operation does.
+// disagree about what an operation does. Two operations are signs of life
+// and append no event: a claim's Heartbeat and an agent session's
+// TouchSession (sessions.go, run Y). Sessions are presence, written only
+// here but never exported.
 //
 // Reads that only display data do not go through core; callers use the
 // reader queries directly.

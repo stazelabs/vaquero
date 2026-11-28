@@ -41,11 +41,14 @@
 // actors carry their display_name; an export from before them loads with
 // no avatars and no display names.
 //
-// Left out: api_tokens, mcp_calls, blobs (its bytes are the attachments/
-// entries, whatever the backend), the FTS tables, goose's table, and every
-// settings row but those in ExportedSettings (an allow-list; a key in
-// neither ExportedSettings nor InstanceSettings makes Write fail). Tickets' claim columns (claimed_by,
-// claim_expires_at, claim_prev_status_id) are written as null. An
+// Left out: api_tokens, mcp_calls, sessions (0017, run Y: agent sessions
+// are presence, not records), event_tickets (derived, rebuilt on load),
+// blobs (its bytes are the attachments/ entries, whatever the backend), the
+// FTS tables, goose's table, and every settings row but those in
+// ExportedSettings (an allow-list; a key in neither ExportedSettings nor
+// InstanceSettings makes Write fail). Tickets' claim columns (claimed_by,
+// claim_expires_at, claim_prev_status_id, and claim_session_id from 0017)
+// are written as null. An
 // attachment's blob_key is written as its entry's name, attachments/{id},
 // because the stored key names this instance: a loader stores the bytes
 // under its own instance's key (blobs.AttachmentKey) and records that.

@@ -160,7 +160,14 @@ func Seed(ctx context.Context, c *core.Core, q *gen.Queries, store blobs.Store, 
 	if err != nil {
 		return err
 	}
-	if _, err := c.Claim(ctx, agent.ID, lasso.ID, 15*time.Minute); err != nil {
+	// The claim is taken in a session (run Y), so its claim_session_id
+	// and the session's name in meta are seeded too.
+	sess, err := c.StartSession(ctx, agent.ID, core.SessionInput{Harness: "claude-code/2.1.3", Model: "mid-model", Branch: "main"})
+	if err != nil {
+		return err
+	}
+	inSession := core.WithOrigin(ctx, core.Origin{Surface: core.SurfaceMCP, Session: sess.Session.Name, SessionID: sess.Session.ID})
+	if _, err := c.Claim(inSession, agent.ID, lasso.ID, 15*time.Minute); err != nil {
 		return err
 	}
 	_, tok, err := c.CreateToken(ctx, by, by, "laptop")

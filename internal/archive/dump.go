@@ -52,7 +52,7 @@ func checkSettings(ctx context.Context, tx *sql.Tx) error {
 // nulled are columns written as null whatever they hold: live claims don't
 // travel.
 var nulled = map[string][]string{
-	"tickets": {"claim_expires_at", "claim_prev_status_id", "claimed_by"},
+	"tickets": {"claim_expires_at", "claim_prev_status_id", "claim_session_id", "claimed_by"},
 }
 
 // entryKey is the blob_key an attachment is exported with: the name of its
