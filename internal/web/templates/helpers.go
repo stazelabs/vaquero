@@ -168,6 +168,7 @@ var shortcuts = [][2]string{
 	{"Shift+1–9", "In the inbox, choose an option and hold"},
 	{"n", "In the inbox, add a note"},
 	{"o", "In the inbox, open the ticket"},
+	{"y", "On a ticket, copy its Work this line"},
 	{"?", "This list"},
 	{"esc", "Close"},
 }

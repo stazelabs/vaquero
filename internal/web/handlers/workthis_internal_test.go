@@ -1,0 +1,88 @@
+package handlers
+
+import (
+	"testing"
+	"time"
+
+	"github.com/stazelabs/vaquero/internal/board"
+	"github.com/stazelabs/vaquero/internal/readiness"
+	"github.com/stazelabs/vaquero/internal/timefmt"
+	"github.com/stazelabs/vaquero/internal/web/templates"
+)
+
+// TestWorkThisSteps holds Work this's rule (VAQ-232): the step comes from
+// the ticket's readiness and claim, with the needs-a-plan queue's own
+// predicate for Plan it, and the Z-R7 sentences for Work it and Continue
+// it until the work prompt exists.
+func TestWorkThisSteps(t *testing.T) {
+	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	later := timefmt.Format(now.Add(10 * time.Minute))
+	earlier := timefmt.Format(now.Add(-time.Minute))
+	rd := func(reason, action, epic string) *readiness.Readiness {
+		return &readiness.Readiness{Reasons: []string{reason}, Action: action, Epic: epic}
+	}
+	todo := ticketFacts{Key: "VAQ-2", Category: "todo", Workflow: true}
+	ready := ticketFacts{Key: "VAQ-2", Category: "todo", Workflow: true, Ready: true}
+	off := ticketFacts{Key: "VAQ-2", Category: "todo"}
+	building := ticketFacts{Key: "VAQ-2", Category: "in_progress", Workflow: true}
+	lapsed := building
+	lapsed.ClaimantID, lapsed.Claimant, lapsed.ClaimExpires = "a1", "claude", earlier
+	claimed := building
+	claimed.ClaimantID, claimed.Claimant, claimed.ClaimExpires = "a1", "claude", later
+	session := board.NowSession{Name: "claude-2", Claims: []string{"VAQ-2"}, ProjectKeys: []string{"VAQ"}}
+	other := board.NowSession{Name: "codex", Claims: []string{"VAQ-9"}, ProjectKeys: []string{"VAQ"}}
+
+	cases := []struct {
+		name     string
+		t        ticketFacts
+		rd       *readiness.Readiness
+		sessions []board.NowSession
+		step     templates.WorkStep
+		prompt   string
+		command  string
+	}{
+		{"no plan", todo, rd(readiness.AskForApproval, readiness.ActionAsk, ""), nil,
+			templates.WorkPlan, "/mcp__vaquero__plan VAQ-2", "vaquero workflow plan --ticket VAQ-2"},
+		{"stale approval", todo, rd(readiness.Changed("its description"), readiness.ActionAskAgain, ""), nil,
+			templates.WorkPlan, "/mcp__vaquero__plan VAQ-2", "vaquero workflow plan --ticket VAQ-2"},
+		{"epic changed", todo, rd(readiness.EpicChanged("VAQ-1's description"), readiness.ActionAskAgain, "VAQ-1"), nil,
+			templates.WorkPlan, "/mcp__vaquero__plan VAQ-1", "vaquero workflow plan --ticket VAQ-1"},
+		{"files unchecked", todo, rd(readiness.Unchecked(readiness.WhyNoGit), "", ""), nil, "", "", ""},
+		{"held on Go", todo, rd(readiness.OnHold, readiness.ActionGo, ""), nil, "", "", ""},
+		{"backlog", ticketFacts{Key: "VAQ-2", Category: "backlog", Workflow: true}, nil, nil, "", "", ""},
+		{"ready", ready, &readiness.Readiness{Ready: true, Reasons: []string{}}, []board.NowSession{other},
+			templates.WorkWork, "Claim VAQ-2 with claim_ticket and work it.", ""},
+		{"in progress, claim lapsed", lapsed, nil, nil,
+			templates.WorkContinue, "Claim VAQ-2 with claim_ticket and continue it.", ""},
+		{"done", ticketFacts{Key: "VAQ-2", Category: "done", Workflow: true}, nil, nil, "", "", ""},
+		{"workflow off, ready", ticketFacts{Key: "VAQ-2", Category: "todo", Ready: true}, nil, nil,
+			templates.WorkWork, "Claim VAQ-2 with claim_ticket and work it.", ""},
+		{"workflow off, no plan", ticketFacts{Key: "VAQ-2", Category: "todo", Ready: true},
+			rd(readiness.AskForApproval, readiness.ActionAsk, ""), nil,
+			templates.WorkWork, "Claim VAQ-2 with claim_ticket and work it.", ""},
+		{"workflow off, not ready", off, nil, nil, "", "", ""},
+	}
+	for _, c := range cases {
+		got := workThis(c.t, c.rd, c.sessions, now)
+		if got.Step != c.step || got.Prompt != c.prompt || got.Command != c.command || got.Held != nil || got.ClaimNote != "" {
+			t.Errorf("%s: got %+v, want step %q, prompt %q, command %q", c.name, got, c.step, c.prompt, c.command)
+		}
+	}
+
+	// A live claim whose session ended: the claim note, no line.
+	got := workThis(claimed, nil, []board.NowSession{other}, now)
+	if got.Step != "" || got.Prompt != "" || got.Held != nil || got.ClaimNote != "Claimed by claude until 12:10 UTC" {
+		t.Errorf("claimed with no live session: %+v", got)
+	}
+	// A live session claiming it holds it.
+	got = workThis(claimed, nil, []board.NowSession{other, session}, now)
+	if got.Held == nil || got.Held.Name != "claude-2" || got.Step != "" || got.Prompt != "" || got.ClaimNote != "" {
+		t.Errorf("held by a session: %+v", got)
+	}
+	// So does a live session waiting on a decision naming it.
+	waits := board.NowSession{Name: "dec", State: board.NowDecision, Ticket: &board.NowTicket{Key: "VAQ-2"}, ProjectKeys: []string{"VAQ"}}
+	got = workThis(todo, rd(readiness.AskForApproval, readiness.ActionAsk, ""), []board.NowSession{waits}, now)
+	if got.Held == nil || got.Held.Name != "dec" || got.Step != "" {
+		t.Errorf("waited on: %+v", got)
+	}
+}

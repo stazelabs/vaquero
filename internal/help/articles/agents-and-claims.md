@@ -88,6 +88,18 @@ While a session is live in a project, its Focus page's In flight lane becomes Wo
 
 Under the sessions, In review lists the tickets in review, and In progress the tickets in progress that no live session claims. The blocks follow the sessions as they change, without a reload. With no session live, the lane is In flight as before.
 
+## Work this
+
+A ticket's page has a Work this in your terminal row under its title: the line to paste into an agent's terminal session to hand the ticket over, with a Copy button. Press `y` on the page to copy it too. When the clipboard isn't available, Copy selects the line so you can copy it yourself. The line depends on where the ticket stands:
+
+- **Plan it:** a ticket that needs a plan, or whose approval went stale (the tickets `vaquero ready KEY --plan` lists), reads `/mcp__vaquero__plan VAQ-12`, with `vaquero workflow plan --ticket VAQ-12` under it. When the plan to write is its epic's, the line names the epic.
+- **Work it:** a ready ticket reads "Claim VAQ-12 with claim_ticket and work it." The agent claims it through its own connection, so the claim is the agent's, not yours.
+- **Continue it:** a ticket in progress that nobody claims reads "Claim VAQ-12 with claim_ticket and continue it."
+
+A ticket a live session claims, or waits on you about, shows that session instead: "claude-2 is working on this", or "is waiting on you", with its branch and how long, linking its block in Working now. A ticket whose claim outlives its session shows the claim ("Claimed by claude until 12:15 UTC") until the claim lapses or is given up. Any other ticket (in the backlog, done, waiting on you, or approved and on hold) shows nothing. With the agent workflow off there is nothing to plan, so only Work it and Continue it appear.
+
+On Focus, each ticket in Next shows its line and a copy button under the row when you point at the row or move the keyboard focus to it. The row itself still opens the ticket.
+
 ## On the board
 
 A claimed card shows who holds it, with a robot for an agent, and how long its lease has left ("12 min left"), counting down as you watch. When a claim lapses the card moves back to where it came from on its own. Claimed tickets are never marked Ready. The board's Agents filter shows the tickets assigned to agents.

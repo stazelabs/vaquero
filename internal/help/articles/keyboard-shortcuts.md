@@ -21,6 +21,7 @@ order: 5
 | `Shift+1–9` | In the inbox, choose that option of the focused card and hold it |
 | `n` | In the inbox, open the focused card's note |
 | `o` | In the inbox, open the focused card's ticket |
+| `y` | On a ticket's page, copy its Work this line |
 | `?` | Show these shortcuts |
 | `esc` | Close a dialog or a filter menu; on a narrow screen, close an open rail |
 

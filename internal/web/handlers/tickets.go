@@ -18,6 +18,7 @@ import (
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/db/gen"
 	"github.com/stazelabs/vaquero/internal/markdown"
+	"github.com/stazelabs/vaquero/internal/readiness"
 	"github.com/stazelabs/vaquero/internal/timefmt"
 	"github.com/stazelabs/vaquero/internal/units"
 	"github.com/stazelabs/vaquero/internal/web/flash"
@@ -416,7 +417,11 @@ func ticketView(r *http.Request, d Deps, t gen.Ticket, p gen.Project) (templates
 		return v, err
 	}
 	var asked *gen.Decision
-	if v.Readiness, asked, err = readinessView(r, d, t, p, v.Status, v.Key); err != nil {
+	var rd *readiness.Readiness
+	if v.Readiness, asked, rd, err = ticketReadiness(r, d, t, p, v.Status, v.Key); err != nil {
+		return v, err
+	}
+	if v.Work, err = ticketWork(r, d, t, p, v.Key, rd, now); err != nil {
 		return v, err
 	}
 	if p.Workflow == 1 { // ruling W1: no cards with the workflow off

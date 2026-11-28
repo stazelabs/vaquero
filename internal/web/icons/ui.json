@@ -21,6 +21,7 @@
     "close": "x",
     "comment": "message-square",
     "commit": "git-commit-horizontal",
+    "copy": "copy",
     "decision": "scale",
     "delete": "trash-2",
     "description": "align-left",

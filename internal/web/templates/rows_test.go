@@ -35,7 +35,7 @@ func TestFocusAndListUseRows(t *testing.T) {
 			t.Errorf("%s: %s doesn't show its number alone:\n%s", where, key, page)
 		}
 	}
-	focus := html(t, FocusSection(fo))
+	focus := html(t, FocusSection(fo, nil))
 	checkRow("focus next", focus, "VAQ-12", "12")
 	checkRow("focus finished", focus, "VAQ-3", "3")
 	checkRow("focus waiting", focus, "VAQ-4", "4")

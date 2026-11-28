@@ -273,6 +273,23 @@ templ ticketRow(k board.Card, reason string, full bool) {
 // hover is paper-alt (Focus's lanes are paper-alt).
 templ ticketRowWith(k board.Card, reason string, full, claim, onPaper bool) {
 	<li { cardAttrs(k)... } class={ rowFor(onPaper) }>
+		@rowLink(k, reason, full, claim)
+	</li>
+}
+
+// nextRow is a Focus Next row: ticketRow's line, with Work this's line
+// revealed under it on hover and keyboard focus (VAQ-232). The row's link
+// still opens the ticket.
+templ nextRow(k board.Card, w WorkThis) {
+	<li { cardAttrs(k)... } class={ rowFor(false) + " group relative" }>
+		@rowLink(k, "", false, true)
+		@workReveal(w)
+	</li>
+}
+
+// rowLink is a row's link to its ticket and everything in it; its row
+// (rowFor) draws the focus ring, focus-within:ring.
+templ rowLink(k board.Card, reason string, full, claim bool) {
 		<a href={ templ.SafeURL("/t/" + k.Key) } class="flex h-full min-w-0 flex-1 items-center gap-2 focus:outline-none" title={ k.Title }>
 			<span class={ priorityMarkClass(k.Priority) }>
 				if k.Priority > 0 {
@@ -318,7 +335,6 @@ templ ticketRowWith(k board.Card, reason string, full, claim, onPaper bool) {
 				}
 			</span>
 		</a>
-	</li>
 }
 
 templ milestonePanel(b board.Board) {

@@ -12,6 +12,8 @@ import (
 type FocusView struct {
 	Focus board.Focus
 	Bar   FilterBar
+	// Work is Work this for each Next card, by key (VAQ-232).
+	Work map[string]WorkThis
 }
 
 // FocusPage is a project's landing page: Next, In flight and Just finished.
@@ -27,7 +29,7 @@ templ FocusPage(v FocusView) {
 		if v.Bar.MissingTag() != "" {
 			@noTagNotice(v.Bar)
 		} else {
-			@FocusSection(v.Focus)
+			@FocusSection(v.Focus, v.Work)
 		}
 	}
 }
@@ -36,7 +38,7 @@ templ FocusPage(v FocusView) {
 // the order Next, In flight, Just finished, and sit side by side from md.
 // The "more" and "waiting" disclosures carry data-keep, so app.js keeps
 // them open across a live refresh.
-templ FocusSection(fo board.Focus) {
+templ FocusSection(fo board.Focus, work map[string]WorkThis) {
 	<div
 		id="focus"
 		hx-get={ FilterHref("/p/"+fo.Project.Key+"/focus/fragment", fo.Filter) }
@@ -53,9 +55,9 @@ templ FocusSection(fo board.Focus) {
 		}
 		if len(fo.Sessions) > 0 {
 			@workingLane(fo)
-			@nextLane(fo)
+			@nextLane(fo, work)
 		} else {
-			@nextLane(fo)
+			@nextLane(fo, work)
 			@flightLane(fo)
 		}
 		@finishedLane(fo)
@@ -71,8 +73,18 @@ templ focusCards(cs []board.Card) {
 	</ol>
 }
 
+// nextCards are the Next lane's tickets as rows, each with its Work this
+// line (work, by key) revealed on hover and focus.
+templ nextCards(cs []board.Card, work map[string]WorkThis) {
+	<ol>
+		for _, k := range cs {
+			@nextRow(k, work[k.Key])
+		}
+	</ol>
+}
+
 // nextLane is Focus's Next lane: the ready tickets, then the waiting ones.
-templ nextLane(fo board.Focus) {
+templ nextLane(fo board.Focus, work map[string]WorkThis) {
 	<section data-lane="next" aria-labelledby="lane-next" class={ laneClass }>
 		<h2 id="lane-next" class={ laneHeading }>
 			@Icon("ready")
@@ -81,13 +93,13 @@ templ nextLane(fo board.Focus) {
 		if len(fo.Next) == 0 {
 			<p class="px-1 text-sm text-muted">{ nothingReady(fo) }</p>
 		} else {
-			@focusCards(fo.Next)
+			@nextCards(fo.Next, work)
 		}
 		if fo.NextMore > 0 {
 			<details data-keep="next-more" class="mt-2">
 				<summary class={ moreClass }>{ itoa(int64(fo.NextMore)) } more ready</summary>
 				<div class="mt-2">
-					@focusCards(fo.NextRest)
+					@nextCards(fo.NextRest, work)
 				</div>
 			</details>
 		}

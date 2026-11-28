@@ -99,6 +99,8 @@ type TicketView struct {
 	// Decisions are the open decisions naming the ticket, as the inbox's
 	// cards, answered in place (VAQ-172).
 	Decisions []DecisionCardView
+	// Work is the Work this row under the header (VAQ-232).
+	Work WorkThis
 }
 
 // ReadinessView is whether a todo is ready, or the one reason it isn't
@@ -200,6 +202,7 @@ templ TicketPage(v TicketView) {
 				Edit ticket
 			</a>
 		</div>
+		@WorkThisRow(v.Key, v.Work)
 		<div class="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-3">
 			<div class="space-y-10 lg:col-span-2">
 				<section>

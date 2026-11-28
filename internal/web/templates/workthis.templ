@@ -1,0 +1,79 @@
+package templates
+
+// WorkThisRow is the ticket page's Work this (VAQ-232), under the header:
+// the line to paste into a terminal session, the live session that holds
+// the ticket, or a live claim's note. It is a live part, refreshed on
+// changes and on session changes; with nothing to show it is empty. y
+// copies its line (app.js, [data-work-this-page]).
+templ WorkThisRow(key string, w WorkThis) {
+	<section
+		id="work-this"
+		hx-get={ "/t/" + key }
+		hx-trigger="vq:change"
+		hx-select="#work-this"
+		hx-swap="outerHTML"
+		data-live
+		data-live-sessions
+		data-work-this-page
+		class={ templ.KV("mt-4", w.Shown()) }
+	>
+		if w.Held != nil {
+			@workHeld(w)
+		} else if w.ClaimNote != "" {
+			<p class="flex items-center gap-1.5 text-sm text-muted">
+				@IconClass("claim", "h-3.5 w-3.5 shrink-0")
+				{ w.ClaimNote }
+			</p>
+		} else if w.Step != "" {
+			<h2 class="mb-1 text-xs font-semibold text-muted">Work this in your terminal</h2>
+			<div data-work-this class="flex min-w-0 items-center gap-2">
+				<code data-work-line class="min-w-0 flex-1 select-all break-words rounded-sm border border-line bg-paper-alt px-2 py-1 font-mono text-xs text-ink">{ w.Prompt }</code>
+				<button type="button" data-copy class={ btnSecondary + " shrink-0" }>
+					@Icon("copy")
+					Copy
+				</button>
+			</div>
+			if w.Command != "" {
+				<p class="mt-1 text-xs text-muted">or <code data-work-command class="select-all font-mono text-ink/80">{ w.Command }</code></p>
+			}
+		}
+	</section>
+}
+
+// workHeld is a ticket a live session holds: the session's dot and name,
+// what it does, its branch and age, linking its Focus block.
+templ workHeld(w WorkThis) {
+	<p data-work-held class="flex min-w-0 flex-wrap items-center gap-x-1.5 text-sm text-muted">
+		<span aria-hidden="true" class={ nowDotClass(w.Held.State) }></span>
+		if href := workHeldHref(w.Held); href != "" {
+			<a href={ templ.SafeURL(href) } class="font-semibold text-ink hover:text-accent">{ w.Held.Name }</a>
+		} else {
+			<span class="font-semibold text-ink">{ w.Held.Name }</span>
+		}
+		if workWaits(w.Held) {
+			<span class="font-semibold text-accent">is waiting on you</span>
+		} else {
+			<span>is working on this</span>
+		}
+		if w.Held.Branch != "" {
+			<span>·</span>
+			<span class="font-mono text-xs">{ w.Held.Branch }</span>
+		}
+		<span>·</span>
+		<span class="font-mono text-xs">{ workHeldAge(w.Held, w.At) }</span>
+	</p>
+}
+
+// workReveal is a Focus Next row's Work this: the line and a copy button
+// under the row, shown while the row is hovered or holds focus (the row's
+// group classes; no style=). Nothing for a ticket with nothing to offer.
+templ workReveal(w WorkThis) {
+	if w.Step != "" {
+		<div data-work-this class="absolute inset-x-0 top-full z-10 hidden min-w-0 items-center gap-2 rounded-sm border border-line bg-paper px-1.5 py-1 group-hover:flex group-focus-within:flex">
+			<code data-work-line class="min-w-0 flex-1 select-all break-words font-mono text-xs text-ink">{ w.Prompt }</code>
+			<button type="button" data-copy aria-label="Copy the line" class="inline-flex h-chip shrink-0 items-center rounded-sm px-1.5 text-muted hover:text-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+				@Icon("copy")
+			</button>
+		</div>
+	}
+}

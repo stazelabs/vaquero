@@ -58,6 +58,52 @@ window.vqToast = function (message, ok) {
   }
 };
 
+// Work this (VAQ-232): Copy ([data-copy]) puts its [data-work-this]'s
+// line ([data-work-line]) on the clipboard and says "Copied."; when the
+// clipboard is refused or missing it selects the line instead, with no
+// error, so the owner can copy it by hand. Without JS the line is plain
+// selectable text.
+window.vqCopyWork = function (box) {
+  var line = box ? box.querySelector("[data-work-line]") : null;
+  if (!line) {
+    return false;
+  }
+  var text = line.textContent;
+  function select() {
+    var sel = window.getSelection ? window.getSelection() : null;
+    if (!sel) {
+      return;
+    }
+    var range = document.createRange();
+    range.selectNodeContents(line);
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+  var clip = navigator.clipboard;
+  if (!clip || !clip.writeText) {
+    select();
+    return true;
+  }
+  var done;
+  try {
+    done = clip.writeText(text);
+  } catch (e) {
+    select();
+    return true;
+  }
+  Promise.resolve(done).then(function () {
+    window.vqToast("Copied.", true);
+  }, select);
+  return true;
+};
+document.addEventListener("click", function (ev) {
+  var btn = ev.target.closest ? ev.target.closest("[data-copy]") : null;
+  if (btn) {
+    ev.preventDefault();
+    window.vqCopyWork(btn.closest("[data-work-this]"));
+  }
+});
+
 // vq:toast (an HX-Trigger-After-Settle with {"message": …}) shows a plain
 // notice for an answer an htmx card can't redirect with (VAQ-222).
 document.body.addEventListener("vq:toast", function (e) {
@@ -687,6 +733,11 @@ window.vqFocusTarget = function (card) {
         break;
       case "k":
         focusCard(-1);
+        break;
+      case "y": // the ticket page's Work this line (VAQ-232)
+        if (!window.vqCopyWork(document.querySelector("[data-work-this-page] [data-work-this]"))) {
+          return;
+        }
         break;
       case "?":
         if (dialog) {

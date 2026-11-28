@@ -21,19 +21,37 @@ import (
 // The second answer is that open approval, which the page shows as a card
 // (it may name the epic, not the ticket).
 func readinessView(r *http.Request, d Deps, t gen.Ticket, p gen.Project, status gen.Status, key string) (*templates.ReadinessView, *gen.Decision, error) {
+	v, open, _, err := ticketReadiness(r, d, t, p, status, key)
+	return v, open, err
+}
+
+// ticketReadiness is readinessView plus the readiness it read: nil with
+// the workflow off or for a ticket that isn't a todo (Work this reads it,
+// VAQ-232).
+func ticketReadiness(r *http.Request, d Deps, t gen.Ticket, p gen.Project, status gen.Status, key string) (*templates.ReadinessView, *gen.Decision, *readiness.Readiness, error) {
 	if p.Workflow != 1 {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	todo := status.Category == "todo"
 	var rd readiness.Readiness // readiness says nothing of a ticket that isn't a todo
+	var read *readiness.Readiness
 	target, gone := t, false
 	if todo {
 		var err error
 		rd, target, _, err = approvalTarget(r, d, t, key)
 		if gone = errors.Is(err, errEpicGone); err != nil && !gone {
-			return nil, nil, err
+			return nil, nil, nil, err
+		}
+		if !gone { // an epic that no longer resolves offers no line to plan it
+			read = &rd
 		}
 	}
+	v, open, err := readinessBlock(r, d, rd, target, todo, gone)
+	return v, open, read, err
+}
+
+// readinessBlock is the block readinessView draws from rd.
+func readinessBlock(r *http.Request, d Deps, rd readiness.Readiness, target gen.Ticket, todo, gone bool) (*templates.ReadinessView, *gen.Decision, error) {
 	v := &templates.ReadinessView{Todo: todo, Ready: rd.Ready, Ask: asks(rd) && !gone}
 	if len(rd.Reasons) > 0 {
 		v.Reason = rd.Reasons[0]
