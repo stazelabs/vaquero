@@ -33,12 +33,18 @@ const mcpLineMax = 4 << 20
 // mcpInFlight is how many requests the bridge forwards at once.
 const mcpInFlight = 8
 
+// mcpPending is how many requests may be read and not yet running; only past
+// it does the read loop wait, so a notification (a cancel) is read while every
+// slot is busy (VAQ-247).
+const mcpPending = 64
+
 // cmdMCP is vaquero mcp: a stdio MCP server for clients that launch one,
 // bridging to the server's /mcp. It connects like any command (starting
 // the local server when needed) and checks the token, then reads one
 // JSON-RPC message per line from standard input, posts it to /mcp with the
 // token and agent name, and writes each answer as one line on standard
-// output. Requests are forwarded concurrently, at most mcpInFlight at once,
+// output. Requests are forwarded concurrently, at most mcpInFlight at once
+// (up to mcpPending more wait for a slot without stopping the reading),
 // so one held call (wait) never holds up the next; each answer is written
 // whole, one line at a time, in the order the answers come. initialize is
 // answered before the next line is read, and notifications go one at a
@@ -114,6 +120,7 @@ func cmdMCP(ctx context.Context, stdout, stderr io.Writer, args []string) int {
 	// notifications run one at a time, in order, on their own queue.
 	var inFlight sync.WaitGroup
 	slots := make(chan struct{}, mcpInFlight)
+	pending := make(chan struct{}, mcpPending)
 	notes := make(chan []byte, 64)
 	notesDone := make(chan struct{})
 	go func() {
@@ -145,8 +152,10 @@ func cmdMCP(ctx context.Context, stdout, stderr io.Writer, args []string) int {
 			case line[0] == '{' && len(head.ID) == 0:
 				notes <- line
 			default:
-				slots <- struct{}{}
+				pending <- struct{}{}
 				inFlight.Go(func() {
+					slots <- struct{}{}
+					<-pending
 					defer func() { <-slots }()
 					b.forward(ctx, line)
 				})

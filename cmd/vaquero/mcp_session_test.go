@@ -31,6 +31,8 @@ type fakeServer struct {
 	touchEvery time.Duration
 	// hold, when set, holds each tools/call of wait until it is closed.
 	hold chan struct{}
+	// onPost, when set, sees the body of each /mcp post before it is handled.
+	onPost func(body []byte)
 }
 
 func (f *fakeServer) seen(call string) int {
@@ -51,8 +53,11 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	f.mu.Lock()
 	f.calls = append(f.calls, call)
-	delay, hold := f.registerDelay, f.hold
+	delay, hold, onPost := f.registerDelay, f.hold, f.onPost
 	f.mu.Unlock()
+	if call == "POST /mcp" && onPost != nil {
+		onPost(body)
+	}
 	if call == "POST /api/v1/sessions" && delay > 0 {
 		time.Sleep(delay)
 	}

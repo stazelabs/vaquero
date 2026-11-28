@@ -104,3 +104,49 @@ func TestMCPRefusedRestartsOnce(t *testing.T) {
 		t.Fatalf("answer %q", out.String())
 	}
 }
+
+// VAQ-247: with every request slot held, a notification is still read and
+// forwarded.
+func TestMCPCancelReadWhileFull(t *testing.T) {
+	held := make(chan struct{}, mcpInFlight+1)
+	cancelled := make(chan struct{}, 1)
+	f := &fakeServer{hold: make(chan struct{})}
+	f.onPost = func(body []byte) {
+		switch {
+		case bytes.Contains(body, []byte(`"name":"wait"`)):
+			held <- struct{}{}
+		case bytes.Contains(body, []byte(`notifications/cancelled`)):
+			cancelled <- struct{}{}
+		}
+	}
+	w, done, errOut := fakeBridge(t, f)
+	for i := 1; i <= mcpInFlight; i++ {
+		line := `{"jsonrpc":"2.0","id":` + string(rune('0'+i)) + `,"method":"tools/call","params":{"name":"wait","arguments":{}}}` + "\n"
+		if _, err := io.WriteString(w, line); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range mcpInFlight {
+		select {
+		case <-held:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the waits were not all held")
+		}
+	}
+	// One more request waits for a slot; the cancel comes after it.
+	more := `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"wait","arguments":{}}}` + "\n" +
+		`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}` + "\n"
+	if _, err := io.WriteString(w, more); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-cancelled:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the cancel never reached the server while the slots were held")
+	}
+	close(f.hold)
+	w.Close()
+	if code := <-done; code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+}
