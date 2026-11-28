@@ -256,3 +256,17 @@ func TestOldBoardTabGetsFragment(t *testing.T) {
 		t.Fatal("an htmx request without HX-Target: board got no page")
 	}
 }
+
+// VAQ-211: the button says how many rows the next press shows.
+func TestListShowMoreSaysHowManyAreLeft(t *testing.T) {
+	e := webtest.New(t)
+	p := project(t, e)
+	done := statusID(t, e, "Done")
+	for i := range 51 {
+		ticket(t, e, p, core.TicketInput{Title: fmt.Sprint("done ", i), StatusID: done})
+	}
+	m := showMore.FindStringSubmatch(e.Client().Get("/p/VAQ/list").Body)
+	if m == nil || m[2] != "1" {
+		t.Fatalf("51 done: %v, want Show 1 more", m)
+	}
+}

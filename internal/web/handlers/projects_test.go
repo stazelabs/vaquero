@@ -536,3 +536,11 @@ func TestQuickSettingsIconLoadsOnDemand(t *testing.T) {
 	}
 	contains(t, r.Body, `value="glyph:rocket"`, `value="image"`)
 }
+
+// VAQ-201: the workflow section says the gate is the owner's, as the
+// repository section does.
+func TestSettingsSaysWorkflowIsTheOwners(t *testing.T) {
+	e := webtest.New(t)
+	project(t, e)
+	contains(t, e.Client().Get("/p/VAQ/settings").Body, "Only the owner turns the workflow on or off and changes the tier map.")
+}
