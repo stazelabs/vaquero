@@ -81,19 +81,6 @@ func ReadyTickets(r *http.Request, d Deps, project *gen.Project, limit int64) ([
 	return out, nil
 }
 
-// planningWork says whether a readiness answer is work for a planner: the
-// plan is missing or went stale. "Can't check its files" and an approval on
-// hold are not, whatever their action says (VAQ-222, ruling 8).
-func planningWork(r readiness.Readiness) bool {
-	if r.Ready || len(r.Reasons) != 1 {
-		return false
-	}
-	reason := r.Reasons[0]
-	return reason == readiness.AskForApproval ||
-		strings.HasPrefix(reason, "Changed since approval: ") ||
-		strings.HasPrefix(reason, "Its epic changed since approval: ")
-}
-
 // PlanTickets is the needs-a-plan queue: the tickets to plan in the
 // workflow-on projects (project, when given), oldest change first, at most
 // limit. A todo whose readiness asks for a plan approval puts a ticket on
@@ -130,13 +117,10 @@ func PlanTickets(r *http.Request, d Deps, project *gen.Project, limit int64) ([]
 	var keys []string
 	for _, row := range rows {
 		rd := all[row.ID]
-		if !planningWork(rd) {
+		if !readiness.PlanningWork(rd) {
 			continue
 		}
-		key := rd.Epic
-		if key == "" {
-			key = core.TicketKey{Project: row.ProjectKey, Number: row.Number}.String()
-		}
+		key := readiness.PlanTarget(rd, core.TicketKey{Project: row.ProjectKey, Number: row.Number}.String())
 		if _, seen := why[key]; !seen {
 			why[key] = rd
 			keys = append(keys, key)
