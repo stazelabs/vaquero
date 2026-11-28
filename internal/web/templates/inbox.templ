@@ -32,6 +32,16 @@ templ InboxSection(v InboxView) {
 				</div>
 			</section>
 		}
+		if len(v.Held) > 0 {
+			<section data-inbox-group="held" data-count={ countText(len(v.Held)) } aria-labelledby="inbox-held">
+				@groupHead("inbox-held", "On hold", len(v.Held))
+				<div class="mt-2 space-y-3">
+					for _, c := range v.Held {
+						@DecisionCard(c)
+					}
+				</div>
+			</section>
+		}
 		if len(v.Review) > 0 {
 			<section data-inbox-group="review" data-count={ countText(len(v.Review)) } aria-labelledby="inbox-review">
 				@groupHead("inbox-review", "Review", len(v.Review))
@@ -123,8 +133,53 @@ templ groupHead(id, label string, n int) {
 // leaves the list, a refusal shows under the buttons. Without JavaScript
 // the forms post and return to Back. A refused card carries data-hold:
 // while it has the focus, live refreshes wait, so the refusal is read. app.js's keys: j and k move between
-// cards, 1 to 9 choose an option, n opens the note, o opens the ticket.
+// cards, 1 to 9 choose an option (moving on where it pairs), Shift+1 to 9
+// choose it and hold, n opens the note, o opens the ticket.
+//
+// Where an option moves something on (VAQ-222) it has two buttons: the
+// move-on one (name option, data-option, the form saying pair=1) and the
+// hold one (name hold, data-option-hold). A held decision's card is short
+// (heldCard): its answer and Go.
 templ DecisionCard(c DecisionCardView) {
+	if c.Held {
+		@heldCard(c)
+	} else {
+		@openCard(c)
+	}
+}
+
+// heldCard is an answered decision on hold: what was asked, the answer,
+// since when, and Go, which posts with htmx like an answer, so the card
+// leaves and the next takes the focus.
+templ heldCard(c DecisionCardView) {
+	<article id={ "decision-" + c.ID } data-decision={ c.ID } data-card={ c.ID } data-card-focus data-held tabindex="-1" data-hold?={ c.Error != "" } class="scroll-mt-12 rounded-sm border border-line bg-paper p-3 focus:outline-none focus:ring-2 focus:ring-accent">
+		<p class="text-xs text-muted">{ kindLabel(c) } · { c.ProjectKey } · { c.AskedBy } · { c.Age }</p>
+		<div class={ proseClass + " mt-1" }>
+			@templ.Raw(string(c.Question))
+		</div>
+		<p class="mt-1 text-xs text-ink/80">{ heldLine(c) }</p>
+		if len(c.Tickets) > 0 {
+			<p class="mt-1 flex flex-wrap gap-x-2 text-xs">
+				for _, t := range c.Tickets {
+					<a href={ templ.SafeURL("/t/" + t.Key) } data-ticket-link class="min-w-0 truncate text-accent hover:underline">
+						<span class="font-mono">{ t.Key }</span> { t.Title }
+					</a>
+				}
+			</p>
+		}
+		<form method="post" action={ templ.SafeURL(cardGoURL(c.ID)) } hx-post={ cardGoURL(c.ID) } hx-target={ "#decision-" + c.ID } hx-swap="outerHTML" class="mt-2">
+			<input type="hidden" name="back" value={ c.Back }/>
+			<button type="submit" data-go data-option="1" class={ optionClass(true) }>{ goText(c.GoLabel) }</button>
+			if c.Error != "" {
+				<p role="alert" class="mt-2 text-xs">
+					<span data-card-error class="text-danger">{ c.Error }</span>
+				</p>
+			}
+		</form>
+	</article>
+}
+
+templ openCard(c DecisionCardView) {
 	<article id={ "decision-" + c.ID } data-decision={ c.ID } data-card={ c.ID } data-card-focus tabindex="-1" data-hold?={ c.Error != "" } class="scroll-mt-12 rounded-sm border border-line bg-paper p-3 focus:outline-none focus:ring-2 focus:ring-accent">
 		<p class="text-xs text-muted">{ kindLabel(c) } · { c.ProjectKey } · { c.AskedBy } · { c.Age }</p>
 		<div class={ proseClass + " mt-1" }>
@@ -155,6 +210,9 @@ templ DecisionCard(c DecisionCardView) {
 		}
 		<form method="post" action={ templ.SafeURL(cardAnswerURL(c.ID)) } hx-post={ cardAnswerURL(c.ID) } hx-target={ "#decision-" + c.ID } hx-swap="outerHTML" class="mt-2">
 			<input type="hidden" name="back" value={ c.Back }/>
+			if c.Pair {
+				<input type="hidden" name="pair" value="1"/>
+			}
 			if c.Kind == "ruling" {
 				<p class="mb-1 text-xs font-semibold text-ink/80">Overrule</p>
 			}
@@ -162,12 +220,17 @@ templ DecisionCard(c DecisionCardView) {
 				<ul class="flex flex-wrap gap-2">
 					for i, o := range c.Options {
 						<li class="min-w-0 max-w-full">
-							<button type="submit" name="option" value={ o.Label } data-option={ optionKey(i) } class={ optionClass(o.Recommended) }>
-								{ o.Label }
-								if o.Recommended {
-									<span data-recommended class="rounded-sm border border-current px-1 text-xs font-normal">Recommended</span>
+							<div class="flex flex-wrap gap-1">
+								<button type="submit" name="option" value={ o.Label } data-option={ optionKey(i) } class={ optionClass(o.Recommended) }>
+									{ moveOnText(o.Label, o.Step) }
+									if o.Recommended {
+										<span data-recommended class="rounded-sm border border-current px-1 text-xs font-normal">Recommended</span>
+									}
+								</button>
+								if o.Step != "" {
+									<button type="submit" name="hold" value={ o.Label } data-option-hold={ optionKey(i) } class={ optionClass(false) }>{ o.Label }, hold</button>
 								}
-							</button>
+							</div>
 							if o.Tradeoff != "" {
 								<p class="mt-0.5 max-w-xs text-xs text-muted">{ o.Tradeoff }</p>
 							}
@@ -177,13 +240,18 @@ templ DecisionCard(c DecisionCardView) {
 			} else {
 				<div class="flex items-end gap-2">
 					<textarea name="text" rows="2" aria-label="Answer" class={ inputClass }></textarea>
-					<button type="submit" data-option="1" class={ optionClass(true) }>
-						if c.Kind == "ruling" {
-							Overrule
-						} else {
-							Answer
+					<div class="flex shrink-0 flex-wrap gap-1">
+						<button type="submit" data-option="1" class={ optionClass(true) }>
+							if c.Kind == "ruling" {
+								Overrule
+							} else {
+								{ moveOnText("Answer", c.StepLabel) }
+							}
+						</button>
+						if c.StepLabel != "" {
+							<button type="submit" name="hold" value="" data-option-hold="1" class={ optionClass(false) }>Answer, hold</button>
 						}
-					</button>
+					</div>
 				</div>
 			}
 			if c.Error != "" {

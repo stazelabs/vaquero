@@ -14,9 +14,15 @@ A plan approval says what approving covers, as it was asked: "Covers VAQ-12 (pla
 
 Choosing an option answers at once, as your own direct answer. Add a note first if you want one: it opens a box whose text goes with the answer. The card then leaves the list and the next card takes the keyboard focus. When the answer can't be taken, the card stays and says why under its buttons: the plan or requirement changed since it was asked, the project was archived, or it was answered already (in another tab, the command line or by an agent relaying you). Withdraw, behind a confirmation, takes back a question or approval nobody needs any more.
 
+With the [agent workflow](/help/agent-workflow) on, an answer that moves something on offers each option twice: "Red, move to Todo" answers and takes the next step now, and "Red, hold" answers and waits for your Go. The pair is offered on the last open question naming a ticket in a backlog status (moving on moves that ticket to Todo), and on Approve for a plan, merge or release approval ("Approve, build it", "Approve, merge", "Approve, release"). Request changes, rulings and projects with the workflow off keep one button per option. When the agent recommended an option, its move-on button is the filled one. A card opened before this pair existed holds when you choose an option where the pair applies, and says so: "Answered and held. Press Go when it should go ahead."
+
 The same cards appear on a ticket's page, under Decisions above the comments, for every open decision that names the ticket; they answer in place the same way, and the ticket's readiness follows the answer.
 
-A link to a decision, `/decisions/ID`, opens the inbox at its card; `vaquero decision show` prints that link while the decision waits.
+A link to a decision, `/decisions/ID`, opens the inbox at its card (in Decide, or in On hold once held); `vaquero decision show` prints that link while the decision waits.
+
+## On hold
+
+After Decide, On hold lists every answer you held, the oldest first, in projects that aren't archived: what was asked, your answer, how long it has been held, and Go, which names its step ("Go: move to Todo", "Go: build it"). Go takes the step as things stand now: a question moves only the tickets still in a backlog status, and a held plan approval starts counting toward readiness, so the ticket can be built. Holds don't add to the number beside Inbox in the sidebar; they wait for you on purpose. A ticket's page shows its held answers too, above its open cards, with the same Go. From the command line, `vaquero decision go ID` does the same.
 
 ## Review, Check and rulings
 
@@ -30,6 +36,6 @@ At the foot, Answered today (with its count) opens what you answered since midni
 
 ## Filters and keys
 
-The chips along the top narrow the inbox to one project, or to approvals or questions alone (which shows Decide by itself). The filters live in the address, so a filtered inbox can be bookmarked. The inbox follows changes as they happen, and waits while you type a note.
+The chips along the top narrow the inbox to one project, or to approvals or questions alone (which shows Decide and On hold by themselves). The filters live in the address, so a filtered inbox can be bookmarked. The inbox follows changes as they happen, and waits while you type a note.
 
-On the inbox, `j` and `k` move between the cards, `1` to `9` choose the focused card's option, `n` opens its note, and `o` opens its first ticket. Typing in a note box types; it answers nothing. See [Keyboard shortcuts](/help/keyboard-shortcuts).
+On the inbox, `j` and `k` move between the cards, `1` to `9` choose the focused card's option and move on (on an On hold card, `1` is Go), Shift+`1` to `9` choose it and hold, `n` opens its note, and `o` opens its first ticket. Typing in a note box types; it answers nothing. See [Keyboard shortcuts](/help/keyboard-shortcuts).

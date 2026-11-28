@@ -1387,7 +1387,9 @@ window.vqFocusTarget = function (card) {
 
 // The inbox (VAQ-172). Its keys, only on [data-inbox] and never while
 // typing in a field (Review Focus 5): 1 to 9 choose the focused card's
-// option, n opens its note, o opens its first ticket (j and k are the
+// option ([data-option]: moving on where the option pairs, Go on an On
+// hold card), Shift+1 to 9 choose it and hold ([data-option-hold],
+// VAQ-222), n opens its note, o opens its first ticket (j and k are the
 // shortcuts' own). Dismiss hides a lapsed claim in this browser
 // (vq:inbox-dismissed: event seq to when it was dismissed, pruned after
 // 24 hours, when Check has dropped the lapse anyway).
@@ -1412,7 +1414,15 @@ window.vqFocusTarget = function (card) {
       return;
     }
     var k = ev.key;
-    if (/^[1-9]$/.test(k)) {
+    // Shift+1 to 9 choose the option and hold it (VAQ-222): ev.code, since
+    // Shift turns the key into "!" and the like, differently per layout.
+    var digit = /^Digit([1-9])$/.exec(ev.code || "");
+    if (ev.shiftKey && digit) {
+      var h = card.querySelector('[data-option-hold="' + digit[1] + '"]');
+      if (h) {
+        h.click();
+      }
+    } else if (/^[1-9]$/.test(k)) {
       var b = card.querySelector('[data-option="' + k + '"]');
       if (b) {
         b.click();

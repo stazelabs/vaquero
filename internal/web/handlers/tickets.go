@@ -420,7 +420,11 @@ func ticketView(r *http.Request, d Deps, t gen.Ticket, p gen.Project) (templates
 		return v, err
 	}
 	if p.Workflow == 1 { // ruling W1: no cards with the workflow off
-		if v.Decisions, err = ticketDecisionCards(ctx, d, t, asked, v.Key); err != nil {
+		goID := ""
+		if v.Readiness != nil {
+			goID = v.Readiness.GoID
+		}
+		if v.Decisions, err = ticketDecisionCards(ctx, d, t, asked, goID, v.Key); err != nil {
 			return v, err
 		}
 	}

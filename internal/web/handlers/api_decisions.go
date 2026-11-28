@@ -280,29 +280,46 @@ func answerHasStep(ctx context.Context, d Deps, dec gen.Decision, option string)
 // ruling and a decision in a workflow-off project have none.
 func decisionSteps(ctx context.Context, d Deps, decs []gen.Decision, workflow map[string]bool, option string) (map[string]core.Step, error) {
 	out := map[string]core.Step{}
+	tickets, err := stepTicketsOf(ctx, d, decs, workflow)
+	if err != nil {
+		return nil, err
+	}
+	for _, dec := range decs {
+		if hasStep(dec, workflow) {
+			out[dec.ID] = core.StepFor(dec, true, option, tickets[dec.ID])
+		}
+	}
+	return out, nil
+}
+
+// hasStep says whether dec can have a step at all: not a ruling, in a
+// project with the workflow on.
+func hasStep(dec gen.Decision, workflow map[string]bool) bool {
+	return workflow[dec.ProjectID] && dec.Kind != core.DecisionRuling
+}
+
+// stepTicketsOf is the step's view of the tickets each of decs names
+// (core.StepTicket), by decision id, in one read for those that can have
+// a step (hasStep) and none when no decision can.
+func stepTicketsOf(ctx context.Context, d Deps, decs []gen.Decision, workflow map[string]bool) (map[string][]core.StepTicket, error) {
+	tickets := map[string][]core.StepTicket{}
 	var ids []string
 	for _, dec := range decs {
-		if workflow[dec.ProjectID] && dec.Kind != core.DecisionRuling {
+		if hasStep(dec, workflow) {
 			ids = append(ids, dec.ID)
 		}
 	}
 	if len(ids) == 0 {
-		return out, nil
+		return tickets, nil
 	}
 	rows, err := d.R.ListStepTickets(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
-	tickets := map[string][]core.StepTicket{}
 	for _, r := range rows {
 		tickets[r.DecisionID] = append(tickets[r.DecisionID], core.StepTicket{ID: r.TicketID, Category: r.StatusCategory, OtherOpen: r.OtherOpen})
 	}
-	for _, dec := range decs {
-		if slices.Contains(ids, dec.ID) {
-			out[dec.ID] = core.StepFor(dec, true, option, tickets[dec.ID])
-		}
-	}
-	return out, nil
+	return tickets, nil
 }
 
 // APIDecisionGo is POST /api/v1/decisions/{id}/go {words}: the owner's Go

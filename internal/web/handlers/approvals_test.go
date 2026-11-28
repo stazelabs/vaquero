@@ -56,7 +56,7 @@ func TestAnswerApprovalMakesTicketReady(t *testing.T) {
 	e, c, _ := approvalWorld(t)
 	c.Post("/t/VAQ-1/approval/ask", nil)
 	id := openApprovalID(t, e)
-	r := c.Post("/inbox/"+id+"/answer", url.Values{"option": {"Approve"}, "note": {"ok"}, "back": {"/t/VAQ-1"}})
+	r := c.Post("/inbox/"+id+"/answer", url.Values{"option": {"Approve"}, "pair": {"1"}, "note": {"ok"}, "back": {"/t/VAQ-1"}})
 	if r.Status != 303 || r.Location != "/t/VAQ-1" {
 		t.Fatalf("%d %q", r.Status, r.Location)
 	}
@@ -84,7 +84,7 @@ func TestAnswerRefusalIsAToast(t *testing.T) {
 	if _, err := e.Deps.Core.PatchTicket(bg, e.Deps.Actor.ID, tk.ID, core.TicketPatch{Title: &title}, 0); err != nil {
 		t.Fatal(err)
 	}
-	r := c.Post("/inbox/"+id+"/answer", url.Values{"option": {"Approve"}, "back": {"/t/VAQ-1"}})
+	r := c.Post("/inbox/"+id+"/answer", url.Values{"option": {"Approve"}, "pair": {"1"}, "back": {"/t/VAQ-1"}})
 	if r.Status != 303 || r.Location != "/t/VAQ-1" {
 		t.Fatalf("%d %q", r.Status, r.Location)
 	}
@@ -161,7 +161,7 @@ func TestAskAgainReplacesAStaleOpenApproval(t *testing.T) {
 	if _, err := e.Deps.Core.PatchTicket(bg, e.Deps.Actor.ID, tk.ID, core.TicketPatch{Body: &body}, 0); err != nil {
 		t.Fatal(err)
 	}
-	r := c.Post("/inbox/"+old+"/answer", url.Values{"option": {"Approve"}, "back": {"/t/VAQ-1"}})
+	r := c.Post("/inbox/"+old+"/answer", url.Values{"option": {"Approve"}, "pair": {"1"}, "back": {"/t/VAQ-1"}})
 	page := c.Follow(r).Body
 	contains(t, page, "changed since this was asked; ask again.", "data-decision",
 		`action="/t/VAQ-1/approval/ask-again"`, "Ask again")
@@ -179,7 +179,7 @@ func TestAskAgainReplacesAStaleOpenApproval(t *testing.T) {
 		t.Fatal("the stale approval wasn't withdrawn")
 	}
 	id := openApprovalID(t, e)
-	r = c.Post("/inbox/"+id+"/answer", url.Values{"option": {"Approve"}, "back": {"/t/VAQ-1"}})
+	r = c.Post("/inbox/"+id+"/answer", url.Values{"option": {"Approve"}, "pair": {"1"}, "back": {"/t/VAQ-1"}})
 	page = c.Follow(r).Body
 	contains(t, page, "Answered", "Ready")
 	lacks(t, page, "data-decision")
@@ -317,7 +317,7 @@ func TestTicketPageDecisionCards(t *testing.T) {
 
 	// Answering from the page: the card leaves, the page's live parts
 	// refresh, and the readiness block reads Ready.
-	r := c.PostHX("/inbox/"+ap+"/answer", url.Values{"option": {"Approve"}, "back": {"/t/VAQ-1"}})
+	r := c.PostHX("/inbox/"+ap+"/answer", url.Values{"option": {"Approve"}, "pair": {"1"}, "back": {"/t/VAQ-1"}})
 	if r.Status != 200 || strings.TrimSpace(r.Body) != "" || !refreshesAfterSettle(r) {
 		t.Fatalf("%d %q %q", r.Status, r.Body, r.Header.Get("HX-Trigger-After-Settle"))
 	}

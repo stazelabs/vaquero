@@ -17,7 +17,8 @@ order: 5
 | `g l` | List |
 | `j / k` | Focus the next or previous card in Focus, on the board, in the list or in the inbox |
 | `enter` | Open the focused card |
-| `1–9` | In the inbox, choose that option of the focused card |
+| `1–9` | In the inbox, choose that option of the focused card and move on; on an On hold card, Go |
+| `Shift+1–9` | In the inbox, choose that option of the focused card and hold it |
 | `n` | In the inbox, open the focused card's note |
 | `o` | In the inbox, open the focused card's ticket |
 | `?` | Show these shortcuts |

@@ -266,7 +266,7 @@ func TestInboxAnswer(t *testing.T) {
 	savePlan(t, e, tk.ID, "The plan.", 0)
 	d := planApproval(t, e, agent(t, e).ID, p, tk.ID)
 	c := e.Client()
-	r := c.PostHX("/inbox/"+d.ID+"/answer", url.Values{"option": {"Approve"}, "note": {"Looks right."}})
+	r := c.PostHX("/inbox/"+d.ID+"/answer", url.Values{"option": {"Approve"}, "pair": {"1"}, "note": {"Looks right."}})
 	if r.Status != http.StatusOK || strings.TrimSpace(r.Body) != "" || !refreshesAfterSettle(r) {
 		t.Fatalf("%d %q %q %q", r.Status, r.Body, r.Header.Get("HX-Trigger"), r.Header.Get("HX-Trigger-After-Settle"))
 	}
@@ -325,7 +325,7 @@ func TestInboxAnswerRefused(t *testing.T) {
 	d := planApproval(t, e, agent(t, e).ID, p, tk.ID)
 	savePlan(t, e, tk.ID, "A new plan.", 1)
 	c := e.Client()
-	r := c.PostHX("/inbox/"+d.ID+"/answer", url.Values{"option": {"Approve"}, "note": {"kept"}})
+	r := c.PostHX("/inbox/"+d.ID+"/answer", url.Values{"option": {"Approve"}, "pair": {"1"}, "note": {"kept"}})
 	if r.Status != http.StatusOK || r.Header.Get("HX-Trigger") != "" || r.Header.Get("HX-Trigger-After-Settle") != "" {
 		t.Fatalf("%d %q %q", r.Status, r.Header.Get("HX-Trigger"), r.Header.Get("HX-Trigger-After-Settle"))
 	}
@@ -343,7 +343,7 @@ func TestInboxAnswerRefused(t *testing.T) {
 	contains(t, r.Body, `id="decision-`+d.ID+`"`, "This decision is already answered.")
 
 	// Without htmx the refusal is a toast on the inbox.
-	r = c.Post("/inbox/"+d.ID+"/answer", url.Values{"option": {"Approve"}})
+	r = c.Post("/inbox/"+d.ID+"/answer", url.Values{"option": {"Approve"}, "pair": {"1"}})
 	if r.Status != http.StatusSeeOther || r.Location != "/inbox" {
 		t.Fatalf("%d %q", r.Status, r.Location)
 	}
@@ -405,9 +405,9 @@ func TestInboxStalePlanLinksTheTicket(t *testing.T) {
 	d := planApproval(t, e, agent(t, e).ID, p, tk.ID)
 	savePlan(t, e, tk.ID, "A new plan.", 1)
 	c := e.Client()
-	r := c.PostHX("/inbox/"+d.ID+"/answer", url.Values{"option": {"Approve"}, "back": {"/inbox"}})
+	r := c.PostHX("/inbox/"+d.ID+"/answer", url.Values{"option": {"Approve"}, "pair": {"1"}, "back": {"/inbox"}})
 	contains(t, r.Body, "The plan or requirement for VAQ-1 changed since this was asked; ask again.", `data-open-ticket href="/t/VAQ-1"`, "Open VAQ-1")
-	r = c.PostHX("/inbox/"+d.ID+"/answer", url.Values{"option": {"Approve"}, "back": {"/t/VAQ-1"}})
+	r = c.PostHX("/inbox/"+d.ID+"/answer", url.Values{"option": {"Approve"}, "pair": {"1"}, "back": {"/t/VAQ-1"}})
 	contains(t, r.Body, "The plan or requirement for VAQ-1 changed since this was asked; ask again.")
 	lacks(t, r.Body, "data-open-ticket")
 }

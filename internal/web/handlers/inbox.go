@@ -35,10 +35,10 @@ const (
 )
 
 // Inbox is /inbox (VAQ-172, ruling T-R5): the open questions and approvals
-// to decide, the tickets in review, the claims that lapsed lately and the
-// rulings agents made this week, across the projects not archived, then
+// to decide, the answers on hold (VAQ-222), the tickets in review, the
+// claims that lapsed lately and the rulings agents made this week, across the projects not archived, then
 // what was answered today. ?project=KEY and ?kind=approval|question narrow
-// it (an unknown kind is all); a kind shows Decide alone.
+// it (an unknown kind is all); a kind shows Decide and On hold alone.
 func Inbox(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		v, err := inboxView(r.Context(), d, r.URL.Query())
@@ -85,7 +85,11 @@ func inboxView(ctx context.Context, d Deps, q url.Values) (templates.InboxView, 
 	if err != nil {
 		return v, err
 	}
-	all := slices.Concat(decs, rulings, answered)
+	held, err := d.R.ListHeldDecisions(ctx)
+	if err != nil {
+		return v, err
+	}
+	all := slices.Concat(decs, held, rulings, answered)
 	cards, err := decisionCards(ctx, d, all, inboxPath)
 	if err != nil {
 		return v, err
@@ -97,7 +101,7 @@ func inboxView(ctx context.Context, d Deps, q url.Values) (templates.InboxView, 
 
 	// The chips name every project with something waiting, before filters.
 	waiting := map[string]bool{}
-	for _, dec := range slices.Concat(decs, rulings) {
+	for _, dec := range slices.Concat(decs, held, rulings) {
 		waiting[byID[dec.ID].ProjectKey] = true
 	}
 	for _, t := range review {
@@ -143,6 +147,11 @@ func inboxView(ctx context.Context, d Deps, q url.Values) (templates.InboxView, 
 	for _, dec := range decs {
 		if c := byID[dec.ID]; in(c.ProjectKey) && (kind == "" || dec.Kind == kind) {
 			v.Decide = append(v.Decide, c)
+		}
+	}
+	for _, dec := range held {
+		if c := byID[dec.ID]; in(c.ProjectKey) && (kind == "" || dec.Kind == kind) {
+			v.Held = append(v.Held, c)
 		}
 	}
 	for _, dec := range answered {
@@ -199,14 +208,17 @@ func firstLine(s string) string {
 // cardData is what cards need beyond their decisions, read in a batch.
 type cardData struct {
 	projects map[string]string    // id → key
+	workflow map[string]bool      // project id → the workflow on
 	actors   map[string]gen.Actor // id → actor
 	tickets  map[string][]templates.TicketRef
+	steps    map[string][]core.StepTicket // decision id → the step's view of its tickets
 }
 
-// readCardData reads the projects, people and tickets decs name, in three
-// queries however many.
+// readCardData reads the projects, people and tickets decs name, and the
+// step's view of those tickets (VAQ-222), in four queries however many.
 func readCardData(ctx context.Context, d Deps, decs []gen.Decision) (cardData, error) {
-	cd := cardData{projects: map[string]string{}, actors: map[string]gen.Actor{}, tickets: map[string][]templates.TicketRef{}}
+	cd := cardData{projects: map[string]string{}, workflow: map[string]bool{}, actors: map[string]gen.Actor{},
+		tickets: map[string][]templates.TicketRef{}, steps: map[string][]core.StepTicket{}}
 	if len(decs) == 0 {
 		return cd, nil
 	}
@@ -226,7 +238,10 @@ func readCardData(ctx context.Context, d Deps, decs []gen.Decision) (cardData, e
 		return cd, err
 	}
 	for _, p := range ps {
-		cd.projects[p.ID] = p.Key
+		cd.projects[p.ID], cd.workflow[p.ID] = p.Key, p.Workflow == 1
+	}
+	if cd.steps, err = stepTicketsOf(ctx, d, decs, cd.workflow); err != nil {
+		return cd, err
 	}
 	as, err := d.R.ListActorsByIDs(ctx, distinct(actorIDs))
 	if err != nil {
@@ -304,8 +319,19 @@ func buildCard(dec gen.Decision, asked []api.DecisionAsked, cd cardData, back st
 	if err := json.Unmarshal([]byte(dec.Options), &opts); err != nil {
 		return c, fmt.Errorf("decision %s options: %w", dec.ID, err)
 	}
+	on, tickets := cd.workflow[dec.ProjectID], cd.steps[dec.ID]
+	if dec.State == "open" {
+		if st := core.StepFor(dec, on, "", tickets); st.Applies && len(opts) == 0 {
+			c.Pair, c.StepLabel = true, st.Label
+		}
+	}
 	for _, o := range opts {
 		co := templates.CardOption{Label: o.Label, Tradeoff: o.Tradeoff, Recommended: dec.Recommended != "" && strings.EqualFold(o.Label, dec.Recommended)}
+		if dec.State == "open" {
+			if st := core.StepFor(dec, on, o.Label, tickets); st.Applies {
+				co.Step, c.Pair = st.Label, true
+			}
+		}
 		if co.Recommended {
 			c.Options = append([]templates.CardOption{co}, c.Options...)
 		} else {
@@ -330,7 +356,24 @@ func buildCard(dec gen.Decision, asked []api.DecisionAsked, cd cardData, back st
 	default:
 		c.Answered = "Answered directly by you"
 	}
+	if dec.State == "answered" && dec.Held == 1 {
+		c.Held, c.Answer = true, dec.Answer
+		c.GoLabel = core.StepFor(dec, on, dec.Answer, tickets).Label
+		if t, err := timefmt.Parse(dec.AnsweredAt.String); err == nil {
+			c.HeldAgo = heldSince(timefmt.Ago(t, now, nil))
+		}
+	}
 	return c, nil
+}
+
+// heldSince is "Held 2 hours ago" from timefmt.Ago's words, which open
+// with a capital only for "Just now" and "Yesterday".
+func heldSince(ago string) string {
+	switch ago {
+	case "Just now", "Yesterday":
+		ago = strings.ToLower(ago)
+	}
+	return "Held " + ago
 }
 
 // coversLine is what approving a plan approval covers, as asked: "Covers
@@ -377,13 +420,51 @@ func localBack(r *http.Request) string {
 // back); a refusal is the card
 // again with core's sentence (Review Focus 2). Without htmx it returns to
 // back with a toast.
+//
+// The pair (VAQ-222) is read from the form's shape: hold names the option
+// to answer and hold (empty for a written answer); option with pair=1
+// moves on; option without pair (a card drawn before the pair) holds
+// where a step applies (ruling 1), else answers as before.
 func InboxAnswer(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		id := chi.URLParam(r, "id")
 		note := strings.TrimSpace(r.PostFormValue("note"))
-		_, err := d.Core.AnswerDecision(r.Context(), d.Actor.ID, chi.URLParam(r, "id"), core.Answer{
-			Option: r.PostFormValue("option"), Text: r.PostFormValue("text"), Note: note,
-		})
-		cardDone(w, r, d, err, "Answered.", note)
+		a := core.Answer{Option: r.PostFormValue("option"), Text: r.PostFormValue("text"), Note: note}
+		if _, hold := r.PostForm["hold"]; hold {
+			a.Option, a.Hold = r.PostFormValue("hold"), true
+		} else if r.PostFormValue("pair") != "1" {
+			dec, err := d.R.GetDecision(ctx, id)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				serverError(w, r, d, err)
+				return
+			}
+			if err == nil && dec.State == "open" { // else core's refusal says why
+				if a.Hold, err = answerHasStep(ctx, d, dec, a.Option); err != nil {
+					serverError(w, r, d, err)
+					return
+				}
+			}
+		}
+		_, err := d.Core.AnswerDecision(ctx, d.Actor.ID, id, a)
+		done := "Answered."
+		if a.Hold {
+			done = heldToast
+		}
+		cardDone(w, r, d, err, done, note, false)
+	}
+}
+
+// heldToast is what a held answer says without htmx (VAQ-222).
+const heldToast = "Answered and held. Press Go when it should go ahead."
+
+// InboxGo is POST /inbox/{id}/go: the owner's Go on a held answer
+// (VAQ-222), taking its step now; answered as InboxAnswer answers, so
+// the card leaves and the next takes the focus.
+func InboxGo(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		_, err := d.Core.GoDecision(r.Context(), d.Actor.ID, chi.URLParam(r, "id"), core.Answer{})
+		cardDone(w, r, d, err, "Resumed.", "", true)
 	}
 }
 
@@ -392,12 +473,14 @@ func InboxAnswer(d Deps) http.HandlerFunc {
 func InboxWithdraw(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		err := d.Core.WithdrawDecision(r.Context(), d.Actor.ID, chi.URLParam(r, "id"))
-		cardDone(w, r, d, err, "Withdrawn.", "")
+		cardDone(w, r, d, err, "Withdrawn.", "", false)
 	}
 }
 
-// cardDone answers a card's form after its core call returned err.
-func cardDone(w http.ResponseWriter, r *http.Request, d Deps, err error, done, note string) {
+// cardDone answers a card's form after its core call returned err. A
+// refused Go (held) comes back as the short held card, whatever the
+// decision is now, so its refusal shows where the Go was pressed.
+func cardDone(w http.ResponseWriter, r *http.Request, d Deps, err error, done, note string, held bool) {
 	back := localBack(r)
 	hx := r.Header.Get("HX-Request") == "true"
 	msg, refused := refusal(err)
@@ -443,6 +526,9 @@ func cardDone(w http.ResponseWriter, r *http.Request, d Deps, err error, done, n
 		return
 	}
 	c.Error, c.Note = msg, note
+	if held {
+		c.Held, c.Answer = true, dec.Answer
+	}
 	renderPart(w, r, d, http.StatusOK, templates.DecisionCard(c))
 }
 
@@ -495,7 +581,8 @@ func refusal(err error) (string, bool) {
 }
 
 // DecisionLink is GET /decisions/{id}: the inbox at that decision's card
-// (the CLI's link).
+// (the CLI's link): Decide's for an open one, On hold's for a held one
+// (VAQ-222); both are #decision-{id}.
 func DecisionLink(_ Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
@@ -524,18 +611,36 @@ func TicketPlan(d Deps) http.HandlerFunc {
 	}
 }
 
-// ticketDecisionCards is every open decision naming the ticket in its
-// project now (a move leaves earlier ones in the old project, VAQ-195),
-// newest first, as the inbox's cards with the ticket page as their back,
-// and extra (the open plan approval readiness shows, which may name its
-// epic instead) when it isn't among them.
-func ticketDecisionCards(ctx context.Context, d Deps, t gen.Ticket, extra *gen.Decision, key string) ([]templates.DecisionCardView, error) {
+// ticketDecisionCards is every held (VAQ-222) then open decision naming
+// the ticket in its project now (a move leaves earlier ones in the old
+// project, VAQ-195), newest first, as the inbox's cards with the ticket
+// page as their back; then extra (the open plan approval readiness shows,
+// which may name its epic instead), and goID's decision (the held
+// approval readiness says to press Go on, maybe the epic's) when held,
+// each when it isn't among them.
+func ticketDecisionCards(ctx context.Context, d Deps, t gen.Ticket, extra *gen.Decision, goID, key string) ([]templates.DecisionCardView, error) {
+	held, err := d.R.ListDecisions(ctx, gen.ListDecisionsParams{State: "answered", Held: 1, TicketID: t.ID, ProjectID: t.ProjectID, Lim: 50})
+	if err != nil {
+		return nil, err
+	}
+	has := func(decs []gen.Decision, id string) bool {
+		return slices.ContainsFunc(decs, func(x gen.Decision) bool { return x.ID == id })
+	}
+	if goID != "" && !has(held, goID) {
+		g, err := d.R.GetDecision(ctx, goID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		if err == nil && g.State == "answered" && g.Held == 1 {
+			held = append(held, g)
+		}
+	}
 	decs, err := d.R.ListDecisions(ctx, gen.ListDecisionsParams{State: "open", TicketID: t.ID, ProjectID: t.ProjectID, Lim: 50})
 	if err != nil {
 		return nil, err
 	}
-	if extra != nil && !slices.ContainsFunc(decs, func(x gen.Decision) bool { return x.ID == extra.ID }) {
+	if extra != nil && !has(decs, extra.ID) {
 		decs = append(decs, *extra)
 	}
-	return decisionCards(ctx, d, decs, "/t/"+key)
+	return decisionCards(ctx, d, slices.Concat(held, decs), "/t/"+key)
 }

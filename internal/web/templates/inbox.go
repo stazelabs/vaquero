@@ -32,12 +32,27 @@ type DecisionCardView struct {
 	Back string
 	// Note is the note sent with a refused answer, kept in its box.
 	Note string
+	// Pair says some option moves something on (VAQ-222): its form then
+	// says so with pair=1, and each such option (CardOption.Step) has a
+	// hold button beside it. StepLabel is where a text answer's move-on
+	// goes ("move to Todo"), "" when it has no pair.
+	Pair      bool
+	StepLabel string
+	// Held is an answered decision on hold: the card is short, its answer
+	// (Answer, HeldAgo) and Go, which takes GoLabel's step ("" for a Go
+	// with nothing to name).
+	Held            bool
+	Answer, HeldAgo string
+	GoLabel         string
 }
 
-// CardOption is one option's button and the trade-off under it.
+// CardOption is one option's button and the trade-off under it. Step is
+// where choosing it moves on ("move to Todo", "build it"), "" when the
+// option has no pair: one button, as before.
 type CardOption struct {
 	Label, Tradeoff string
 	Recommended     bool
+	Step            string
 }
 
 // InboxChip is one filter chip along the inbox's top.
@@ -76,6 +91,7 @@ type InboxView struct {
 	Self     string // the page's address with its filters, for live refreshes
 	Chips    []InboxChip
 	Decide   []DecisionCardView
+	Held     []DecisionCardView // On hold (VAQ-222): answered and held, oldest first
 	Review   []InboxReviewRow
 	Check    []InboxLapse
 	Rulings  []InboxRuling
@@ -84,7 +100,7 @@ type InboxView struct {
 
 // empty reports whether nothing waits on the owner.
 func (v InboxView) empty() bool {
-	return len(v.Decide)+len(v.Review)+len(v.Check)+len(v.Rulings) == 0
+	return len(v.Decide)+len(v.Held)+len(v.Review)+len(v.Check)+len(v.Rulings) == 0
 }
 
 // kindLabel is a card's kind as its head line names it.
@@ -127,6 +143,36 @@ func openTicketAfter(c DecisionCardView) string {
 
 func cardAnswerURL(id string) string   { return "/inbox/" + url.PathEscape(id) + "/answer" }
 func cardWithdrawURL(id string) string { return "/inbox/" + url.PathEscape(id) + "/withdraw" }
+func cardGoURL(id string) string       { return "/inbox/" + url.PathEscape(id) + "/go" }
+
+// moveOnText is an option's move-on button: "Red, move to Todo", or the
+// label alone without a pair.
+func moveOnText(label, step string) string {
+	if step == "" {
+		return label
+	}
+	return label + ", " + step
+}
+
+// heldLine is a held card's answer line: "Blue · Answered directly by you
+// · Held 2 hours ago", leaving out what a refused Go's card lacks.
+func heldLine(c DecisionCardView) string {
+	var parts []string
+	for _, p := range []string{c.Answer, c.Answered, c.HeldAgo} {
+		if p != "" {
+			parts = append(parts, p)
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
+// goText is a held card's Go: "Go: build it", or "Go".
+func goText(step string) string {
+	if step == "" {
+		return "Go"
+	}
+	return "Go: " + step
+}
 
 // optionClass is an option's button: the recommended one filled, the rest
 // outlined, so no option looks preferred unless the agent said so.
