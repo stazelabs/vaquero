@@ -1,5 +1,6 @@
 // Package sweep is the background ticker of a running server: every
-// Every it ends lapsed claims (core.ExpireClaims), deletes MCP activity
+// Every it ends lapsed claims (core.ExpireClaims), then agent sessions
+// untouched for core.SessionLapse (core.ExpireSessions), deletes MCP activity
 // older than KeepMCPCalls, and deletes orphaned attachment objects older
 // than OrphanAge (an upload stores its bytes before core writes the row, so
 // a younger object may be one in flight): bytes under this instance's
@@ -72,6 +73,9 @@ type Sweeper struct {
 func (s *Sweeper) Tick(ctx context.Context) (int, error) {
 	n, err := s.Core.ExpireClaims(ctx)
 	if err != nil {
+		return n, err
+	}
+	if _, err := s.Core.ExpireSessions(ctx); err != nil {
 		return n, err
 	}
 	if _, err := gen.New(s.DB).PruneMCPCalls(ctx, timefmt.Format(s.Now().Add(-KeepMCPCalls))); err != nil {

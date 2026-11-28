@@ -54,6 +54,34 @@ func TestSweepExpires(t *testing.T) {
 	}
 }
 
+// Run Y: the tick also ends sessions untouched for core.SessionLapse.
+func TestSweepEndsLapsedSessions(t *testing.T) {
+	d := dbtest.New(t)
+	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	c := core.New(d.W, clock)
+	owner, _ := c.EnsureOwner(bg)
+	a, _ := c.EnsureAgent(bg, owner.ID, "claude")
+	started, err := c.StartSession(bg, a.ID, core.SessionInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &sweep.Sweeper{Core: c, DB: d.W, Logger: slog.New(slog.DiscardHandler), Now: clock}
+	if _, err := s.Tick(bg); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := d.RQ.GetSession(bg, started.Session.ID); got.EndedAt.Valid {
+		t.Fatal("a fresh session ended")
+	}
+	now = now.Add(core.SessionLapse)
+	if _, err := s.Tick(bg); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := d.RQ.GetSession(bg, started.Session.ID); !got.EndedAt.Valid {
+		t.Fatal("a lapsed session is still live")
+	}
+}
+
 func TestSweeperStartStop(t *testing.T) {
 	d := dbtest.New(t)
 	c := core.New(d.W, time.Now)
