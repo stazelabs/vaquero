@@ -348,7 +348,7 @@ SELECT s.id AS session_id, e.seq, e.kind, e.at,
 FROM sessions s
 JOIN events e ON e.seq = (
     SELECT MAX(x.seq) FROM events x
-    WHERE json_extract(x.meta, '$.session_id') = s.id AND x.actor_id = s.actor_id)
+    WHERE json_extract(x.meta, '$.session_id') = +s.id AND x.actor_id = s.actor_id)
 LEFT JOIN tickets t ON t.id = e.ticket_id
 LEFT JOIN projects p ON p.id = t.project_id
 WHERE s.id IN (/*SLICE:ids*/?)
@@ -367,6 +367,9 @@ type ListSessionLastEventsRow struct {
 // name, which a later session may reuse), through events_session: the
 // sequence, kind, instant and the ticket's key now (” for none). A session
 // with no event has no row. Only the session's own actor's events count.
+// The id is compared as +s.id, with no affinity: compared with the TEXT
+// column itself, the expression takes its affinity, the index no longer
+// matches, and MAX(seq) walks events down from the newest rowid.
 func (q *Queries) ListSessionLastEvents(ctx context.Context, ids []string) ([]ListSessionLastEventsRow, error) {
 	query := listSessionLastEvents
 	var queryParams []interface{}

@@ -1,6 +1,8 @@
 package db_test
 
 import (
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -68,10 +70,42 @@ func TestLastEventByIDNotName(t *testing.T) {
 		t.Fatalf("last events %v", got)
 	}
 
-	plan := explain(t, w, `SELECT MAX(x.seq) FROM events x WHERE json_extract(x.meta, '$.session_id') = ?`, now)
-	if !strings.Contains(plan, "events_session") {
-		t.Fatalf("not through events_session:\n%s", plan)
+	// The query sqlc generated, with its slice expanded to two ids, reads
+	// each session's newest event through events_session and never walks
+	// or scans events.
+	q := strings.Replace(generatedQuery(t, "gen/sessions.sql.go", "listSessionLastEvents"), "/*SLICE:ids*/?", "?,?", 1)
+	plan := explain(t, w, q, now, quiet)
+	t.Logf("plan:\n%s", plan)
+	// Looked up by the id, not a walk of the whole index.
+	if !strings.Contains(plan, "USING INDEX events_session (<expr>=?)") {
+		t.Errorf("not looked up in events_session:\n%s", plan)
 	}
+	if bareEvents.MatchString(plan) {
+		t.Errorf("walks or scans events:\n%s", plan)
+	}
+}
+
+// bareEvents is a plan line that reads events without an index: a SCAN of
+// it, or a bare SEARCH (MAX(seq) walking down by rowid from the newest).
+var bareEvents = regexp.MustCompile(`(?m)\b(SCAN|SEARCH) (e|x|events)$`)
+
+// generatedQuery is the text of a query constant in a generated file, so a
+// plan test reads the query that runs, never a hand copy.
+func generatedQuery(t *testing.T, file, name string) string {
+	t.Helper()
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, ok := strings.Cut(string(raw), "const "+name+" = `")
+	if !ok {
+		t.Fatalf("no %s in %s", name, file)
+	}
+	q, _, ok := strings.Cut(rest, "`")
+	if !ok {
+		t.Fatalf("%s isn't closed", name)
+	}
+	return q
 }
 
 func explain(t *testing.T, w world, q string, args ...any) string {
