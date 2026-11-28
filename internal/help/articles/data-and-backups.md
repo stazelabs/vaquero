@@ -74,6 +74,7 @@ Left out on purpose:
 - API tokens, which belong to this server only (the activity history still records each token's name and the first 9 characters of the token that the Admin page shows, never the token itself);
 - the MCP activity log;
 - live claims: tickets keep their status and assignee, but no claim;
+- [agent sessions](/help/agents-and-claims#agent-sessions), which say who is at work right now. Their starts, ends and lapses stay in the activity history, which is exported, so it names each session with its branch and worktree path;
 - the settings that describe this server rather than its data, such as where attachments are kept.
 
 If an attachment's file is missing from storage, or isn't the size its record says (for example, someone deleted or changed it in the directory or bucket), the export stops, names the attachment and its ticket, and writes nothing. So does an export whose `export.json` would be larger than 256 MB, the most `vaquero import` reads: Vaquero never writes an export it can't import. `HEAD /api/v1/export` makes the same checks without sending the file. The file is written under a temporary name and renamed when complete, so a failed or interrupted export never leaves a partial file behind.
