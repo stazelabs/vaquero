@@ -34,17 +34,21 @@ WHERE id = ?;
 UPDATE decisions SET held = 0 WHERE id = ?;
 
 -- name: ListStepTickets :many
--- The tickets each given decision names, with what the move-on step reads
--- of each (core.StepFor): its status's category, and how many open
--- questions other than this decision name it. One read for any number of
--- decisions.
+-- The tickets each given decision names that are still in its project,
+-- with what the move-on step reads of each (core.StepFor): its status's
+-- category, and how many open questions of that project other than this
+-- decision name it. A ticket moved to another project since is left out:
+-- a decision counts only in the ticket's own project. One read for any
+-- number of decisions.
 SELECT dt.decision_id, dt.ticket_id, s.category AS status_category,
        CAST((SELECT count(*) FROM decision_tickets o
              JOIN decisions od ON od.id = o.decision_id
              WHERE o.ticket_id = dt.ticket_id AND od.id <> dt.decision_id
+               AND od.project_id = d.project_id
                AND od.state = 'open' AND od.kind = 'question') AS INTEGER) AS other_open
 FROM decision_tickets dt
-JOIN tickets t ON t.id = dt.ticket_id
+JOIN decisions d ON d.id = dt.decision_id
+JOIN tickets t ON t.id = dt.ticket_id AND t.project_id = d.project_id
 JOIN statuses s ON s.id = t.status_id
 WHERE dt.decision_id IN (sqlc.slice('ids'))
 ORDER BY dt.decision_id, t.number;

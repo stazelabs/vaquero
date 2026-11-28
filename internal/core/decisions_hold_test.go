@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"database/sql"
+	"strings"
 	"testing"
 	"time"
 
@@ -357,5 +358,115 @@ func TestGoMovesOnlyBacklogTickets(t *testing.T) {
 	_, p := lastEvent(t, d)
 	if m := movedOf(t, p); len(m) != 1 || m[0]["ticket_id"] != f.T1.ID {
 		t.Fatalf("moved %v", p["moved"])
+	}
+}
+
+// A decision's step stays in its project: a ticket moved to another
+// project since the question was asked is never moved by it.
+func TestStepStaysInItsProject(t *testing.T) {
+	c, d, f := holdFixture(t)
+	q := askOn(t, c, f, f.T1.ID, f.T2.ID)
+	held := askOn(t, c, f, f.T2.ID)
+	moved, err := c.MoveTicketToProject(bg, f.Owner.ID, f.T1.ID, f.Other.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := gen.New(c.DB).GetStatus(bg, moved.StatusID); st.Category != "backlog" {
+		t.Fatalf("moved into %+v", st)
+	}
+	// T2 is named by another open question, so nothing qualifies: the
+	// moved ticket doesn't count.
+	if _, err := c.AnswerDecision(bg, f.Owner.ID, q.ID, core.Answer{Option: "By age", Hold: true}); invalidMsg(err) != "Only an answer that moves something on can be held." {
+		t.Fatalf("held on a ticket in another project: %v", err)
+	}
+	if _, err := c.AnswerDecision(bg, f.Owner.ID, q.ID, core.Answer{Option: "By age"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := ticketRow(t, c, f.T1.ID); got.StatusID != moved.StatusID || got.Version != moved.Version {
+		t.Fatalf("the moved ticket moved: %+v", got)
+	}
+	if _, p := lastEvent(t, d); len(movedOf(t, p)) != 0 {
+		t.Fatalf("moved %v", p["moved"])
+	}
+	// A held answer whose ticket moves away: Go moves nothing.
+	if _, err := c.AnswerDecision(bg, f.Owner.ID, held.ID, core.Answer{Option: "By age", Hold: true}); err != nil {
+		t.Fatal(err)
+	}
+	moved2, err := c.MoveTicketToProject(bg, f.Owner.ID, f.T2.ID, f.Other.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.GoDecision(bg, f.Owner.ID, held.ID, core.Answer{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := ticketRow(t, c, f.T2.ID); got.StatusID != moved2.StatusID || got.Version != moved2.Version {
+		t.Fatalf("Go moved a ticket in another project: %+v", got)
+	}
+	if kind, p := lastEvent(t, d); kind != core.EvDecisionResumed || len(movedOf(t, p)) != 0 {
+		t.Fatalf("%s %v", kind, p)
+	}
+}
+
+// Another project's open question doesn't hold a ticket back.
+func TestOtherOpenCountsOnlyItsProject(t *testing.T) {
+	c, d, f := holdFixture(t)
+	q := askOn(t, c, f, f.T1.ID)
+	// An open question in OTH naming T1, written directly (core refuses
+	// a ticket outside the decision's project).
+	if _, err := c.DB.Exec(`INSERT INTO decisions (id, project_id, kind, question, options, asked_by, asked_at)
+		VALUES ('01OTHQ', ?, 'question', 'Elsewhere?', '[]', ?, '2026-11-18T12:00:00Z')`, f.Other.ID, f.Owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.DB.Exec(`INSERT INTO decision_tickets (decision_id, ticket_id) VALUES ('01OTHQ', ?)`, f.T1.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.AnswerDecision(bg, f.Owner.ID, q.ID, core.Answer{Option: "By age"}); err != nil {
+		t.Fatal(err)
+	}
+	if ticketRow(t, c, f.T1.ID).StatusID != todoOf(f).ID {
+		t.Fatal("another project's question held the ticket back")
+	}
+	if _, p := lastEvent(t, d); len(movedOf(t, p)) != 1 {
+		t.Fatalf("moved %v", p["moved"])
+	}
+}
+
+// Ruling 9: a relayed Go quotes the owner's instruction; a direct Go has
+// no words.
+func TestRelayedGoKeepsItsWords(t *testing.T) {
+	c, d, f := holdFixture(t)
+	a := builder(t, c, f)
+	for _, tc := range []struct {
+		ticket string
+		go_    core.Answer
+		want   any
+	}{
+		{f.T1.ID, core.Answer{RelayedBy: a.ID, Words: "  Go ahead with it.  "}, "Go ahead with it."},
+		{f.T2.ID, core.Answer{}, nil},
+	} {
+		q := askOn(t, c, f, tc.ticket)
+		if _, err := c.AnswerDecision(bg, f.Owner.ID, q.ID, core.Answer{Option: "By age", Hold: true}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.GoDecision(bg, f.Owner.ID, q.ID, tc.go_); err != nil {
+			t.Fatal(err)
+		}
+		if _, p := lastEvent(t, d); p["words"] != tc.want {
+			t.Fatalf("words %v, want %v", p["words"], tc.want)
+		}
+	}
+	// Cut like the other payload text.
+	q := askOn(t, c, f, f.T1.ID)
+	if _, err := c.MoveTicket(bg, f.Owner.ID, f.T1.ID, backlogOf(f).ID, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.AnswerDecision(bg, f.Owner.ID, q.ID, core.Answer{Option: "By age", Hold: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.GoDecision(bg, f.Owner.ID, q.ID, core.Answer{RelayedBy: a.ID, Words: strings.Repeat("go ", 200)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, p := lastEvent(t, d); len([]rune(p["words"].(string))) > 200 {
+		t.Fatalf("words not cut: %d", len(p["words"].(string)))
 	}
 }

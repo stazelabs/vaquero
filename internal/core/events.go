@@ -57,7 +57,8 @@ import (
 //     answer's hold (false on resumed: the hold is cleared); moved
 //     ({"ticket_id", "from_status", "to_status"}, MovedTicket) the tickets
 //     an answer or a Go moved on to Todo, written in the same transaction
-//     with no event of their own.
+//     with no event of their own, only tickets still in the decision's
+//     project; words a relayed Go's quote of the owner, cut to 200.
 //   - ticket.moved: {"from": "VAQ-7", "to": "OTH-3", "from_project",
 //     "from_project_id", "to_project", "changes"?, "sub_tickets",
 //     "ticket_ids", "open_decisions"?}, on the moved ticket in its new

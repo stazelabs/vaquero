@@ -90,7 +90,8 @@ type Answer struct {
 // relayed words stay on the decision. Overruled is the answer an
 // overruling replaced, its answer and note cut the same way. Held says an
 // answer was held (decision.resumed: false, the hold cleared); Moved is
-// the tickets an answer or a Go moved on.
+// the tickets an answer or a Go moved on, only those still in the
+// decision's project.
 type DecisionPayload struct {
 	DecisionID string        `json:"decision_id"`
 	Kind       string        `json:"kind"`
@@ -104,6 +105,10 @@ type DecisionPayload struct {
 	Overruled  *Overruled    `json:"overruled,omitempty"`
 	Held       bool          `json:"held"`
 	Moved      []MovedTicket `json:"moved,omitempty"`
+	// Words is a relayed Go's quote of the owner's instruction (ruling
+	// 9), cut like the rest; an answer's relayed words stay on the
+	// decision.
+	Words string `json:"words,omitempty"`
 }
 
 // Overruled is a ruling's answer before an overruling: who gave it (an
@@ -748,6 +753,7 @@ func (c *Core) GoDecision(ctx context.Context, owner, decisionID string, a Answe
 		}
 		if a.RelayedBy != "" {
 			pl.Relayed, pl.RelayedBy = true, by.relayer.Name
+			pl.Words = units.Clip(by.words, decisionPayloadClip)
 		}
 		if d.Kind == DecisionQuestion && len(step.Move) > 0 {
 			if pl.Moved, err = moveOn(ctx, q, step.Move, timefmt.Format(c.Now())); err != nil {
