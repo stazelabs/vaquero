@@ -8,9 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/stazelabs/vaquero/internal/client"
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/gitread/gittest"
 	"github.com/stazelabs/vaquero/internal/web/webtest"
@@ -197,8 +199,14 @@ func TestCLISessionHookNoServerAndHangingServer(t *testing.T) {
 		t.Fatalf("no server took %v", d)
 	}
 
+	// A server that takes the request and never answers, reached through
+	// a saved server, as a hook's settings would name it.
 	release := make(chan struct{})
+	var reached atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/sessions/hook" {
+			reached.Add(1)
+		}
 		select {
 		case <-release:
 		case <-r.Context().Done():
@@ -206,12 +214,20 @@ func TestCLISessionHookNoServerAndHangingServer(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	t.Cleanup(func() { close(release) })
-	t.Setenv("VAQUERO_SERVER", srv.URL)
+	cfg := client.Config{Profiles: []client.Profile{{Name: "hang", URL: srv.URL, Token: "vq_x"}}}
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VAQUERO_SERVER", "hang")
 	t.Setenv("VAQUERO_DEBUG", "1")
 	begin = time.Now()
 	code, out, errOut := hookCLI(t, in)
-	if d := time.Since(begin); d > hookBudget+500*time.Millisecond {
-		t.Fatalf("a hanging server held the hook %v", d)
+	d := time.Since(begin)
+	if reached.Load() != 1 {
+		t.Fatalf("the hook never reached the server: %q", errOut)
+	}
+	if d < hookBudget*3/4 || d > hookBudget+500*time.Millisecond {
+		t.Fatalf("a hanging server held the hook %v, want about %v", d, hookBudget)
 	}
 	if code != 0 || out != "" || errOut == "" {
 		t.Fatalf("hanging: %d %q %q", code, out, errOut)
