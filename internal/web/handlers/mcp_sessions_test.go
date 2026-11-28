@@ -56,7 +56,7 @@ func TestMCPToolsInASession(t *testing.T) {
 		t.Fatalf("meta %v", m)
 	}
 	res, text = mcpCall(t, cs, "list_sessions", nil)
-	if res.IsError || !strings.Contains(text, `"builder"`) {
+	if res.IsError || !strings.Contains(text, `"builder"`) || !strings.Contains(text, `"current": true`) {
 		t.Fatalf("%s", text)
 	}
 

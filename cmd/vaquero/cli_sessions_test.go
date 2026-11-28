@@ -57,7 +57,7 @@ func TestCLISessions(t *testing.T) {
 		t.Fatalf("%q", out)
 	}
 	out := mustCLI(t, "sessions")
-	for _, want := range []string{"NAME", "WORKTREE", "claude SHARED", "codex SHARED", "Building VAQ-1", "main", "/src/v-2"} {
+	for _, want := range []string{"NAME", "WORKTREE", "claude* SHARED", "codex SHARED", "Building VAQ-1", "main", "/src/v-2"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("no %q in\n%s", want, out)
 		}

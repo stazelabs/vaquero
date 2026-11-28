@@ -14,9 +14,11 @@ SELECT name FROM sessions WHERE ended_at IS NULL;
 -- The other live sessions in the same worktree, or on the same branch of
 -- the same repo (ruling Y-R9): reported, never refused. The branch arm
 -- needs a repo root on both sides: two sessions outside any repo share
--- nothing however their branches read.
+-- nothing however their branches read. Twins (the same nonzero harness
+-- pid: two bridges under one harness) share nothing with each other.
 SELECT * FROM sessions
 WHERE ended_at IS NULL AND id <> sqlc.arg(id)
+  AND NOT (CAST(sqlc.arg(harness_pid) AS INTEGER) > 0 AND harness_pid = CAST(sqlc.arg(harness_pid) AS INTEGER))
   AND ((sqlc.arg(worktree) <> '' AND worktree = sqlc.arg(worktree))
     OR (sqlc.arg(branch) <> '' AND sqlc.arg(repo_root) <> '' AND repo_root = sqlc.arg(repo_root) AND branch = sqlc.arg(branch)))
 ORDER BY started_at, id;

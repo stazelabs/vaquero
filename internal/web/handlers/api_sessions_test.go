@@ -302,6 +302,12 @@ func TestSessionHookEvents(t *testing.T) {
 			t.Fatalf("%s: %+v", body, a)
 		}
 	}
+	// /clear and resume go on in the same harness: the session stays.
+	for _, reason := range []string{"clear", "resume"} {
+		if a := hook(t, e, tok, "555", ev("SessionEnd", `,"reason":"`+reason+`"`)); !a.Matched || state().EndedAt != nil {
+			t.Fatalf("%s ended it: %+v", reason, a)
+		}
+	}
 	if a := hook(t, e, tok, "555", ev("SessionEnd", `,"reason":"logout"`)); !a.Matched || state().EndedAt == nil {
 		t.Fatalf("end: %+v %+v", a, state())
 	}
@@ -341,6 +347,21 @@ func TestSessionHookSessionStartContext(t *testing.T) {
 	if a := hook(t, e, tok, "10,99", start(place)); !strings.Contains(a.Context, "claude is on branch main in /src/v-2.") {
 		t.Fatalf("got %q", a.Context)
 	}
+	// An outer harness the sender was started from (pid 30, further up
+	// its ancestry) still shows; only the nearest match is its own.
+	if a := hook(t, e, tok, "10,20,30", start(place)); !strings.Contains(a.Context, "codex is on branch main in /src/v.") {
+		t.Fatalf("outer harness left out: %q", a.Context)
+	}
+	// A twin of its own session (a second bridge under harness 20) is
+	// the same harness, not another session.
+	startAs(t, e, tok, "claude", map[string]any{"harness_pid": 20, "worktree": "/src/v-2", "repo_root": "/src/v", "branch": "main"})
+	if a := hook(t, e, tok, "10,20", start(place)); a.Context != want {
+		t.Fatalf("twin: %q", a.Context)
+	}
+	// Without ancestors its own session can't be told apart: no context.
+	if a := hook(t, e, tok, "", start(place)); a.Context != "" {
+		t.Fatalf("no ancestors: %q", a.Context)
+	}
 	// No place, or a relative one, shares nothing.
 	for _, extra := range []string{"", `,"vq_worktree":"src/v-2","vq_branch":"main"`} {
 		if a := hook(t, e, tok, "10", start(extra)); a.Context != "" {
@@ -378,4 +399,39 @@ func TestStreamWakesOnSessionChange(t *testing.T) {
 	// A start wakes it as an event does.
 	startAs(t, e, tok, "codex", nil)
 	waitFor(t, lines, "id: "+strconv.FormatInt(seqNow(t, e), 10), time.Second)
+}
+
+// Twins (two bridges under one harness) aren't shared with each other,
+// and a list marks the caller's own session current.
+func TestSessionTwinsAndCurrent(t *testing.T) {
+	e, tok := agentEnv(t)
+	at := map[string]any{"harness_pid": 77, "worktree": "/src/v", "repo_root": "/src/v", "branch": "main"}
+	a := startAs(t, e, tok, "claude", at)
+	b := startAs(t, e, tok, "claude", at)
+	if len(b.Shared) != 0 {
+		t.Fatalf("twin shared: %+v", b.Shared)
+	}
+	other := startAs(t, e, tok, "codex", map[string]any{"harness_pid": 88, "worktree": "/src/v", "repo_root": "/src/v", "branch": "main"})
+	if len(other.Shared) != 2 {
+		t.Fatalf("other: %+v", other.Shared)
+	}
+	c := e.Client()
+	c.Agent = "claude"
+	c.Header = http.Header{"Vaquero-Session": {a.Session.ID}}
+	var got []api.Session
+	decode(t, c.API("GET", "/api/v1/sessions", tok, nil).Body, &got)
+	for _, s := range got {
+		if s.Current != (s.ID == a.Session.ID) {
+			t.Errorf("%s current %v", s.Name, s.Current)
+		}
+		if s.ID != other.Session.ID && !slices.Equal(s.SharedWith, []string{"codex"}) {
+			t.Errorf("%s shared with %v", s.Name, s.SharedWith)
+		}
+	}
+	// No session: nothing current.
+	for _, s := range listed(t, e, tok, "") {
+		if s.Current {
+			t.Errorf("%s current without a session", s.Name)
+		}
+	}
 }

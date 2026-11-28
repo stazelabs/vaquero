@@ -414,25 +414,29 @@ func (q *Queries) ListSessionsByPIDs(ctx context.Context, arg ListSessionsByPIDs
 const listSharedSessions = `-- name: ListSharedSessions :many
 SELECT id, name, actor_id, harness, model, harness_pid, worktree, repo_root, branch, project_id, started_at, seen_at, ended_at, waiting, waiting_on, doing, changed_at FROM sessions
 WHERE ended_at IS NULL AND id <> ?1
-  AND ((?2 <> '' AND worktree = ?2)
-    OR (?3 <> '' AND ?4 <> '' AND repo_root = ?4 AND branch = ?3))
+  AND NOT (CAST(?2 AS INTEGER) > 0 AND harness_pid = CAST(?2 AS INTEGER))
+  AND ((?3 <> '' AND worktree = ?3)
+    OR (?4 <> '' AND ?5 <> '' AND repo_root = ?5 AND branch = ?4))
 ORDER BY started_at, id
 `
 
 type ListSharedSessionsParams struct {
-	ID       string
-	Worktree interface{}
-	Branch   interface{}
-	RepoRoot interface{}
+	ID         string
+	HarnessPid int64
+	Worktree   interface{}
+	Branch     interface{}
+	RepoRoot   interface{}
 }
 
 // The other live sessions in the same worktree, or on the same branch of
 // the same repo (ruling Y-R9): reported, never refused. The branch arm
 // needs a repo root on both sides: two sessions outside any repo share
-// nothing however their branches read.
+// nothing however their branches read. Twins (the same nonzero harness
+// pid: two bridges under one harness) share nothing with each other.
 func (q *Queries) ListSharedSessions(ctx context.Context, arg ListSharedSessionsParams) ([]Session, error) {
 	rows, err := q.db.QueryContext(ctx, listSharedSessions,
 		arg.ID,
+		arg.HarnessPid,
 		arg.Worktree,
 		arg.Branch,
 		arg.RepoRoot,

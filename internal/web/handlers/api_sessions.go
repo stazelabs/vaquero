@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -40,8 +39,12 @@ const maxAncestors = 64
 // one.
 var errNoSession = api.Fail(http.StatusUnprocessableEntity, "no_session", "This call isn't in a session; run it through vaquero mcp.")
 
-// sessionRef is a session a request resolved to.
-type sessionRef struct{ ID, Name, ActorID string }
+// sessionRef is a session a request resolved to, with its harness pid
+// (0 when unknown).
+type sessionRef struct {
+	ID, Name, ActorID string
+	PID               int64
+}
 
 // SessionOrigin resolves the request's session into its core.Origin
 // (Session, SessionID), after APIToken so it knows the acting actor. A
@@ -77,7 +80,7 @@ func resolveSession(r *http.Request, d Deps, accepts func(actorID string) bool) 
 	if id := strings.TrimSpace(r.Header.Get(SessionHeader)); id != "" && len(id) <= 64 {
 		s, err := d.R.GetSession(ctx, id)
 		if err == nil && accepts(s.ActorID) && !s.EndedAt.Valid && s.SeenAt > sessionLiveAfter(d) {
-			return sessionRef{ID: s.ID, Name: s.Name, ActorID: s.ActorID}, true
+			return sessionRef{ID: s.ID, Name: s.Name, ActorID: s.ActorID, PID: s.HarnessPid}, true
 		}
 	}
 	if d.Cfg.Mode != config.ModeLocal {
@@ -102,7 +105,7 @@ func sessionByAncestors(r *http.Request, d Deps, pids []int64, accepts func(acto
 		// Rows are newest first, so the first match is the newest.
 		for _, s := range rows {
 			if s.HarnessPid == pid && accepts(s.ActorID) {
-				return sessionRef{ID: s.ID, Name: s.Name, ActorID: s.ActorID}, true
+				return sessionRef{ID: s.ID, Name: s.Name, ActorID: s.ActorID, PID: s.HarnessPid}, true
 			}
 		}
 	}
@@ -138,7 +141,11 @@ func parseAncestors(h string) ([]int64, bool) {
 func ownSession(r *http.Request, d Deps) (sessionRef, bool) {
 	actor := apiActor(r)
 	if o := core.OriginFrom(r.Context()); o.SessionID != "" {
-		return sessionRef{ID: o.SessionID, Name: o.Session, ActorID: actor.ID}, true
+		ref := sessionRef{ID: o.SessionID, Name: o.Session, ActorID: actor.ID}
+		if s, err := d.R.GetSession(r.Context(), o.SessionID); err == nil {
+			ref.PID = s.HarnessPid
+		}
+		return ref, true
 	}
 	if actor.ID != d.Actor.ID {
 		return sessionRef{}, false
@@ -271,7 +278,8 @@ func APISessionEnd(d Deps) http.HandlerFunc {
 const sessionsKeepEnded = 24 * time.Hour
 
 // APISessions is GET /api/v1/sessions: the live sessions, oldest start
-// first; ?all=1 adds those ended in the last day.
+// first; ?all=1 adds those ended in the last day. The caller's own session
+// (ownSession) is marked current.
 func APISessions(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		all := r.URL.Query().Get("all")
@@ -279,6 +287,11 @@ func APISessions(d Deps) http.HandlerFunc {
 		if err != nil {
 			apiFail(w, r, d, api.Internal(), err)
 			return
+		}
+		if own, ok := ownSession(r, d); ok {
+			for i := range out {
+				out[i].Current = out[i].ID == own.ID
+			}
 		}
 		api.WriteJSON(w, http.StatusOK, out)
 	}
@@ -331,8 +344,13 @@ func sessionClaims(r *http.Request, d Deps, rows []gen.ListSessionsRow) (map[str
 }
 
 // sessionShares is whether two live sessions share work: the same
-// worktree, or the same branch of the same repo (core's rule).
+// worktree, or the same branch of the same repo (core's rule). Twins (two
+// bridges under one harness, the same nonzero harness pid) are one harness
+// and share nothing with each other.
 func sessionShares(a, b gen.ListSessionsRow) bool {
+	if a.HarnessPid != 0 && a.HarnessPid == b.HarnessPid {
+		return false
+	}
 	return a.Worktree != "" && a.Worktree == b.Worktree ||
 		a.Branch != "" && a.RepoRoot != "" && a.RepoRoot == b.RepoRoot && a.Branch == b.Branch
 }
@@ -401,6 +419,7 @@ func sessionDTO(r *http.Request, d Deps, id string) (api.Session, error) {
 type hookInput struct {
 	Event            string `json:"hook_event_name"`
 	NotificationType string `json:"notification_type"`
+	Reason           string `json:"reason"`
 	Worktree         string `json:"vq_worktree"`
 	RepoRoot         string `json:"vq_repo_root"`
 	Branch           string `json:"vq_branch"`
@@ -416,7 +435,8 @@ type hookInput struct {
 // session has registered yet (ruling Y-R9). Stop waits for input, a
 // Notification permission_prompt for permission and idle_prompt for input,
 // UserPromptSubmit and PostToolUse are busy again, and SessionEnd ends the
-// session; the other events and notifications change nothing.
+// session, except for reason clear or resume (the harness goes on, and its
+// bridge with it); the other events and notifications change nothing.
 func APISessionHook(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -429,7 +449,7 @@ func APISessionHook(d Deps) http.HandlerFunc {
 		s, matched := ownSession(r, d)
 		out := api.HookAnswer{Matched: matched}
 		if in.Event == "SessionStart" {
-			out.Context = sharedContext(r, d, in)
+			out.Context = sharedContext(r, d, in, s, matched)
 			api.WriteJSON(w, http.StatusOK, out)
 			return
 		}
@@ -454,7 +474,11 @@ func APISessionHook(d Deps) http.HandlerFunc {
 			none := []string{}
 			_, err = d.Core.TouchSession(ctx, by, s.ID, core.SessionState{Waiting: str(""), WaitingOn: &none})
 		case "SessionEnd":
-			err = d.Core.EndSession(ctx, by, s.ID)
+			// clear and resume start over in the same harness, whose
+			// bridge, and so its session, lives on.
+			if in.Reason != "clear" && in.Reason != "resume" {
+				err = d.Core.EndSession(ctx, by, s.ID)
+			}
 		default:
 			out.Matched = false
 		}
@@ -469,7 +493,16 @@ func APISessionHook(d Deps) http.HandlerFunc {
 // sharedContext is SessionStart's context: one line per other live session
 // sharing the hook's worktree, or its branch of the same repo, then the one
 // instruction (ruling Y-R9). "" when none shares, or the place is unusable.
-func sharedContext(r *http.Request, d Deps, in hookInput) string {
+// Only the sender's own session (own, the one its ancestors resolve to:
+// the newest at the nearest ancestor) and own's twins (the same harness
+// pid) are left out, so an outer harness the sender was started from still
+// shows. Without Vaquero-Ancestors there is no context at all: the sender's
+// own session can't be told apart, and a false pause is worse than a
+// missed one (ancestry is unreadable only off macOS and Linux).
+func sharedContext(r *http.Request, d Deps, in hookInput, own sessionRef, matched bool) string {
+	if _, ok := parseAncestors(r.Header.Get(AncestorsHeader)); !ok {
+		return ""
+	}
 	clean := func(p string) string {
 		if p == "" || !filepath.IsAbs(p) || strings.ContainsAny(p, "\x00\n\r") {
 			return ""
@@ -491,11 +524,10 @@ func sharedContext(r *http.Request, d Deps, in hookInput) string {
 		d.Logger.DebugContext(r.Context(), "session hook shared", "err", err)
 		return ""
 	}
-	pids, _ := parseAncestors(r.Header.Get(AncestorsHeader))
 	var lines []string
 	for _, s := range rows {
-		if s.HarnessPid > 0 && slices.Contains(pids, s.HarnessPid) {
-			continue // the sender's own session
+		if matched && (s.ID == own.ID || own.PID > 0 && s.HarnessPid == own.PID) {
+			continue // the sender's own session, and its twins
 		}
 		lines = append(lines, sharedLine(s.Name, s.Branch, s.Worktree))
 	}

@@ -4,8 +4,9 @@ package api
 // registered by its vaquero mcp bridge. Project is the project whose repo
 // is the session's repo, or null; Claims are the keys of the tickets
 // claimed in it; SharedWith names the other live sessions in its worktree
-// or on its branch of the same repo (ruling Y-R9). The harness's process
-// id is never in it.
+// or on its branch of the same repo (ruling Y-R9), twins under one harness
+// apart; Current marks the caller's own session. The harness's process id
+// is never in it.
 type Session struct {
 	ID         string   `json:"id"`
 	Name       string   `json:"name"`
@@ -23,6 +24,8 @@ type Session struct {
 	Doing      string   `json:"doing"`
 	Claims     []string `json:"claims"`
 	SharedWith []string `json:"shared_with"`
+	// Current marks the caller's own session in a list.
+	Current bool `json:"current"`
 }
 
 // SharedSession is another live session a new one shares its worktree or

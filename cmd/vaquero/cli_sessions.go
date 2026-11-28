@@ -51,6 +51,9 @@ func cmdSessions(ctx context.Context, stdout, stderr io.Writer, args []string) i
 			rows := [][]string{{"NAME", "AGENT", "BRANCH", "WORKTREE", "PROJECT", "WAITING", "DOING", "SEEN"}}
 			for _, s := range ss {
 				name := s.Name
+				if s.Current {
+					name += "*"
+				}
 				if len(s.SharedWith) > 0 {
 					name += " SHARED"
 				}

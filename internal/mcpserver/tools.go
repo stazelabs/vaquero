@@ -318,7 +318,7 @@ func addTools(s *mcp.Server, c *caller) {
 		"The actor the server sees you as: your name, kind and, for an agent, how it was named.",
 		func(noArgs) request { return get("/me", nil) })
 	add(s, c, "list_sessions", "List agent sessions", true,
-		"The live agent sessions, oldest first: each one's name, agent, harness, model, worktree, branch, project, what it waits on, what it is doing, the tickets claimed in it, and shared_with, the other live sessions in its worktree or on its branch. If shared_with names any for your own session, stop and ask the owner in the terminal whether to continue before you claim, edit files or branch. Pass all for those that ended in the last day too.",
+		"The live agent sessions, oldest first: each one's name, agent, harness, model, worktree, branch, project, what it waits on, what it is doing, the tickets claimed in it, shared_with, the other live sessions in its worktree or on its branch, and current, true on your own session. If shared_with names any on the session marked current, stop and ask the owner in the terminal whether to continue before you claim, edit files or branch. Pass all for those that ended in the last day too.",
 		func(in listSessionsArgs) request {
 			q := url.Values{}
 			flag(q, "all", in.All)

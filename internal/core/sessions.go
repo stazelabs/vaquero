@@ -181,7 +181,7 @@ func (c *Core) StartSession(ctx context.Context, by string, in SessionInput) (St
 		if out.Session, err = q.GetSession(ctx, s.ID); err != nil {
 			return fmt.Errorf("reread session: %w", err)
 		}
-		shared, err := q.ListSharedSessions(ctx, gen.ListSharedSessionsParams{ID: s.ID, Worktree: worktree, Branch: branch, RepoRoot: root})
+		shared, err := q.ListSharedSessions(ctx, gen.ListSharedSessionsParams{ID: s.ID, HarnessPid: s.HarnessPid, Worktree: worktree, Branch: branch, RepoRoot: root})
 		if err != nil {
 			return fmt.Errorf("shared sessions: %w", err)
 		}
