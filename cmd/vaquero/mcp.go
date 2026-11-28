@@ -28,13 +28,21 @@ func init() { cliCommands["mcp"] = cmdMCP }
 // mcpLineMax is the longest JSON-RPC message the bridge reads.
 const mcpLineMax = 4 << 20
 
+// mcpInFlight is how many requests the bridge forwards at once.
+const mcpInFlight = 8
+
 // cmdMCP is vaquero mcp: a stdio MCP server for clients that launch one,
 // bridging to the server's /mcp. It connects like any command (starting
 // the local server when needed) and checks the token, then reads one
 // JSON-RPC message per line from standard input, posts it to /mcp with the
 // token and agent name, and writes each answer as one line on standard
-// output. Standard output carries only JSON-RPC; every diagnostic goes to
-// standard error. A line that isn't JSON, or a request the server refuses,
+// output. Requests are forwarded concurrently, at most mcpInFlight at once,
+// so one held call (wait) never holds up the next; each answer is written
+// whole, one line at a time, in the order the answers come. initialize is
+// answered before the next line is read, and notifications go one at a
+// time, in their order. Standard output carries only JSON-RPC; every
+// diagnostic goes to standard error. A line that isn't JSON, or a request
+// the server refuses,
 // gets a JSON-RPC error for its id; a notification gets no answer. The end
 // of standard input ends it with exit 0.
 //
@@ -100,24 +108,77 @@ func cmdMCP(ctx context.Context, stdout, stderr io.Writer, args []string) int {
 		b.endSession(ctx)
 	}()
 	rd := bufio.NewReaderSize(in, 64<<10)
+	// Requests run beside each other, at most mcpInFlight at once;
+	// notifications run one at a time, in order, on their own queue.
+	var inFlight sync.WaitGroup
+	slots := make(chan struct{}, mcpInFlight)
+	notes := make(chan []byte, 64)
+	notesDone := make(chan struct{})
+	go func() {
+		defer close(notesDone)
+		for msg := range notes {
+			b.forward(ctx, msg)
+		}
+	}()
+	// drain waits for everything sent so far, so a message in flight when
+	// input ends is answered before this returns.
+	drain := func() {
+		close(notes)
+		<-notesDone
+		inFlight.Wait()
+	}
 	for {
 		line, tooLong, err := readMCPLine(rd)
 		if tooLong {
 			fmt.Fprintf(stderr, "vaquero mcp: a message over %d MB was skipped\n", mcpLineMax>>20)
 			b.fail(nil, -32600, fmt.Sprintf("The message is too long: the limit is %d MB.", mcpLineMax>>20))
 		} else if line = bytes.TrimSpace(line); len(line) > 0 {
-			// Messages are forwarded one at a time, so one in flight when
-			// input ends is answered before this returns.
-			b.forward(ctx, line)
+			head, ok := mcpHeadOf(line)
+			switch {
+			case !ok:
+				b.fail(nil, -32700, "Parse error: send one JSON-RPC message per line.")
+			case head.Method == "initialize":
+				// initialize comes first: nothing else goes until it is answered.
+				b.forward(ctx, line)
+			case line[0] == '{' && len(head.ID) == 0:
+				notes <- line
+			default:
+				slots <- struct{}{}
+				inFlight.Go(func() {
+					defer func() { <-slots }()
+					b.forward(ctx, line)
+				})
+			}
 		}
 		if err == io.EOF {
+			drain()
 			return exitOK
 		}
 		if err != nil {
+			drain()
 			fmt.Fprintf(stderr, "vaquero mcp: reading standard input: %v\n", err)
 			return exitFail
 		}
 	}
+}
+
+// mcpHead is what the bridge reads of a message before forwarding it.
+type mcpHead struct {
+	ID     json.RawMessage `json:"id"`
+	Method string          `json:"method"`
+}
+
+// mcpHeadOf reads msg's id and method; ok is false for a line that isn't
+// one JSON object or batch.
+func mcpHeadOf(msg []byte) (mcpHead, bool) {
+	var head mcpHead
+	if msg[0] != '{' && msg[0] != '[' || !json.Valid(msg) {
+		return head, false
+	}
+	if msg[0] == '{' && json.Unmarshal(msg, &head) != nil {
+		return head, false
+	}
+	return head, true
 }
 
 // readMCPLine reads one line. A line over mcpLineMax is read to its end and
@@ -159,26 +220,26 @@ type mcpBridge struct {
 	http              *http.Client
 	out, log          io.Writer
 	// restart, for the local profile, starts the server again when it
-	// stopped mid-session, and returns the token to use.
-	restart func(ctx context.Context) (string, error)
-	// mute drops answers while a notification is forwarded.
-	mute bool
+	// stopped mid-session, and returns the token to use; restartMu lets
+	// one forward at a time do it.
+	restart   func(ctx context.Context) (string, error)
+	restartMu sync.Mutex
+	// outMu keeps each answer line whole on out.
+	outMu sync.Mutex
 }
 
-// write sends one answer line, unless muted.
+// write sends one answer line, whole.
 func (b *mcpBridge) write(line []byte) {
-	if !b.mute {
-		_, _ = b.out.Write(line)
-	}
+	b.outMu.Lock()
+	defer b.outMu.Unlock()
+	_, _ = b.out.Write(line)
 }
 
-// forward sends one message and writes its answer, if it has one.
+// forward sends one message and writes its answer, if it has one. It runs
+// beside other forwards: everything it shares is behind a lock.
 func (b *mcpBridge) forward(ctx context.Context, msg []byte) {
-	var head struct {
-		ID     json.RawMessage `json:"id"`
-		Method string          `json:"method"`
-	}
-	if msg[0] == '{' && json.Unmarshal(msg, &head) != nil || msg[0] != '{' && msg[0] != '[' || !json.Valid(msg) {
+	head, ok := mcpHeadOf(msg)
+	if !ok {
 		b.fail(nil, -32700, "Parse error: send one JSON-RPC message per line.")
 		return
 	}
@@ -186,33 +247,28 @@ func (b *mcpBridge) forward(ctx context.Context, msg []byte) {
 		b.noteClientInfo(msg)
 	}
 	// A notification (a message with no id) never gets an answer.
-	if msg[0] == '{' && len(head.ID) == 0 {
-		b.mute = true
-		defer func() { b.mute = false }()
+	quiet := msg[0] == '{' && len(head.ID) == 0
+	reply := func(line []byte) {
+		if !quiet {
+			b.write(line)
+		}
 	}
+	fail := func(code int, message string) { reply(rpcError(head.ID, code, message)) }
 	defer b.pokeSession()
 	res, err := b.post(ctx, msg)
 	if err != nil && b.restart != nil {
 		// The local server may have stopped: start it once and retry.
-		fmt.Fprintf(b.log, "vaquero mcp: %v; starting the local server\n", err)
-		if tok, rerr := b.restart(ctx); rerr == nil {
-			b.mu.Lock()
-			b.token = tok
-			b.mu.Unlock()
-			res, err = b.post(ctx, msg)
-		} else {
-			err = rerr
-		}
+		res, err = b.restartAndPost(ctx, msg, err)
 	}
 	if err != nil {
 		fmt.Fprintf(b.log, "vaquero mcp: %v\n", err)
-		b.fail(head.ID, -32603, "Vaquero couldn't be reached.")
+		fail(-32603, "Vaquero couldn't be reached.")
 		return
 	}
 	defer res.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(res.Body, mcpLineMax))
 	if err != nil {
-		b.fail(head.ID, -32603, "The answer couldn't be read.")
+		fail(-32603, "The answer couldn't be read.")
 		return
 	}
 	body = bytes.TrimSpace(body)
@@ -222,11 +278,11 @@ func (b *mcpBridge) forward(ctx context.Context, msg []byte) {
 		}
 		var line bytes.Buffer
 		if json.Compact(&line, body) != nil {
-			b.fail(head.ID, -32603, "The server's answer wasn't JSON.")
+			fail(-32603, "The server's answer wasn't JSON.")
 			return
 		}
 		line.WriteByte('\n')
-		b.write(line.Bytes())
+		reply(line.Bytes())
 		return
 	}
 	// A refusal: the API's envelope, or the SDK's plain text.
@@ -239,7 +295,27 @@ func (b *mcpBridge) forward(ctx context.Context, msg []byte) {
 		msgText = fmt.Sprintf("The server answered %d %s.", res.StatusCode, http.StatusText(res.StatusCode))
 	}
 	fmt.Fprintf(b.log, "vaquero mcp: %s\n", msgText)
-	b.fail(head.ID, -32600, msgText)
+	fail(-32600, msgText)
+}
+
+// restartAndPost starts the local server again after a post failed with
+// failed, then posts msg once more. One forward restarts at a time; one
+// that waited for another's restart just posts again first.
+func (b *mcpBridge) restartAndPost(ctx context.Context, msg []byte, failed error) (*http.Response, error) {
+	b.restartMu.Lock()
+	defer b.restartMu.Unlock()
+	if res, err := b.post(ctx, msg); err == nil {
+		return res, nil
+	}
+	fmt.Fprintf(b.log, "vaquero mcp: %v; starting the local server\n", failed)
+	tok, err := b.restart(ctx)
+	if err != nil {
+		return nil, err
+	}
+	b.mu.Lock()
+	b.token = tok
+	b.mu.Unlock()
+	return b.post(ctx, msg)
 }
 
 // post sends msg to /mcp.
@@ -320,6 +396,11 @@ func headerValue(s string) string {
 // fail writes a JSON-RPC error for id (null when it is unknown, as for a
 // line that isn't JSON or a batch).
 func (b *mcpBridge) fail(id json.RawMessage, code int, message string) {
+	b.write(rpcError(id, code, message))
+}
+
+// rpcError is a JSON-RPC error line for id (null when unknown).
+func rpcError(id json.RawMessage, code int, message string) []byte {
 	if len(id) == 0 {
 		id = json.RawMessage("null")
 	}
@@ -327,7 +408,7 @@ func (b *mcpBridge) fail(id json.RawMessage, code int, message string) {
 		"jsonrpc": "2.0", "id": id,
 		"error": map[string]any{"code": code, "message": message},
 	})
-	b.write(append(line, '\n'))
+	return append(line, '\n')
 }
 
 // lockedWriter serialises writes from the forwarding and the keeper.

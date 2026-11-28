@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -28,6 +29,8 @@ type fakeServer struct {
 	registerDelay time.Duration
 	// touchEvery is the bridge's touch interval (40 ms when 0).
 	touchEvery time.Duration
+	// hold, when set, holds each tools/call of wait until it is closed.
+	hold chan struct{}
 }
 
 func (f *fakeServer) seen(call string) int {
@@ -44,12 +47,21 @@ func (f *fakeServer) seen(call string) int {
 
 func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	call := r.Method + " " + r.URL.Path
+	body, _ := io.ReadAll(r.Body)
+	r.Body = io.NopCloser(bytes.NewReader(body))
 	f.mu.Lock()
 	f.calls = append(f.calls, call)
-	delay := f.registerDelay
+	delay, hold := f.registerDelay, f.hold
 	f.mu.Unlock()
 	if call == "POST /api/v1/sessions" && delay > 0 {
 		time.Sleep(delay)
+	}
+	if call == "POST /mcp" && hold != nil && bytes.Contains(body, []byte(`"name":"wait"`)) {
+		select {
+		case <-hold:
+		case <-r.Context().Done():
+			return
+		}
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -97,6 +109,12 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // returns the pipe feeding its standard input and a channel with its exit.
 func fakeBridge(t *testing.T, f *fakeServer) (io.WriteCloser, <-chan int, *syncBuffer) {
 	t.Helper()
+	return fakeBridgeTo(t, f, io.Discard)
+}
+
+// fakeBridgeTo is fakeBridge writing the bridge's standard output to out.
+func fakeBridgeTo(t *testing.T, f *fakeServer, out io.Writer) (io.WriteCloser, <-chan int, *syncBuffer) {
+	t.Helper()
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
 	t.Setenv("HOME", t.TempDir())
@@ -121,7 +139,7 @@ func fakeBridge(t *testing.T, f *fakeServer) (io.WriteCloser, <-chan int, *syncB
 	t.Cleanup(func() { stdin = nil })
 	done := make(chan int, 1)
 	errOut := &syncBuffer{}
-	go func() { done <- run([]string{"mcp", "--server", "fake", "--model", "m-1"}, io.Discard, errOut) }()
+	go func() { done <- run([]string{"mcp", "--server", "fake", "--model", "m-1"}, out, errOut) }()
 	return w, done, errOut
 }
 
@@ -134,6 +152,54 @@ func eventually(t *testing.T, what string, cond func() bool) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("never: %s", what)
+}
+
+// Run Y final review: a held wait doesn't hold up the call after it;
+// requests go side by side, and each answer is written whole.
+func TestMCPBridgeForwardsConcurrently(t *testing.T) {
+	f := &fakeServer{hold: make(chan struct{})}
+	var release sync.Once
+	free := func() { release.Do(func() { close(f.hold) }) }
+	out := &syncBuffer{}
+	w, done, errOut := fakeBridgeTo(t, f, out)
+	t.Cleanup(free) // runs before the fake server's Close, so a failure never hangs it
+	lines := func() []string {
+		s := strings.TrimRight(out.String(), "\n")
+		if s == "" {
+			return nil
+		}
+		return strings.Split(s, "\n")
+	}
+	send := func(s string) {
+		t.Helper()
+		if _, err := io.WriteString(w, s+"\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send(initLine)
+	eventually(t, "initialize answered", func() bool { return len(lines()) == 1 })
+	send(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"wait","arguments":{"decisions":["01JD0000000000000000000000"]}}}`)
+	send(`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":99}}`)
+	send(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_tickets","arguments":{"project":"VAQ"}}}`)
+	eventually(t, "list_tickets answered while wait holds", func() bool {
+		ls := lines()
+		return len(ls) == 2 && strings.Contains(ls[1], `"id":3`)
+	})
+	free()
+	eventually(t, "wait answered", func() bool { return len(lines()) == 3 })
+	for _, l := range lines() {
+		var a rpcAnswer
+		if err := json.Unmarshal([]byte(l), &a); err != nil || a.JSONRPC != "2.0" {
+			t.Fatalf("not a whole line: %q", l)
+		}
+	}
+	if !strings.Contains(lines()[2], `"id":2`) {
+		t.Fatalf("%v", lines())
+	}
+	w.Close()
+	if code := <-done; code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
 }
 
 // Run Y: the bridge registers its session on initialize, sends its id on

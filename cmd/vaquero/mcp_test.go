@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"io"
 	"net"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -54,6 +56,23 @@ func answers(t *testing.T, out string) []rpcAnswer {
 	return as
 }
 
+// sortedByID is as sorted by id (null first, then by number): requests are
+// forwarded concurrently, so their answers come in any order.
+func sortedByID(as []rpcAnswer) []rpcAnswer {
+	out := slices.Clone(as)
+	slices.SortStableFunc(out, func(a, b rpcAnswer) int {
+		n := func(id json.RawMessage) int {
+			v, err := strconv.Atoi(string(id))
+			if err != nil {
+				return -1
+			}
+			return v
+		}
+		return n(a.ID) - n(b.ID)
+	})
+	return out
+}
+
 func TestMCPBridgeRoundTrip(t *testing.T) {
 	cliEnv(t)
 	mustCLI(t, "ticket", "new", "VAQ", "Bridge me")
@@ -67,7 +86,7 @@ func TestMCPBridgeRoundTrip(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut)
 	}
-	as := answers(t, out)
+	as := sortedByID(answers(t, out))
 	if len(as) != 3 || string(as[0].ID) != "1" || string(as[1].ID) != "2" || string(as[2].ID) != "3" {
 		t.Fatalf("%s", out)
 	}
@@ -88,8 +107,13 @@ func TestMCPBridgeStdoutClean(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d", code)
 	}
+	// The init answer and the parse error come in order; the batch and id 8
+	// are forwarded side by side.
 	as := answers(t, out)
-	if len(as) != 4 || as[1].Error == nil || as[1].Error.Code != -32700 || as[2].Error == nil || string(as[3].ID) != "8" || as[3].Error != nil {
+	if len(as) != 4 || string(as[0].ID) != "1" || as[1].Error == nil || as[1].Error.Code != -32700 {
+		t.Fatalf("%s", out)
+	}
+	if rest := sortedByID(as[2:]); string(rest[0].ID) != "null" || rest[0].Error == nil || string(rest[1].ID) != "8" || rest[1].Error != nil {
 		t.Fatalf("%s", out)
 	}
 }
