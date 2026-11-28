@@ -1,12 +1,33 @@
 package templates
 
-import "github.com/stazelabs/vaquero/internal/board"
+import (
+	"strings"
+	"time"
+
+	"github.com/stazelabs/vaquero/internal/board"
+	"github.com/stazelabs/vaquero/internal/timefmt"
+)
 
 const (
 	laneClass   = "min-w-0 rounded-md bg-paper-alt p-2"
 	laneHeading = "mb-2 flex items-center gap-1.5 px-1 text-xs font-semibold uppercase tracking-wider text-muted"
 	moreClass   = "cursor-pointer list-none px-1 text-xs text-muted hover:text-accent [&::-webkit-details-marker]:hidden"
+	// flightSubhead heads a group within Working now.
+	flightSubhead = "mb-1 mt-3 flex items-center gap-1.5 px-1 text-xs text-muted"
+	// sessionWaitLine is a session block's second line while it waits on
+	// the owner, in the accent.
+	sessionWaitLine = "flex h-row min-w-0 items-center gap-2 pl-4 text-xs font-semibold text-accent"
 )
+
+// focusGrid is #focus's grid: three equal lanes from md, and while
+// sessions are live, Working now about 1.6 times the others from 960 px.
+func focusGrid(fo board.Focus) string {
+	if len(fo.Sessions) > 0 {
+		// The range keeps md's equal lanes from outranking the wider one.
+		return "mt-6 grid gap-4 md:max-[959px]:grid-cols-3 min-[960px]:grid-cols-[1.6fr_1fr_1fr]"
+	}
+	return "mt-6 grid gap-4 md:grid-cols-3"
+}
 
 // nothingReady is the empty Next lane, naming Needs decision when the
 // project has that status.
@@ -33,4 +54,77 @@ func flightHeader(g board.FlightGroup) string {
 		return g.Run
 	}
 	return g.Status.Name
+}
+
+// splitFlight is a Working now group's first board.FocusFlight tickets and
+// the rest.
+func splitFlight(cs []board.Card) (shown, rest []board.Card) {
+	if len(cs) <= board.FocusFlight {
+		return cs, nil
+	}
+	return cs[:board.FocusFlight], cs[board.FocusFlight:]
+}
+
+// sessionWaitWhat is the decision a session waits on: its kind and
+// subject, "plan approval VAQ-12".
+func sessionWaitWhat(s board.NowSession) string {
+	if s.DecisionSubject == "" {
+		return s.DecisionKind
+	}
+	return s.DecisionKind + " " + s.DecisionSubject
+}
+
+// sessionDetail is a working or quiet session's second line after its
+// branch: the doing line, then "quiet for 34m" when quiet.
+func sessionDetail(s board.NowSession, now time.Time) string {
+	var parts []string
+	if s.Doing != "" {
+		parts = append(parts, s.Doing)
+	}
+	if s.State == board.NowQuietState {
+		parts = append(parts, "quiet for "+timefmt.Short(now.Sub(s.ActiveAt)))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// NowCommit is the newest commit on a session's branch, for NowLast.
+type NowCommit struct {
+	Subject string
+	At      time.Time
+}
+
+// eventVerbs say what a session's newest event did, before its ticket.
+var eventVerbs = map[string]string{
+	"ticket.created":     "created",
+	"ticket.updated":     "updated",
+	"ticket.claimed":     "claimed",
+	"ticket.released":    "gave up",
+	"ticket.moved":       "moved",
+	"comment.created":    "commented on",
+	"comment.updated":    "edited a comment on",
+	"comment.deleted":    "deleted a comment on",
+	"attachment.added":   "attached a file to",
+	"attachment.deleted": "removed a file from",
+	"link.created":       "linked",
+	"link.deleted":       "unlinked",
+	"plan.created":       "saved a plan for",
+	"plan.revised":       "revised the plan for",
+	"decision.asked":     "asked about",
+	"decision.ruled":     "made a ruling on",
+	"decision.withdrawn": "withdrew a decision on",
+	"ref.added":          "added a reference to",
+	"ref.removed":        "removed a reference from",
+	"session.started":    "started",
+}
+
+// eventWords is a session's newest event in words: "claimed VAQ-12".
+func eventWords(ev *board.NowEvent) string {
+	w, ok := eventVerbs[ev.Kind]
+	if !ok {
+		w = strings.ReplaceAll(strings.ReplaceAll(ev.Kind, ".", " "), "_", " ")
+	}
+	if ev.TicketKey != "" {
+		w += " " + ev.TicketKey
+	}
+	return w
 }

@@ -1,6 +1,12 @@
 package templates
 
-import "github.com/stazelabs/vaquero/internal/board"
+import (
+	"net/url"
+	"time"
+
+	"github.com/stazelabs/vaquero/internal/board"
+	"github.com/stazelabs/vaquero/internal/timefmt"
+)
 
 // FocusView is the Focus page.
 type FocusView struct {
@@ -37,93 +43,22 @@ templ FocusSection(fo board.Focus) {
 		hx-trigger="vq:change"
 		hx-swap="outerHTML"
 		data-live
-		class="mt-6 grid gap-4 md:grid-cols-3"
+		data-live-sessions?={ len(fo.Sessions) > 0 }
+		class={ focusGrid(fo) }
 	>
 		if fo.NoTickets {
 			<div data-first-run class="md:col-span-3">
 				@firstSteps("empty", "No tickets yet. Create the first one, or connect an agent to add them.", "/p/"+fo.Project.Key+"/new", "New ticket")
 			</div>
 		}
-		<section data-lane="next" aria-labelledby="lane-next" class={ laneClass }>
-			<h2 id="lane-next" class={ laneHeading }>
-				@Icon("ready")
-				Next
-			</h2>
-			if len(fo.Next) == 0 {
-				<p class="px-1 text-sm text-muted">{ nothingReady(fo) }</p>
-			} else {
-				@focusCards(fo.Next)
-			}
-			if fo.NextMore > 0 {
-				<details data-keep="next-more" class="mt-2">
-					<summary class={ moreClass }>{ itoa(int64(fo.NextMore)) } more ready</summary>
-					<div class="mt-2">
-						@focusCards(fo.NextRest)
-					</div>
-				</details>
-			}
-			if len(fo.Waiting) > 0 {
-				<details data-keep="waiting" class="mt-3 border-t border-line pt-2">
-					<summary class={ moreClass + " inline-flex items-center gap-1" }>
-						@IconClass("waiting", "h-3.5 w-3.5 shrink-0")
-						{ itoa(int64(len(fo.Waiting))) } waiting
-					</summary>
-					<ol class="mt-1">
-						for _, w := range fo.Waiting {
-							@ticketRow(w.Card, w.Reason, false)
-						}
-					</ol>
-				</details>
-			}
-		</section>
-		<section data-lane="flight" aria-labelledby="lane-flight" class={ laneClass }>
-			<h2 id="lane-flight" class={ laneHeading }>
-				@Icon("cat-in-progress")
-				In flight
-			</h2>
-			if flightEmpty(fo) {
-				<p class="px-1 text-sm text-muted">Nothing in flight.</p>
-			}
-			for _, g := range fo.InFlight {
-				if len(g.Cards) > 0 {
-					<h3 class="mb-1 mt-3 flex items-center gap-1.5 px-1 text-xs text-muted first-of-type:mt-0">
-						<span class={ categoryTint(g.Status.Category) }>
-							@IconClass(CategoryIcon(g.Status.Category), "h-3.5 w-3.5 shrink-0")
-						</span>
-						{ flightHeader(g) } · { itoa(int64(len(g.Cards) + g.More)) }
-					</h3>
-					@focusCards(g.Cards)
-					if g.More > 0 {
-						<details data-keep={ "flight-" + g.Status.ID } class="mt-2">
-							<summary class={ moreClass }>{ itoa(int64(g.More)) } more</summary>
-							<div class="mt-2">
-								@focusCards(g.Rest)
-							</div>
-						</details>
-					}
-				}
-			}
-		</section>
-		<section data-lane="finished" aria-labelledby="lane-finished" class={ laneClass }>
-			<h2 id="lane-finished" class={ laneHeading }>
-				@Icon("cat-done")
-				Just finished
-			</h2>
-			if len(fo.Finished) == 0 {
-				<p class="px-1 text-sm text-muted">Nothing finished this week.</p>
-			} else {
-				@focusCards(fo.Finished)
-			}
-			if fo.FinishedMore > 0 {
-				<details data-keep="finished-more" class="mt-2">
-					<summary class={ moreClass }>{ itoa(int64(fo.FinishedMore)) } more this week</summary>
-					<div class="mt-2">
-						@focusCards(fo.FinishedRest)
-					</div>
-				</details>
-			}
-			<a href={ templ.SafeURL(FilterHref("/p/"+fo.Project.Key+"/list", fo.Filter.With("category", "done"))) } class="mt-3 block px-1 text-xs text-muted hover:text-accent">Older: in List</a>
-		</section>
+		if len(fo.Sessions) > 0 {
+			@workingLane(fo)
+			@nextLane(fo)
+		} else {
+			@nextLane(fo)
+			@flightLane(fo)
+		}
+		@finishedLane(fo)
 	</div>
 }
 
@@ -134,4 +69,217 @@ templ focusCards(cs []board.Card) {
 			@ticketRow(k, "", false)
 		}
 	</ol>
+}
+
+// nextLane is Focus's Next lane: the ready tickets, then the waiting ones.
+templ nextLane(fo board.Focus) {
+	<section data-lane="next" aria-labelledby="lane-next" class={ laneClass }>
+		<h2 id="lane-next" class={ laneHeading }>
+			@Icon("ready")
+			Next
+		</h2>
+		if len(fo.Next) == 0 {
+			<p class="px-1 text-sm text-muted">{ nothingReady(fo) }</p>
+		} else {
+			@focusCards(fo.Next)
+		}
+		if fo.NextMore > 0 {
+			<details data-keep="next-more" class="mt-2">
+				<summary class={ moreClass }>{ itoa(int64(fo.NextMore)) } more ready</summary>
+				<div class="mt-2">
+					@focusCards(fo.NextRest)
+				</div>
+			</details>
+		}
+		if len(fo.Waiting) > 0 {
+			<details data-keep="waiting" class="mt-3 border-t border-line pt-2">
+				<summary class={ moreClass + " inline-flex items-center gap-1" }>
+					@IconClass("waiting", "h-3.5 w-3.5 shrink-0")
+					{ itoa(int64(len(fo.Waiting))) } waiting
+				</summary>
+				<ol class="mt-1">
+					for _, w := range fo.Waiting {
+						@ticketRow(w.Card, w.Reason, false)
+					}
+				</ol>
+			</details>
+		}
+	</section>
+}
+
+// flightLane is Focus's In flight lane while no session is live in the
+// project: a group per in progress, then in review, status.
+templ flightLane(fo board.Focus) {
+	<section data-lane="flight" aria-labelledby="lane-flight" class={ laneClass }>
+		<h2 id="lane-flight" class={ laneHeading }>
+			@Icon("cat-in-progress")
+			In flight
+		</h2>
+		if flightEmpty(fo) {
+			<p class="px-1 text-sm text-muted">Nothing in flight.</p>
+		}
+		for _, g := range fo.InFlight {
+			if len(g.Cards) > 0 {
+				<h3 class="mb-1 mt-3 flex items-center gap-1.5 px-1 text-xs text-muted first-of-type:mt-0">
+					<span class={ categoryTint(g.Status.Category) }>
+						@IconClass(CategoryIcon(g.Status.Category), "h-3.5 w-3.5 shrink-0")
+					</span>
+					{ flightHeader(g) } · { itoa(int64(len(g.Cards) + g.More)) }
+				</h3>
+				@focusCards(g.Cards)
+				if g.More > 0 {
+					<details data-keep={ "flight-" + g.Status.ID } class="mt-2">
+						<summary class={ moreClass }>{ itoa(int64(g.More)) } more</summary>
+						<div class="mt-2">
+							@focusCards(g.Rest)
+						</div>
+					</details>
+				}
+			}
+		}
+	</section>
+}
+
+// finishedLane is Focus's Just finished lane.
+templ finishedLane(fo board.Focus) {
+	<section data-lane="finished" aria-labelledby="lane-finished" class={ laneClass }>
+		<h2 id="lane-finished" class={ laneHeading }>
+			@Icon("cat-done")
+			Just finished
+		</h2>
+		if len(fo.Finished) == 0 {
+			<p class="px-1 text-sm text-muted">Nothing finished this week.</p>
+		} else {
+			@focusCards(fo.Finished)
+		}
+		if fo.FinishedMore > 0 {
+			<details data-keep="finished-more" class="mt-2">
+				<summary class={ moreClass }>{ itoa(int64(fo.FinishedMore)) } more this week</summary>
+				<div class="mt-2">
+					@focusCards(fo.FinishedRest)
+				</div>
+			</details>
+		}
+		<a href={ templ.SafeURL(FilterHref("/p/"+fo.Project.Key+"/list", fo.Filter.With("category", "done"))) } class="mt-3 block px-1 text-xs text-muted hover:text-accent">Older: in List</a>
+	</section>
+}
+
+// workingLane is the In flight lane while sessions are live in the
+// project (VAQ-233): Working now, a block per session, then the in-review
+// tickets, then the in-progress ones no live session claims. It comes
+// first and is the widest lane.
+templ workingLane(fo board.Focus) {
+	<section data-lane="flight" data-working aria-labelledby="lane-flight" class={ laneClass }>
+		<h2 id="lane-flight" class={ laneHeading }>
+			@Icon("cat-in-progress")
+			{ "Working now · " + itoa(int64(len(fo.Sessions))) }
+		</h2>
+		<ol>
+			for _, s := range fo.Sessions {
+				@sessionBlock(fo.Project.Key, s, fo.At)
+			}
+		</ol>
+		<h3 class={ flightSubhead }>
+			<span class={ categoryTint("in_review") }>
+				@IconClass(CategoryIcon("in_review"), "h-3.5 w-3.5 shrink-0")
+			</span>
+			{ "In review · " + itoa(int64(len(fo.Review))) }
+		</h3>
+		@flightCards("review", fo.Review)
+		if len(fo.Unclaimed) > 0 {
+			<h3 class={ flightSubhead }>
+				<span class={ categoryTint("in_progress") }>
+					@IconClass(CategoryIcon("in_progress"), "h-3.5 w-3.5 shrink-0")
+				</span>
+				{ "In progress · " + itoa(int64(len(fo.Unclaimed))) }
+			</h3>
+			@flightCards("unclaimed", fo.Unclaimed)
+		}
+	</section>
+}
+
+// flightCards are a Working now group's tickets, the first
+// board.FocusFlight shown and the rest behind "N more".
+templ flightCards(keep string, cs []board.Card) {
+	if shown, rest := splitFlight(cs); len(shown) > 0 {
+		@focusCards(shown)
+		if len(rest) > 0 {
+			<details data-keep={ "working-" + keep } class="mt-2">
+				<summary class={ moreClass }>{ itoa(int64(len(rest))) } more</summary>
+				<div class="mt-2">
+					@focusCards(rest)
+				</div>
+			</details>
+		}
+	}
+}
+
+// sessionBlock is one live session in Working now: its name, ticket and
+// time live; then what it waits on, or its branch and doing line; then,
+// from 1100 px, its newest event or commit, loaded after the page
+// (NowLast) so git never slows Focus. Its id is the sidebar's anchor.
+templ sessionBlock(key string, s board.NowSession, now time.Time) {
+	<li id={ "session-" + s.Name } data-session={ s.Name } data-session-state={ string(s.State) } class="border-b border-line px-1.5 py-0.5 text-sm">
+		<div class="flex h-row min-w-0 items-center gap-2">
+			<span data-session-dot aria-hidden="true" class={ nowDotClass(s.State) }></span>
+			<span class="shrink-0 font-semibold text-ink">{ s.Name }</span>
+			if s.Ticket != nil {
+				<a href={ templ.SafeURL("/t/" + s.Ticket.Key) } class="shrink-0 font-mono text-xs text-muted hover:text-accent">{ s.Ticket.Key }</a>
+				<span class="min-w-0 flex-1 truncate text-ink/80" title={ s.Ticket.Title }>{ s.Ticket.Title }</span>
+			}
+			<span data-live-age class="ml-auto shrink-0 font-mono text-xs text-muted">{ timefmt.Short(now.Sub(s.StartedAt)) }</span>
+		</div>
+		switch s.State {
+			case board.NowDecision:
+				<div data-session-line class={ sessionWaitLine }>
+					<span class="min-w-0 truncate">{ "Waiting on you: " + sessionWaitWhat(s) }</span>
+					<a href={ templ.SafeURL("/decisions/" + s.DecisionID) } class="inline-flex h-chip shrink-0 items-center rounded-sm border border-accent px-2 text-xs font-semibold hover:bg-accent hover:text-paper">Answer</a>
+					@waitAge(s, now)
+				</div>
+			case board.NowTerminal:
+				<div data-session-line class={ sessionWaitLine }>
+					<span class="min-w-0 truncate">Waiting on you in the terminal</span>
+					@waitAge(s, now)
+				</div>
+			default:
+				if rest := sessionDetail(s, now); s.Branch != "" || rest != "" {
+					<div data-session-line class="flex h-row min-w-0 items-center pl-4 text-xs text-muted">
+						<span class="min-w-0 truncate">
+							if s.Branch != "" {
+								<span class="font-mono">{ s.Branch }</span>
+								if rest != "" {
+									{ "· " + rest }
+								}
+							} else {
+								{ rest }
+							}
+						</span>
+					</div>
+				}
+		}
+		<div data-now-last hx-get={ "/p/" + url.PathEscape(key) + "/now/" + s.ID + "/last" } hx-trigger="load" hx-swap="innerHTML" class="hidden h-row min-w-0 items-center gap-2 pl-4 text-xs text-muted min-[1100px]:flex"></div>
+	</li>
+}
+
+// waitAge is how long a session has waited on the owner, right-aligned.
+templ waitAge(s board.NowSession, now time.Time) {
+	if !s.WaitingSince.IsZero() {
+		<span data-wait-age class="ml-auto shrink-0 font-mono text-xs">{ timefmt.Short(now.Sub(s.WaitingSince)) }</span>
+	}
+}
+
+// NowLast is a Working now block's third line (GET
+// /p/{key}/now/{session}/last): "last:" and the session's newest event or
+// the newest commit on its branch, whichever is newer, with its age.
+// Nothing when it has neither.
+templ NowLast(ev *board.NowEvent, c *NowCommit, now time.Time) {
+	if c != nil && (ev == nil || c.At.After(ev.At)) {
+		<span class="shrink-0">last:</span>
+		<span class="min-w-0 truncate text-ink/80">commit "{ c.Subject }"</span>
+		<span class="shrink-0">{ timefmt.Short(now.Sub(c.At)) + " ago" }</span>
+	} else if ev != nil {
+		<span class="shrink-0">last:</span>
+		<span class="min-w-0 truncate text-ink/80">{ eventWords(ev) }</span>
+		<span class="shrink-0">{ timefmt.Short(now.Sub(ev.At)) + " ago" }</span>
+	}
 }

@@ -48,6 +48,41 @@ type Focus struct {
 	// NoTickets says the project has no tickets at all (no filter hides
 	// any), which Focus answers with the next steps.
 	NoTickets bool
+	// At is the instant the view was read at, for the sessions' ages.
+	At time.Time
+	// Sessions is the live sessions in the project, in Now's order
+	// (VAQ-233), set by WithSessions. With any, the In flight lane is
+	// Working now: the sessions, then Review (every in-review ticket),
+	// then Unclaimed (the in-progress tickets no live session claims).
+	Sessions          []NowSession
+	Review, Unclaimed []Card
+}
+
+// WithSessions puts the project's live sessions of ss into the view, and
+// with any, the Working now lane's in-review and unclaimed in-progress
+// tickets, in board order.
+func (fo *Focus) WithSessions(ss []NowSession) {
+	fo.Sessions = NowFor(ss, fo.Project.Key)
+	fo.Review, fo.Unclaimed = nil, nil
+	if len(fo.Sessions) == 0 {
+		return
+	}
+	claimed := map[string]bool{}
+	for _, s := range fo.Sessions {
+		for _, k := range s.Claims {
+			claimed[k] = true
+		}
+	}
+	for _, g := range fo.InFlight {
+		for _, k := range append(slices.Clip(g.Cards), g.Rest...) {
+			switch {
+			case g.Status.Category == "in_review":
+				fo.Review = append(fo.Review, k)
+			case !claimed[k.Key]:
+				fo.Unclaimed = append(fo.Unclaimed, k)
+			}
+		}
+	}
 }
 
 // Waiting is a todo ticket that isn't ready, and why: "Blocked by KEY",
@@ -81,7 +116,7 @@ func LoadFocus(ctx context.Context, q *gen.Queries, files readiness.Files, p gen
 	if err != nil {
 		return Focus{}, err
 	}
-	fo := Focus{Project: p, Filter: f, Tags: tags, NoTickets: !f.Active()}
+	fo := Focus{Project: p, Filter: f, Tags: tags, NoTickets: !f.Active(), At: now}
 	for _, c := range cols {
 		if len(c.Cards) > 0 {
 			fo.NoTickets = false

@@ -115,6 +115,7 @@ func NewRouter(d handlers.Deps) http.Handler {
 			// old board address opens it filtered the same way.
 			r.Get("/", handlers.ProjectFocus(d))
 			r.Get("/focus/fragment", handlers.FocusFragment(d))
+			r.Get("/now/{session}/last", handlers.NowLast(d))
 			r.Get("/board", handlers.ProjectBoard(d))
 			r.Get("/board/fragment", handlers.BoardFragment(d))
 			r.Get("/list", handlers.ProjectListView(d))

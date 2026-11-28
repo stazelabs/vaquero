@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"database/sql"
 	"errors"
 	"net/http"
 	"net/url"
@@ -54,6 +55,9 @@ func ProjectFocus(d Deps) http.HandlerFunc {
 			serverError(w, r, d, err)
 			return
 		}
+		// The live sessions come from the sidebar's read, so the page reads
+		// them once; a failed read (the loader logs it) is today's lanes.
+		fo.WithSessions(templates.NavOf(r.Context()).Now)
 		bar, err := filterBar(r, d, p, projectPath(p, ""), fo.Filter, false, fo.Tags)
 		if err != nil {
 			serverError(w, r, d, err)
@@ -70,12 +74,63 @@ func FocusFragment(d Deps) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		fo, err := board.LoadFocus(r.Context(), d.R, d.files(), p, d.Actor, board.ParseFilter(r.URL.Query()), d.Now())
+		now := d.Now()
+		fo, err := board.LoadFocus(r.Context(), d.R, d.files(), p, d.Actor, board.ParseFilter(r.URL.Query()), now)
 		if err != nil {
 			serverError(w, r, d, err)
 			return
 		}
+		ss, err := board.LoadNow(r.Context(), d.R, now)
+		if err != nil {
+			serverError(w, r, d, err)
+			return
+		}
+		fo.WithSessions(ss)
 		render(w, r, d, http.StatusOK, templates.FocusSection(fo))
+	}
+}
+
+// NowLast is a Working now block's third line (VAQ-233): the session's
+// newest event, or the newest commit on its branch (main..branch) when
+// that is newer and the project has a repository. Focus loads it after
+// the page, so git never slows Focus. A session that isn't live in the
+// project is a 404; without a repository, git or a readable branch it is
+// the event alone.
+func NowLast(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		p, err := d.R.GetProjectByKey(ctx, strings.ToUpper(chi.URLParam(r, "key")))
+		if errors.Is(err, sql.ErrNoRows) {
+			NotFound(d)(w, r)
+			return
+		}
+		if err != nil {
+			serverError(w, r, d, err)
+			return
+		}
+		now := d.Now()
+		ss, err := board.LoadNow(ctx, d.R, now)
+		if err != nil {
+			serverError(w, r, d, err)
+			return
+		}
+		id := chi.URLParam(r, "session")
+		mine := board.NowFor(ss, p.Key)
+		i := slices.IndexFunc(mine, func(s board.NowSession) bool { return s.ID == id })
+		if i < 0 {
+			NotFound(d)(w, r)
+			return
+		}
+		s := mine[i]
+		var c *templates.NowCommit
+		if p.RepoPath != "" && s.Branch != "" && d.Git != nil {
+			if repo, fail := openRepo(ctx, d, p); fail == nil {
+				if cs, err := repo.BranchCommits(ctx, s.Branch, 1); err == nil && len(cs) > 0 {
+					c = &templates.NowCommit{Subject: cs[0].Subject, At: cs[0].At}
+				}
+			}
+		}
+		renderPart(w, r, d, http.StatusOK, templates.NowLast(s.Last, c, now))
 	}
 }
 

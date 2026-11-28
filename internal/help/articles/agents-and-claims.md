@@ -78,6 +78,16 @@ While at least one session is live, the sidebar shows a Now group between Activi
 
 Sessions waiting on you come first, longest waiting first, then quiet ones, longest quiet first, then the rest, longest live first. A row opens the Focus of its project, at the session: the project of the ticket it claims or waits on, wherever that ticket is now, else the project whose repository the session works in (several projects can share one; an archived project never counts). A session with no project is a plain row. The group follows the sessions as they change, without a reload, and leaves when the last session ends or lapses. On a narrow screen it is in the sidebar behind the menu button.
 
+## Working now
+
+While a session is live in a project, its Focus page's In flight lane becomes Working now, headed with the number of sessions. It comes first and, on a wide screen, is the widest lane. Each session has a block, in the Now group's order:
+
+- The first line has the dot, the session's name, the ticket it claims or waits on with its title, and how long it has been live.
+- The second line says what it is doing: its branch and the line the agent last set with `set_doing` or `vaquero session doing`, ending "quiet for 34m" when it has been quiet. When it waits on you it reads "Waiting on you: plan approval VAQ-12" with an Answer button, which opens the decision in the inbox, or "Waiting on you in the terminal", then how long it has waited.
+- On a wide screen a third line reads "last:" and the session's newest change, or the newest commit on its branch when that is newer (with a repository set for the project). It loads after the page, so reading git never slows Focus.
+
+Under the sessions, In review lists the tickets in review, and In progress the tickets in progress that no live session claims. The blocks follow the sessions as they change, without a reload. With no session live, the lane is In flight as before.
+
 ## On the board
 
 A claimed card shows who holds it, with a robot for an agent, and how long its lease has left ("12 min left"), counting down as you watch. When a claim lapses the card moves back to where it came from on its own. Claimed tickets are never marked Ready. The board's Agents filter shows the tickets assigned to agents.

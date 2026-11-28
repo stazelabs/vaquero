@@ -45,6 +45,8 @@ type NowSession struct {
 	StartedAt, WaitingSince, ActiveAt time.Time
 	// Ticket is the ticket it claims, else the waited decision's first.
 	Ticket *NowTicket
+	// Claims is the key of every ticket it claims, by key.
+	Claims []string
 	// ProjectKeys: the ticket's project now, else every non-archived
 	// project whose repo_path is the session's repo root, by key.
 	ProjectKeys []string
@@ -127,7 +129,9 @@ func LoadNow(ctx context.Context, q *gen.Queries, now time.Time) ([]NowSession, 
 	}
 
 	claimOf := map[string]*NowTicket{}
+	claimsOf := map[string][]string{}
 	for _, c := range claims {
+		claimsOf[c.SessionID.String] = append(claimsOf[c.SessionID.String], c.ProjectKey+"-"+strconv.FormatInt(c.Number, 10))
 		if _, ok := claimOf[c.SessionID.String]; !ok { // the first by key
 			claimOf[c.SessionID.String] = &NowTicket{Key: c.ProjectKey + "-" + strconv.FormatInt(c.Number, 10),
 				Title: c.Title, ProjectKey: c.ProjectKey, Number: c.Number}
@@ -145,7 +149,7 @@ func LoadNow(ctx context.Context, q *gen.Queries, now time.Time) ([]NowSession, 
 
 	out := make([]NowSession, 0, len(rows))
 	for _, s := range rows {
-		n := NowSession{ID: s.ID, Name: s.Name, Branch: s.Branch, Doing: s.Doing, Ticket: claimOf[s.ID], Last: lastOf[s.ID]}
+		n := NowSession{ID: s.ID, Name: s.Name, Branch: s.Branch, Doing: s.Doing, Ticket: claimOf[s.ID], Claims: claimsOf[s.ID], Last: lastOf[s.ID]}
 		n.StartedAt, _ = timefmt.Parse(s.StartedAt)
 		n.ActiveAt = n.StartedAt
 		if s.ActiveAt != "" {

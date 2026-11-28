@@ -3,8 +3,11 @@
 package e2e
 
 import (
+	"context"
 	"fmt"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/web/webtest"
@@ -216,4 +219,114 @@ func TestE2EShortcutGF(t *testing.T) {
 	// The shortcuts dialog lists it.
 	p.key("?")
 	p.until(`document.getElementById("vq-shortcuts").open && document.getElementById("vq-shortcuts").textContent.indexOf("g f") >= 0`)
+}
+
+// Working now (VAQ-233): with a session live, In flight becomes Working
+// now, the first lane; stacked first at 640 px with no third line, the
+// widest at 1280 px with its third line loaded after the page; light and
+// dark; and a session's change that writes no event refreshes #focus.
+func TestE2EWorkingNow(t *testing.T) {
+	env := webtest.New(t)
+	ctx := context.Background()
+	var secs atomic.Int64
+	clock := func() time.Time { return webtest.Start.Add(time.Duration(secs.Load()) * time.Second) }
+	tick := func() { secs.Add(1) }
+	env.Deps.Now, env.Deps.Core.Now = clock, clock
+	env.Rebuild()
+	f := newProject(t, env, "VAQ")
+	tk := f.ticket("Move on or hold: what happens after the owner answers", "")
+	f.ticket("Up for review", "In review")
+	agent, err := env.Deps.Core.EnsureAgent(ctx, env.Deps.Actor.ID, "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tick()
+	started, err := env.Deps.Core.StartSession(ctx, agent.ID, core.SessionInput{Branch: "move-on-or-hold"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := started.Session
+	if _, err := env.Deps.Core.Claim(core.WithOrigin(ctx, core.Origin{SessionID: s.ID}), agent.ID, tk.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	touch := func(waiting string) {
+		t.Helper()
+		tick()
+		if _, err := env.Deps.Core.TouchSession(ctx, env.Deps.Actor.ID, s.ID, core.SessionState{Waiting: &waiting}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	const block = `#focus #session-claude`
+	last := block + ` [data-now-last]`
+	dotIs := func(token string) string {
+		return `(function () {
+			var d = document.createElement("div");
+			d.style.color = "var(--color-` + token + `)";
+			document.body.appendChild(d);
+			var want = getComputedStyle(d).color;
+			d.remove();
+			return getComputedStyle(document.querySelector(` + js(block+` [data-session-dot]`) + `)).backgroundColor === want;
+		})()`
+	}
+	for _, width := range []int64{640, 960, 1280} {
+		for _, scheme := range []string{"light", "dark"} {
+			t.Run(fmt.Sprintf("%d-%s", width, scheme), func(t *testing.T) {
+				pg := open(t, env, width, 900)
+				pg.scheme(scheme)
+				pg.goTo("/p/VAQ")
+				pg.until(visible(block))
+				if got := eval[string](pg, `document.getElementById("lane-flight").textContent.trim()`); got != "Working now · 1" {
+					t.Fatalf("lane heads %q", got)
+				}
+				work, next, done := pg.rect(`[data-lane="flight"]`), pg.rect(`[data-lane="next"]`), pg.rect(`[data-lane="finished"]`)
+				if sw := eval[float64](pg, `document.documentElement.scrollWidth`); sw > float64(width) {
+					t.Fatalf("the page is %v px wide at %d px", sw, width)
+				}
+				if width < 768 {
+					if !(work.Bottom <= next.Top && next.Bottom <= done.Top) || work.Left != next.Left {
+						t.Fatalf("want Working now stacked first: %+v %+v %+v", work, next, done)
+					}
+				} else {
+					if !(work.Top == next.Top && work.Right <= next.Left && next.Right <= done.Left) {
+						t.Fatalf("want Working now first, side by side: %+v %+v %+v", work, next, done)
+					}
+					if work.Width < 1.4*next.Width || work.Width < 1.4*done.Width {
+						t.Fatalf("Working now is %v px, Next %v, Just finished %v: want it the widest", work.Width, next.Width, done.Width)
+					}
+				}
+				if width < 1100 {
+					if d := eval[string](pg, `getComputedStyle(document.querySelector(`+js(last)+`)).display`); d != "none" {
+						t.Fatalf("line 3 shows at %d px (display %s)", width, d)
+					}
+				} else {
+					pg.until(`document.querySelector(` + js(last) + `).textContent.indexOf("last:") >= 0 && document.querySelector(` + js(last) + `).textContent.indexOf("claimed VAQ-1") >= 0`)
+					if d := eval[string](pg, `getComputedStyle(document.querySelector(`+js(last)+`)).display`); d != "flex" {
+						t.Fatalf("line 3 is display %s at %d px", d, width)
+					}
+				}
+				if r := pg.rect(block + ` > div`); r.Height != 28 {
+					t.Errorf("line 1 is %v px high, want 28", r.Height)
+				}
+				if !eval[bool](pg, dotIs("muted")) {
+					t.Error("a working session's dot isn't muted")
+				}
+				shot(t, pg, "#focus", fmt.Sprintf("working-now-%d-%s", width, scheme))
+
+				// A touch to waiting on input writes no event; the stream's
+				// sessions event refreshes #focus in place.
+				eval[bool](pg, `window.vqSamePage = true`)
+				touch(core.WaitingInput)
+				pg.until(`document.querySelector(` + js(block) + `).textContent.indexOf("Waiting on you in the terminal") >= 0`)
+				if !eval[bool](pg, `window.vqSamePage === true`) {
+					t.Fatal("the page reloaded")
+				}
+				if !eval[bool](pg, dotIs("accent")) {
+					t.Error("a terminal wait's dot isn't accent")
+				}
+				touch("")
+				pg.until(`document.querySelector(` + js(block) + `).textContent.indexOf("Waiting on you") < 0`)
+			})
+		}
+	}
 }
