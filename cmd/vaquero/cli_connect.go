@@ -83,8 +83,9 @@ type connectResult struct {
 
 // cmdConnect is vaquero connect: it wires the repository it runs in to
 // Vaquero for a coding agent, writing .mcp.json (the vaquero mcp server)
-// and .claude/settings.json (the session hooks) into the main checkout, so
-// every linked worktree shares them, and says which project uses the
+// and .claude/settings.json (the session hooks) into the main checkout
+// (a linked worktree reads its own copies, so it is connected once its
+// branch has the committed files), and says which project uses the
 // repository. Both files are merged into, keeping everything Vaquero
 // doesn't own, and checked before either is written; a run that would
 // change nothing writes nothing.
