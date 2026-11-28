@@ -1342,11 +1342,15 @@ window.vqFocusTarget = function (card) {
       // htmx's settle delay 0) ran before afterRequest, so the refused card
       // is in place. It takes the focus once, and nothing more is owed;
       // a record left behind would pull the focus back at a later swap.
+      // Only when the owner hasn't moved on, as in settle: a late answer
+      // never takes the focus from a field elsewhere.
       var refused = xhr && (xhr.responseText || "").trim() !== "";
       if (refused && pending === mine) {
         pending = null;
         var again = nowhere ? null : document.getElementById(mine.answered);
-        if (again && again.hasAttribute("data-hold")) {
+        var a = document.activeElement;
+        var free = !a || a === document.body || (again && again.contains(a));
+        if (free && again && again.hasAttribute("data-hold")) {
           again.focus({ preventScroll: true });
         }
       }

@@ -170,7 +170,7 @@ func TestInbox(t *testing.T) {
 				p.until(`!!document.querySelector("[data-lapse] [data-dismiss]:not([hidden])")`)
 				// Found and clicked in one step: the withdrawal's refreshes
 				// may still replace the inbox between a query and a click.
-				eval[bool](p, `(document.querySelector("[data-lapse] [data-dismiss]").click(), true)`)
+				eval[bool](p, `(document.querySelector("[data-lapse] [data-dismiss]:not([hidden])").click(), true)`)
 				p.until(`document.querySelector("[data-lapse]").hidden && document.querySelector('[data-inbox-group="check"]').hidden`)
 				p.goTo("/inbox")
 				p.until(`document.querySelector("[data-lapse]").hidden && document.querySelector('[data-inbox-group="check"]').hidden`)
@@ -382,6 +382,39 @@ func TestInboxLateRefusalShows(t *testing.T) {
 	p.click(cardSel(qs[1].ID) + ` button[value="Left"]`)
 	p.until(`!document.querySelector(` + js(cardSel(qs[1].ID)) + `)`)
 	p.until(`document.activeElement === document.querySelector(` + js(cardSel(qs[2].ID)) + `)`)
+}
+
+// VAQ-219: as above, but the owner moved on into another card's note
+// while the answer was on its way. The late refusal still shows on the
+// live card, and the focus stays in the note.
+func TestInboxLateRefusalLeavesANoteElsewhere(t *testing.T) {
+	env, qs, _ := inboxFixture(t)
+	p := open(t, env, 1280, 900)
+	p.srv.failWhen(func(r *http.Request) bool { return r.URL.Path == "/events/stream" })
+	p.goTo("/inbox")
+	p.until(`document.querySelectorAll("[data-inbox] [data-decision]").length === 4`)
+	answer := "/inbox/" + qs[0].ID + "/answer"
+	release := p.srv.holdWhen(t, func(r *http.Request) bool { return r.Method == "POST" && r.URL.Path == answer })
+	card := js(cardSel(qs[0].ID))
+	// The answer's afterRequest, where a refusal takes the focus, bubbles
+	// up to the card taken out of the page: heard there, after app.js's.
+	eval[bool](p, `(window.vqOld = document.querySelector(`+card+`), window.vqOld.addEventListener("htmx:afterRequest", function () { window.vqAfter = true; }), true)`)
+	p.click(cardSel(qs[0].ID) + ` button[value="Yes"]`)
+	p.until(`document.querySelector(` + card + ` + " form").classList.contains("htmx-request")`)
+	eval[bool](p, `(htmx.trigger(document.getElementById("inbox"), "vq:change"), true)`)
+	p.until(`!!document.querySelector(` + card + `) && document.querySelector(` + card + `) !== window.vqOld`)
+	note := cardSel(qs[1].ID) + ` textarea[name="note"]`
+	p.openDetails(cardSel(qs[1].ID) + " details[data-note]")
+	p.do(focus(note))
+	p.until(`document.activeElement === document.querySelector(` + js(note) + `)`)
+	if err := env.Deps.Core.WithdrawDecision(context.Background(), env.Deps.Actor.ID, qs[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	p.until(`window.vqAfter === true && (document.querySelector(` + js(cardSel(qs[0].ID)+" [data-card-error]") + `) || {}).textContent === "This decision was withdrawn."`)
+	if !eval[bool](p, `document.activeElement === document.querySelector(`+js(note)+`)`) {
+		t.Fatalf("the late refusal took the focus to %s", eval[string](p, `document.activeElement.id || document.activeElement.tagName`))
+	}
 }
 
 // refusalLetsGo checks a refusal, once shown and focused, owes no more
