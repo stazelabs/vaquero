@@ -1,13 +1,17 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -137,6 +141,72 @@ func TestCLISessionHookEvents(t *testing.T) {
 	defer func() { stdin = nil }()
 	if code, out, errOut := cli(t, "session", "hook", "--bogus"); code != 0 || out != "" || errOut != "" {
 		t.Fatalf("%d %q %q", code, out, errOut)
+	}
+}
+
+// Run Y final review: the hook forwards only the fields the server reads,
+// never the prompt, a tool's input or output or the transcript path, and a
+// tool's output past the 1 MiB bound still lets it through.
+func TestCLISessionHookForwardsOnlyItsFields(t *testing.T) {
+	e := cliEnv(t)
+	s := harnessSession(t, e, "claude", core.SessionInput{})
+	var mu sync.Mutex
+	var bodies []string
+	e.Wrap(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/v1/sessions/hook" {
+				b, _ := io.ReadAll(r.Body)
+				r.Body = io.NopCloser(bytes.NewReader(b))
+				mu.Lock()
+				bodies = append(bodies, string(b))
+				mu.Unlock()
+			}
+			next.ServeHTTP(w, r)
+		})
+	})
+	waiting := func() string {
+		t.Helper()
+		got, err := e.Deps.R.GetSession(context.Background(), s.Session.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Waiting
+	}
+	if code, _, _ := hookCLI(t, `{"session_id":"abc","transcript_path":"/secret/t.jsonl","cwd":"/","hook_event_name":"UserPromptSubmit","prompt":"my secret prompt","permission_mode":"default"}`); code != 0 {
+		t.Fatal(code)
+	}
+	if code, _, _ := hookCLI(t, `{"session_id":"abc","cwd":"/","hook_event_name":"Stop","last_assistant_message":"private words"}`); code != 0 || waiting() != "input" {
+		t.Fatalf("stop: %d %q", code, waiting())
+	}
+	big := `{"session_id":"abc","cwd":"/","hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"cat big"},"tool_response":{"stdout":"` +
+		strings.Repeat("x", 2<<20) + `"}}`
+	if code, out, errOut := hookCLI(t, big); code != 0 || out != "" || errOut != "" || waiting() != "" {
+		t.Fatalf("big: %d %q %q waiting %q", code, out, errOut, waiting())
+	}
+	posts := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(bodies)
+	}
+	if len(posts()) != 3 {
+		t.Fatalf("%d posts", len(posts()))
+	}
+	for _, b := range posts() {
+		if len(b) > 1024 {
+			t.Errorf("a %d-byte body", len(b))
+		}
+		for _, leak := range []string{"secret", "private", "transcript_path", "tool_", "permission_mode", "xxxx"} {
+			if strings.Contains(b, leak) {
+				t.Errorf("forwarded %q: %s", leak, b)
+			}
+		}
+		if !strings.Contains(b, `"session_id":"abc"`) || !strings.Contains(b, `"hook_event_name"`) {
+			t.Errorf("missing fields: %s", b)
+		}
+	}
+	// Cut off before the event's name: nothing is sent.
+	if code, _, _ := hookCLI(t, `{"tool_response":"`+strings.Repeat("y", 2<<20)+`","hook_event_name":"Stop"}`); code != 0 || len(posts()) != 3 {
+		t.Fatalf("cut off: %d, %d posts", code, len(posts()))
 	}
 }
 

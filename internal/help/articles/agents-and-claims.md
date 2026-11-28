@@ -49,7 +49,7 @@ A session is one coding agent at work. When the agent's client starts `vaquero m
 
 ## Session hooks
 
-A coding agent's hooks keep its session's state current by running `vaquero session hook`, which reads the hook's input on standard input and sends it to the server with the hook's process ancestry, so the server finds the session the hook runs in:
+A coding agent's hooks keep its session's state current by running `vaquero session hook`, which reads the hook's input on standard input and sends part of it to the server with the hook's process ancestry, so the server finds the session the hook runs in. It sends only the hook's event, the agent's session id, the folder, and the source, reason or notification type; never your prompt, a tool's input or output, or the transcript's path:
 
 | Hook | Effect |
 |---|---|

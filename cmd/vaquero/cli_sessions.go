@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -145,9 +146,49 @@ var hookBudget = 2 * time.Second
 // hookInputMax is the most of a hook's input it reads.
 const hookInputMax = 1 << 20
 
+// hookFields are the hook input's fields vaquero session hook forwards (as
+// strings; any other value is left out). Nothing else leaves the machine's
+// hook: not the prompt, a tool's input or output, or the transcript path.
+var hookFields = []string{"hook_event_name", "session_id", "cwd", "source", "reason", "notification_type"}
+
+// readHookInput reads hookFields from a hook's JSON object, through a
+// decoder bounded at hookInputMax, skipping every other field's value
+// unkept. It answers what it read before any error: input cut off at the
+// bound (a tool's large output, say) keeps the fields that came before.
+func readHookInput(in io.Reader) (map[string]string, error) {
+	dec := json.NewDecoder(io.LimitReader(in, hookInputMax))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil, errors.New("the input isn't a JSON object")
+	}
+	out := map[string]string{}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return out, err
+		}
+		key, _ := tok.(string)
+		if !slices.Contains(hookFields, key) {
+			var skip json.RawMessage
+			if err := dec.Decode(&skip); err != nil {
+				return out, err
+			}
+			continue
+		}
+		var v any
+		if err := dec.Decode(&v); err != nil {
+			return out, err
+		}
+		if s, ok := v.(string); ok {
+			out[key] = s
+		}
+	}
+	return out, nil
+}
+
 // sessionHook is vaquero session hook: it reads a coding agent's hook
-// input (JSON) on standard input, adds where the hook's cwd sits in git
-// (vq_worktree, vq_repo_root, vq_branch), and posts it to
+// input (JSON) on standard input, keeps only hookFields, adds where the
+// hook's cwd sits in git (vq_worktree, vq_repo_root, vq_branch), and posts
+// that to
 // /api/v1/sessions/hook with this process's ancestors, so the server finds
 // the session the hook runs in. For SessionStart it prints the server's
 // context (another live session shares the work) as plain text, which the
@@ -201,18 +242,25 @@ func runHook(ctx context.Context, c *cmd, logf func(string, ...any)) string {
 	if in == nil {
 		in = os.Stdin
 	}
-	raw, err := io.ReadAll(io.LimitReader(in, hookInputMax+1))
-	if err != nil || len(raw) > hookInputMax {
-		logf("the input is unreadable or over 1 MiB")
+	fields, err := readHookInput(in)
+	// What is left unread (past the bound, or after the object) is read
+	// and dropped beside the work, so the harness's write never fails.
+	go func() { _, _ = io.Copy(io.Discard, in) }()
+	if err != nil {
+		logf("the input was cut off or isn't JSON: %v", err)
+	}
+	event := fields["hook_event_name"]
+	if event == "" {
+		if err == nil {
+			logf("the input names no hook event")
+		}
 		return ""
 	}
-	var hook map[string]any
-	if err := json.Unmarshal(raw, &hook); err != nil || hook == nil {
-		logf("the input isn't a JSON object")
-		return ""
+	hook := map[string]any{}
+	for k, v := range fields {
+		hook[k] = v
 	}
-	event, _ := hook["hook_event_name"].(string)
-	if cwd, _ := hook["cwd"].(string); filepath.IsAbs(cwd) {
+	if cwd := fields["cwd"]; filepath.IsAbs(cwd) {
 		if p, err := gitread.New().PlaceOf(ctx, cwd); err == nil {
 			hook["vq_worktree"], hook["vq_repo_root"], hook["vq_branch"] = p.TopLevel, p.RepoRoot, p.Branch
 		} else {
