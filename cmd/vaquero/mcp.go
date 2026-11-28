@@ -8,11 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -224,6 +226,8 @@ type mcpBridge struct {
 	// one forward at a time do it.
 	restart   func(ctx context.Context) (string, error)
 	restartMu sync.Mutex
+	// restarts counts the restarts, under mu.
+	restarts int
 	// outMu keeps each answer line whole on out.
 	outMu sync.Mutex
 }
@@ -255,14 +259,22 @@ func (b *mcpBridge) forward(ctx context.Context, msg []byte) {
 	}
 	fail := func(code int, message string) { reply(rpcError(head.ID, code, message)) }
 	defer b.pokeSession()
+	gen := b.generation()
 	res, err := b.post(ctx, msg)
-	if err != nil && b.restart != nil {
-		// The local server may have stopped: start it once and retry.
-		res, err = b.restartAndPost(ctx, msg, err)
+	if err != nil && b.restart != nil && dialFailed(err) {
+		// Never connected, so nothing ran: the local server may have
+		// stopped. Start it once and post once more (VAQ-246).
+		res, err = b.restartAndPost(ctx, msg, err, gen)
 	}
 	if err != nil {
 		fmt.Fprintf(b.log, "vaquero mcp: %v\n", err)
-		fail(-32603, "Vaquero couldn't be reached.")
+		if dialFailed(err) {
+			fail(-32603, "Vaquero couldn't be reached.")
+		} else {
+			// The request may have reached the server and run: never post it
+			// again, whatever the method.
+			fail(-32603, "Vaquero didn't answer in time; the call may have run. Check before calling it again.")
+		}
 		return
 	}
 	defer res.Body.Close()
@@ -298,23 +310,49 @@ func (b *mcpBridge) forward(ctx context.Context, msg []byte) {
 	fail(-32600, msgText)
 }
 
-// restartAndPost starts the local server again after a post failed with
-// failed, then posts msg once more. One forward restarts at a time; one
-// that waited for another's restart just posts again first.
-func (b *mcpBridge) restartAndPost(ctx context.Context, msg []byte, failed error) (*http.Response, error) {
+// errNotSent marks a failure before any post was made (the restart failed).
+var errNotSent = errors.New("not sent")
+
+// dialFailed reports whether err means the request never connected (the
+// connection was refused or the host unreachable), so the server cannot have
+// seen it. Anything else, a timeout or a reset after the request was written,
+// may have run.
+func dialFailed(err error) bool {
+	if errors.Is(err, errNotSent) {
+		return true
+	}
+	if errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.ENETUNREACH) {
+		return true
+	}
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial"
+}
+
+// generation counts the restarts so far.
+func (b *mcpBridge) generation() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.restarts
+}
+
+// restartAndPost starts the local server again after a post that never
+// connected (failed), then posts msg once. One forward restarts at a time; one
+// that waited for another's restart (a restart happened since gen) doesn't
+// start the server again, it just posts.
+func (b *mcpBridge) restartAndPost(ctx context.Context, msg []byte, failed error, gen int) (*http.Response, error) {
 	b.restartMu.Lock()
 	defer b.restartMu.Unlock()
-	if res, err := b.post(ctx, msg); err == nil {
-		return res, nil
+	if b.generation() == gen {
+		fmt.Fprintf(b.log, "vaquero mcp: %v; starting the local server\n", failed)
+		tok, err := b.restart(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", errNotSent, err)
+		}
+		b.mu.Lock()
+		b.token = tok
+		b.restarts++
+		b.mu.Unlock()
 	}
-	fmt.Fprintf(b.log, "vaquero mcp: %v; starting the local server\n", failed)
-	tok, err := b.restart(ctx)
-	if err != nil {
-		return nil, err
-	}
-	b.mu.Lock()
-	b.token = tok
-	b.mu.Unlock()
 	return b.post(ctx, msg)
 }
 
