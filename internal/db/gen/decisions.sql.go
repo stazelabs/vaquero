@@ -781,6 +781,128 @@ func (q *Queries) ListDecisionsAsked(ctx context.Context, ids []string) ([]ListD
 	return items, nil
 }
 
+const listDecisionsByIDs = `-- name: ListDecisionsByIDs :many
+
+SELECT id, project_id, run_id, kind, subject, question, options, recommendation, why, state, answer, answer_note, answered_by, answered_at, relayed_by, relayed_words, asked_by, asked_at, recommended, held FROM decisions WHERE id IN (/*SLICE:ids*/?)
+`
+
+// Waiting (run Y, VAQ-231).
+// The given decisions, in no particular order (callers order them).
+func (q *Queries) ListDecisionsByIDs(ctx context.Context, ids []string) ([]Decision, error) {
+	query := listDecisionsByIDs
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Decision{}
+	for rows.Next() {
+		var i Decision
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.RunID,
+			&i.Kind,
+			&i.Subject,
+			&i.Question,
+			&i.Options,
+			&i.Recommendation,
+			&i.Why,
+			&i.State,
+			&i.Answer,
+			&i.AnswerNote,
+			&i.AnsweredBy,
+			&i.AnsweredAt,
+			&i.RelayedBy,
+			&i.RelayedWords,
+			&i.AskedBy,
+			&i.AskedAt,
+			&i.Recommended,
+			&i.Held,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDecisionsChangedFor = `-- name: ListDecisionsChangedFor :many
+SELECT d.id, d.project_id, d.run_id, d.kind, d.subject, d.question, d.options, d.recommendation, d.why, d.state, d.answer, d.answer_note, d.answered_by, d.answered_at, d.relayed_by, d.relayed_words, d.asked_by, d.asked_at, d.recommended, d.held FROM decisions d
+WHERE d.asked_by = ?1 AND d.id IN (
+    SELECT json_extract(e.payload, '$.decision_id') FROM events e
+    WHERE e.seq > ?2 AND e.kind IN ('decision.answered', 'decision.withdrawn', 'decision.resumed'))
+ORDER BY d.asked_at, d.id
+`
+
+type ListDecisionsChangedForParams struct {
+	AskedBy string
+	Since   int64
+}
+
+// The decisions asked_by asked that were answered, withdrawn or resumed in
+// an event after since, oldest asked first: what GET /api/v1/wait's
+// for_me waits for. The events are read by sequence from since, so only
+// the events since are scanned.
+func (q *Queries) ListDecisionsChangedFor(ctx context.Context, arg ListDecisionsChangedForParams) ([]Decision, error) {
+	rows, err := q.db.QueryContext(ctx, listDecisionsChangedFor, arg.AskedBy, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Decision{}
+	for rows.Next() {
+		var i Decision
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.RunID,
+			&i.Kind,
+			&i.Subject,
+			&i.Question,
+			&i.Options,
+			&i.Recommendation,
+			&i.Why,
+			&i.State,
+			&i.Answer,
+			&i.AnswerNote,
+			&i.AnsweredBy,
+			&i.AnsweredAt,
+			&i.RelayedBy,
+			&i.RelayedWords,
+			&i.AskedBy,
+			&i.AskedAt,
+			&i.Recommended,
+			&i.Held,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listHeldDecisions = `-- name: ListHeldDecisions :many
 SELECT d.id, d.project_id, d.run_id, d.kind, d.subject, d.question, d.options, d.recommendation, d.why, d.state, d.answer, d.answer_note, d.answered_by, d.answered_at, d.relayed_by, d.relayed_words, d.asked_by, d.asked_at, d.recommended, d.held FROM decisions d
 JOIN projects p ON p.id = d.project_id

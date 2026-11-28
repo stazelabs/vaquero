@@ -493,3 +493,29 @@ type Token struct {
 	Revoked    bool   `json:"revoked"`
 	Token      string `json:"token,omitempty"` // only in the answer that creates it
 }
+
+// WaitAnswer is GET /api/v1/wait's answer (run Y, VAQ-231). Done says
+// every condition asked for holds: each named decision is no longer open,
+// the ready ticket is ready, and for_me found a change. Seq is the newest
+// event sequence the answer was checked against: pass it as since to wait
+// for what comes after. Decisions are the named ones, in the order named;
+// Tickets the ready one; Changed, with for_me, the caller's decisions
+// answered, withdrawn or resumed since. Note, when not done, says to wait
+// again.
+type WaitAnswer struct {
+	Done      bool         `json:"done"`
+	Seq       int64        `json:"seq"`
+	Decisions []Decision   `json:"decisions"`
+	Tickets   []WaitTicket `json:"tickets"`
+	Changed   []Decision   `json:"changed"`
+	Note      string       `json:"note,omitempty"`
+}
+
+// WaitTicket is a ticket wait watches: Ready as the ready list reads it
+// (the board's rule, and readiness with the workflow on), and the
+// readiness itself with the workflow on.
+type WaitTicket struct {
+	Key       string     `json:"key"`
+	Ready     bool       `json:"ready"`
+	Readiness *Readiness `json:"readiness,omitempty"`
+}

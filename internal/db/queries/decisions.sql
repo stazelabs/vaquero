@@ -188,3 +188,20 @@ SELECT (SELECT count(*) FROM decisions d JOIN projects p ON p.id = d.project_id
         WHERE d.state = 'open' AND d.kind IN ('question', 'approval') AND p.archived_at IS NULL)
      + (SELECT count(*) FROM tickets t JOIN projects p ON p.id = t.project_id JOIN statuses s ON s.id = t.status_id
         WHERE s.category = 'in_review' AND p.workflow = 1 AND p.archived_at IS NULL) AS n;
+
+-- Waiting (run Y, VAQ-231).
+
+-- name: ListDecisionsByIDs :many
+-- The given decisions, in no particular order (callers order them).
+SELECT * FROM decisions WHERE id IN (sqlc.slice('ids'));
+
+-- name: ListDecisionsChangedFor :many
+-- The decisions asked_by asked that were answered, withdrawn or resumed in
+-- an event after since, oldest asked first: what GET /api/v1/wait's
+-- for_me waits for. The events are read by sequence from since, so only
+-- the events since are scanned.
+SELECT d.* FROM decisions d
+WHERE d.asked_by = sqlc.arg(asked_by) AND d.id IN (
+    SELECT json_extract(e.payload, '$.decision_id') FROM events e
+    WHERE e.seq > sqlc.arg(since) AND e.kind IN ('decision.answered', 'decision.withdrawn', 'decision.resumed'))
+ORDER BY d.asked_at, d.id;

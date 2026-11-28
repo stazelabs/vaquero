@@ -235,6 +235,7 @@ func mountAPI(r chi.Router, d handlers.Deps) {
 	r.Post("/decisions/{id}/answer", handlers.APIDecisionAnswer(d))
 	r.Post("/decisions/{id}/go", handlers.APIDecisionGo(d))
 	r.Post("/decisions/{id}/withdraw", handlers.APIDecisionWithdraw(d))
+	r.Get("/wait", handlers.APIWait(d))
 	r.Get("/tickets/{ticket}/attachments", handlers.APIAttachmentList(d))
 	r.Post("/tickets/{ticket}/attachments", handlers.APIAttachmentUpload(d))
 	r.Get("/attachments/{id}", handlers.APIAttachmentGet(d))
