@@ -449,7 +449,9 @@ type hookInput struct {
 //
 // Stop waits for input, a
 // Notification permission_prompt for permission and idle_prompt for input,
-// UserPromptSubmit and PostToolUse are busy again, and SessionEnd ends the
+// UserPromptSubmit and PostToolUse are busy again (none of them changes a
+// session waiting on a decision: only a wait sets and clears that), and
+// SessionEnd ends the
 // session, except for reason clear or resume (the harness goes on, and its
 // bridge with it); the other events and notifications change nothing.
 func APISessionHook(d Deps) http.HandlerFunc {
@@ -469,7 +471,8 @@ func APISessionHook(d Deps) http.HandlerFunc {
 		}
 		by := apiActor(r).ID
 		str := func(v string) *string { return &v }
-		st := core.SessionState{}
+		// A hook never touches a decision wait: only /wait sets and clears it.
+		st := core.SessionState{KeepDecision: true}
 		if pin != "" {
 			st.HarnessSession = &pin
 		}

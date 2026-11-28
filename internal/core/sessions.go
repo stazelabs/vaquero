@@ -76,11 +76,15 @@ type StartedSession struct {
 // the harness's own session id, from a hook matched by ancestry: it is
 // recorded only while none is, and never changes after (a hook naming
 // another id doesn't match the session; see the hook handler).
+// KeepDecision leaves Waiting and WaitingOn as they are while the session
+// waits on a decision: only a wait sets and clears that mark, so a hook's
+// touch passes it.
 type SessionState struct {
 	Waiting        *string
 	WaitingOn      *[]string
 	Doing          *string
 	HarnessSession *string
+	KeepDecision   bool
 }
 
 // SessionPayload is a session.started, session.ended or session.lapsed
@@ -306,10 +310,11 @@ func (c *Core) TouchSession(ctx context.Context, by, id string, st SessionState)
 			return err
 		}
 		next := s
-		if st.Waiting != nil {
+		keep := st.KeepDecision && s.Waiting == WaitingDecision
+		if st.Waiting != nil && !keep {
 			next.Waiting = waiting
 		}
-		if st.WaitingOn != nil {
+		if st.WaitingOn != nil && !keep {
 			next.WaitingOn = waitingOn
 		}
 		if st.Doing != nil {

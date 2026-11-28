@@ -293,6 +293,23 @@ func TestSessionHookEvents(t *testing.T) {
 	if a := hook(t, e, tok, "555", ev("Notification", `,"notification_type":"auth_success"`)); !a.Matched || state().Waiting != "input" {
 		t.Fatalf("other notification: %+v", a)
 	}
+	// Run Y final review: no hook overwrites a decision wait; only /wait
+	// sets and clears it.
+	owner := e.Client()
+	if r := owner.API("POST", "/api/v1/sessions/"+s.ID+"/touch", tok, map[string]any{"waiting": "decision", "waiting_on": []string{"01JD0000000000000000000000"}}); r.Status != 200 {
+		t.Fatalf("mark: %d %s", r.Status, r.Body)
+	}
+	for _, body := range []string{
+		ev("PostToolUse", `,"tool_name":"Bash"`), ev("Stop", ""), ev("Notification", `,"notification_type":"idle_prompt"`),
+		ev("UserPromptSubmit", `,"prompt":"go"`), ev("Notification", `,"notification_type":"permission_prompt"`),
+	} {
+		if a := hook(t, e, tok, "555", body); !a.Matched || state().Waiting != "decision" || !slices.Equal(state().WaitingOn, []string{"01JD0000000000000000000000"}) {
+			t.Fatalf("%s: %+v %+v", body, a, state())
+		}
+	}
+	if r := owner.API("POST", "/api/v1/sessions/"+s.ID+"/touch", tok, map[string]any{"waiting": "input", "waiting_on": []string{}}); r.Status != 200 {
+		t.Fatalf("unmark: %d %s", r.Status, r.Body)
+	}
 	if a := hook(t, e, tok, "555", ev("PreCompact", "")); a.Matched {
 		t.Fatalf("unknown event: %+v", a)
 	}

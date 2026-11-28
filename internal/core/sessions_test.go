@@ -385,6 +385,36 @@ func TestTouchSessionRecordsTheHarnessSessionOnce(t *testing.T) {
 	}
 }
 
+// Run Y final review: KeepDecision (a hook's touch) leaves a decision wait
+// as it is, and changes any other.
+func TestTouchSessionKeepsADecisionWait(t *testing.T) {
+	c, _, f := newFixture(t)
+	claude := agent(t, c, f.Owner, "claude")
+	s := startSession(t, c, claude.ID, core.SessionInput{}).Session
+	touch := func(st core.SessionState) gen.Session {
+		t.Helper()
+		got, err := c.TouchSession(bg, claude.ID, s.ID, st)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	decision, input, none := core.WaitingDecision, core.WaitingInput, ""
+	ids, noIDs := []string{"01JD0000000000000000000000"}, []string{}
+	touch(core.SessionState{Waiting: &decision, WaitingOn: &ids})
+	for _, w := range []*string{&input, &none} {
+		if got := touch(core.SessionState{Waiting: w, WaitingOn: &noIDs, KeepDecision: true}); got.Waiting != "decision" || got.WaitingOn == "" {
+			t.Fatalf("kept: %+v", got)
+		}
+	}
+	if got := touch(core.SessionState{Waiting: &input, WaitingOn: &noIDs}); got.Waiting != "input" || got.WaitingOn != "" {
+		t.Fatalf("a wait's own touch: %+v", got)
+	}
+	if got := touch(core.SessionState{Waiting: &none, KeepDecision: true}); got.Waiting != "" {
+		t.Fatalf("not a decision: %+v", got)
+	}
+}
+
 func TestEndSessionOnce(t *testing.T) {
 	c, d, f := newFixture(t)
 	claude := agent(t, c, f.Owner, "claude")
