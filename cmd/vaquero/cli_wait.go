@@ -52,7 +52,8 @@ var waitRestart func(ctx context.Context) (string, error)
 // be reached is started again (the local one) and retried, backing off,
 // for up to waitReachBudget. Exit 0 when done, 4 when --timeout passed, 5
 // when a named decision was withdrawn (checked first), 1 when the server
-// stays unreachable.
+// stays unreachable or refuses the wait (a decision deleted with its
+// project, say), printing the server's message.
 func cmdWait(ctx context.Context, stdout, stderr io.Writer, args []string) int {
 	const usage = "vaquero wait [DECISION...] [--ready TICKET] [--for-me] [--timeout D]"
 	c := newCmd(stdout, stderr, usage)

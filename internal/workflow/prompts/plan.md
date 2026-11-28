@@ -91,7 +91,7 @@ Then wait for the owner's answer. Run `vaquero wait ID --agent NAME` as a backgr
 - **Approve (held)**, as `vaquero wait` prints it, or held true from the `wait` tool: it is on hold until the owner's Go; stop and report that it is held.
 - **Request changes**, or an answer in words: read the answer and its note, revise the plan (step 5), save it (step 7), and ask again (this step).
 - **Withdrawn** (`vaquero wait` exits 5): report it and stop.
-- **Exit 1** from `vaquero wait`: the server can't be reached; report the decision's id and stop.
+- **Exit 1** from `vaquero wait`: the server can't be reached or refused; report the message and stop. Give the decision's id in the report.
 - **Exit 4** comes only when you gave `--timeout`: the owner hasn't answered yet; wait again later, or report the decision's id and stop.
 
 This prompt never approves, never answers a decision (only the owner does), and never starts the work. Report:

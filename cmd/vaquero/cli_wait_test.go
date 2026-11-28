@@ -99,6 +99,24 @@ func TestCLIWaitRepeatsUntilDone(t *testing.T) {
 	}
 }
 
+// Run Y final review: a refusal mid-wait (the decision deleted with its
+// project) exits 1 with the server's message, and isn't retried.
+func TestCLIWaitRefusalExits1WithTheMessage(t *testing.T) {
+	queries := fakeWait(t, func(n int, w http.ResponseWriter, _ *http.Request) {
+		if n == 0 {
+			writeWait(w, api.WaitAnswer{Seq: 7, Decisions: []api.Decision{answered("open", false)}, Note: "Still open; call wait again."})
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":{"code":"not_found","message":"No decision ` + waitID + `."}}`))
+	})
+	code, out, errOut := cli(t, "wait", waitID)
+	if code != 1 || out != "" || !strings.Contains(errOut, "No decision "+waitID+".") || len(queries()) != 2 {
+		t.Fatalf("%d %q %q %d", code, out, errOut, len(queries()))
+	}
+}
+
 // A withdrawn decision exits 5, even when the answer is done.
 func TestCLIWaitWithdrawnExits5(t *testing.T) {
 	fakeWait(t, func(_ int, w http.ResponseWriter, _ *http.Request) {
