@@ -15,7 +15,12 @@ type Place struct {
 	TopLevel string
 	// RepoRoot is the repo's main work tree: the parent of git's common
 	// directory when that is a ".git" directory (so every linked worktree
-	// of a repo names the same root), else TopLevel.
+	// of a repo names the same root), else TopLevel. The fallback covers a
+	// bare repo with linked worktrees and a work tree made with
+	// --separate-git-dir: there the common directory's parent isn't a work
+	// tree, so each worktree is its own root, and two worktrees of such a
+	// repo on one branch read as not sharing it. git refuses one branch in
+	// two worktrees without --force, so it rarely matters.
 	RepoRoot string
 	// Branch is the checked-out branch, or "" when HEAD is detached or the
 	// branch has no commit yet.
