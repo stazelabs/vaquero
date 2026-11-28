@@ -15,6 +15,8 @@ Turn {{ticket}} into a plan the owner can approve, grounded in the code, and ask
 
 Everything you record goes into Vaquero through its tools. Anything only the owner can decide is asked as a Vaquero decision, never left in the chat.
 
+On any warning from Vaquero that another live session shares this branch or this worktree (the note at the start of your session, or another session named in your own session's shared_with in `list_sessions`), stop and ask the owner in the terminal: continue or stop? Ask before you claim, edit files or branch, and wait for the answer. Stop ends this session's work.
+
 ## 1. Read the ticket
 
 - Read {{ticket}} with `get_ticket`: its title, description, every comment, its sub-tickets, links, references, tier and, with the project's agent workflow on, its readiness. The project's key is the part of the key before the dash.

@@ -63,8 +63,8 @@ func mcpCall(t *testing.T, cs *mcp.ClientSession, name string, args map[string]a
 
 var frozenTools = []string{
 	"answer_decision", "ask_decision", "bulk_update", "claim_ticket", "create_comment", "create_reference", "create_ticket", "delete_reference", "get_me", "get_plan", "get_ticket",
-	"go_decision", "heartbeat", "link_tickets", "list_commits", "list_decisions", "list_projects", "list_statuses", "list_tags", "list_tickets", "move_ticket", "read_file", "ready_tickets", "recent_activity", "save_plan",
-	"search", "unclaim_ticket", "unlink_tickets", "update_ticket", "withdraw_decision",
+	"go_decision", "heartbeat", "link_tickets", "list_commits", "list_decisions", "list_projects", "list_sessions", "list_statuses", "list_tags", "list_tickets", "move_ticket", "read_file", "ready_tickets", "recent_activity", "save_plan",
+	"search", "set_doing", "unclaim_ticket", "unlink_tickets", "update_ticket", "withdraw_decision",
 }
 
 func TestMCPWithdrawDecision(t *testing.T) {
@@ -252,6 +252,7 @@ func TestMCPToolsMatchTheAPI(t *testing.T) {
 		{"ready_tickets", map[string]any{}, "/api/v1/ready"},
 		{"search", map[string]any{"query": "board"}, "/api/v1/search?q=board"},
 		{"recent_activity", map[string]any{"newest": 3}, "/api/v1/events?newest=3"},
+		{"list_sessions", map[string]any{"all": true}, "/api/v1/sessions?all=1"},
 	} {
 		res, text := mcpCall(t, cs, tc.tool, tc.args)
 		if res.IsError {

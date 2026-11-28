@@ -221,6 +221,14 @@ type (
 		LinkID string `json:"link_id" jsonschema:"The link's id, as get_ticket lists it."`
 	}
 
+	listSessionsArgs struct {
+		All bool `json:"all,omitempty" jsonschema:"Also the sessions that ended in the last day."`
+	}
+
+	setDoingArgs struct {
+		Doing string `json:"doing" jsonschema:"What your session is doing now, in at most 120 characters, such as Building VAQ-12. An empty string clears it."`
+	}
+
 	unclaimArgs struct {
 		Key  string `json:"key" jsonschema:"The ticket's key, such as VAQ-12."`
 		View string `json:"view,omitempty" jsonschema:"summary for a short answer: key, status, category, version, assignee and claim. Leave it out for the whole ticket."`
@@ -230,8 +238,8 @@ type (
 // toolNames is every tool, sorted.
 var toolNames = []string{
 	"answer_decision", "ask_decision", "bulk_update", "claim_ticket", "create_comment", "create_reference", "create_ticket", "delete_reference", "get_me", "get_plan", "get_ticket",
-	"go_decision", "heartbeat", "link_tickets", "list_commits", "list_decisions", "list_projects", "list_statuses", "list_tags", "list_tickets", "move_ticket", "read_file", "ready_tickets", "recent_activity", "save_plan",
-	"search", "unclaim_ticket", "unlink_tickets", "update_ticket", "withdraw_decision",
+	"go_decision", "heartbeat", "link_tickets", "list_commits", "list_decisions", "list_projects", "list_sessions", "list_statuses", "list_tags", "list_tickets", "move_ticket", "read_file", "ready_tickets", "recent_activity", "save_plan",
+	"search", "set_doing", "unclaim_ticket", "unlink_tickets", "update_ticket", "withdraw_decision",
 }
 
 // ToolNames is every tool's name, sorted.
@@ -309,6 +317,13 @@ func addTools(s *mcp.Server, c *caller) {
 	add(s, c, "get_me", "Who am I", true,
 		"The actor the server sees you as: your name, kind and, for an agent, how it was named.",
 		func(noArgs) request { return get("/me", nil) })
+	add(s, c, "list_sessions", "List agent sessions", true,
+		"The live agent sessions, oldest first: each one's name, agent, harness, model, worktree, branch, project, what it waits on, what it is doing, the tickets claimed in it, and shared_with, the other live sessions in its worktree or on its branch. If shared_with names any for your own session, stop and ask the owner in the terminal whether to continue before you claim, edit files or branch. Pass all for those that ended in the last day too.",
+		func(in listSessionsArgs) request {
+			q := url.Values{}
+			flag(q, "all", in.All)
+			return get("/sessions", q)
+		})
 	add(s, c, "list_commits", "List a ticket's commits", true,
 		"The commits on the project's main branch that mention a ticket's key, newest first, with their diffstat and the release that first holds the newest. Needs the project's repository.",
 		func(in keyArgs) request { return get(ticketPath(in.Key, "/commits"), nil) })
@@ -510,6 +525,11 @@ func addTools(s *mcp.Server, c *caller) {
 		"Extend your claim on a ticket from now, so it doesn't lapse while you work.",
 		func(in leaseArgs) request {
 			return viewed(post(ticketPath(in.Key, "/heartbeat"), leaseBody(in.LeaseMinutes)), in.View)
+		})
+	add(s, c, "set_doing", "Say what you are doing", false,
+		"Say what your session is doing, shown with it to the owner and other agents. Only through vaquero mcp, whose session it is; outside one it is refused.",
+		func(in setDoingArgs) request {
+			return post("/sessions/current/touch", map[string]string{"doing": in.Doing})
 		})
 	add(s, c, "unclaim_ticket", "Unclaim a ticket", false,
 		"Give up your claim on a ticket, leaving its status and assignee as they are.",

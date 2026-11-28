@@ -26,6 +26,8 @@ Each change an agent makes records where it came from, as the client reports it:
 
     vaquero mcp --agent builder --model my-model-id
 
+While it runs, `vaquero mcp` is the agent's [session](/help/agents-and-claims#agent-sessions): it registers one when the client connects, keeps it live, and ends it when the client stops. A claim made through it names the session, and each change records the session's name.
+
 **HTTP.** A client that connects over HTTP uses `http://127.0.0.1:7878/mcp` (Streamable HTTP, one request per message, plain JSON answers) with an API token in an `Authorization: Bearer vq_...` header, and the agent's name in a `Vaquero-Agent` header. [API tokens](/help/api-tokens) explains making a token, and [Agents and claims](/help/agents-and-claims#naming-an-agent) how names work. Such a client can report its name and version in a `Vaquero-Harness` header and its model in `Vaquero-Model`; see [the API](/help/api#where-a-change-came-from).
 
 ## Tools
@@ -61,6 +63,8 @@ Each change an agent makes records where it came from, as the client reports it:
 | `claim_ticket` | `key`, optionally `lease_minutes` (1 to 120, default 15) |
 | `heartbeat` | Renew your claim: `key`, optionally `lease_minutes` |
 | `unclaim_ticket` | Give up your claim: `key` |
+| `list_sessions` | The live [agent sessions](/help/agents-and-claims#agent-sessions), with what each waits on and is doing, its claims and `shared_with`, the other live sessions in its worktree or on its branch: optionally `all`, for those that ended in the last day too |
+| `set_doing` | Say what your session is doing: `doing`, at most 120 characters, empty to clear. Only through `vaquero mcp`, whose session it is; outside one it is refused |
 | `bulk_update` | Work up to 100 tickets in one call: `items`, each a `key` with any of `project` (move it to another project, by key), `claim`, `heartbeat`, `update`, `comment`, `move` and `unclaim` (run in that order; `claim` or `heartbeat`, not both) and a `version`, which needs an `update` and is checked before any of them, as the API's [bulk changes](/help/api#bulk-changes) run; one short result per item |
 
 `update_ticket`, `move_ticket`, `create_comment`, `claim_ticket`, `heartbeat` and `unclaim_ticket` also take `view`: `summary` answers with only the ticket's key, status, category, version, assignee and claim (and the comment's id), the API's [short answer](/help/api#short-answers), instead of the whole ticket.
