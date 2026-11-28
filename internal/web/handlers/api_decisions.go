@@ -126,10 +126,16 @@ func APIDecisions(d Deps) http.HandlerFunc {
 			}
 		}
 		if s := q.Get("state"); s != "" {
-			if !slices.Contains(core.DecisionStates(), s) {
-				n.fields["state"] = "No state " + units.Clip(s, 80) + ". Use " + orList(core.DecisionStates()) + "."
+			// held is answered from the held column, not a stored state.
+			switch {
+			case s == "held":
+				arg.Held = int64(1)
+			case !slices.Contains(core.DecisionStates(), s):
+				n.fields["state"] = "No state " + units.Clip(s, 80) + ". Use " + orList(append(core.DecisionStates(), "held")) + "."
+				arg.State = s
+			default:
+				arg.State = s
 			}
-			arg.State = s
 		}
 		if k := q.Get("kind"); k != "" {
 			if !slices.Contains(core.DecisionKinds(), k) {
@@ -198,6 +204,12 @@ func APIDecisionAnswer(d Deps) http.HandlerFunc {
 			Text   string `json:"text"`
 			Note   string `json:"note"`
 			Words  string `json:"words"`
+			// MoveOn says whether the answer moves its step on (true) or
+			// holds it for Go (false). Absent, it holds where the pair
+			// applies (ruling 1): an agent that doesn't say never moves
+			// things on by accident. Where no step applies, absent answers
+			// plainly and false is refused.
+			MoveOn *bool `json:"move_on"`
 		}
 		if f := api.Decode(r, &in); f != nil {
 			api.WriteFailure(w, f)
@@ -205,15 +217,20 @@ func APIDecisionAnswer(d Deps) http.HandlerFunc {
 		}
 		ctx := r.Context()
 		a := core.Answer{Option: in.Option, Text: in.Text, Note: in.Note, Words: in.Words}
-		actor := apiActor(r)
-		owner := actor.ID
-		if actor.Kind == "agent" {
-			o, err := d.R.GetActorByKindName(ctx, gen.GetActorByKindNameParams{Kind: "human", Name: core.OwnerName})
+		owner, relayedBy, ok := answeringOwner(w, r, d)
+		if !ok {
+			return
+		}
+		a.RelayedBy = relayedBy
+		if in.MoveOn != nil {
+			a.Hold = !*in.MoveOn
+		} else {
+			applies, err := answerHasStep(ctx, d, dec, in.Option)
 			if err != nil {
 				apiFail(w, r, d, api.Internal(), err)
 				return
 			}
-			owner, a.RelayedBy = o.ID, actor.ID
+			a.Hold = applies
 		}
 		answered, err := d.Core.AnswerDecision(ctx, owner, dec.ID, a)
 		if err != nil {
@@ -221,6 +238,99 @@ func APIDecisionAnswer(d Deps) http.HandlerFunc {
 			return
 		}
 		writeDecision(w, r, d, answered, http.StatusOK)
+	}
+}
+
+// answeringOwner is who answers or resumes as the request's actor: the
+// owner directly, or, for an agent, the owner with the agent as relayer.
+func answeringOwner(w http.ResponseWriter, r *http.Request, d Deps) (owner, relayedBy string, ok bool) {
+	actor := apiActor(r)
+	if actor.Kind != "agent" {
+		return actor.ID, "", true
+	}
+	o, err := d.R.GetActorByKindName(r.Context(), gen.GetActorByKindNameParams{Kind: "human", Name: core.OwnerName})
+	if err != nil {
+		apiFail(w, r, d, api.Internal(), err)
+		return "", "", false
+	}
+	return o.ID, actor.ID, true
+}
+
+// answerHasStep says whether answering dec with option moves something on
+// (core.StepFor), so an answer that doesn't say holds exactly where it
+// could be held. An approval answered with anything but an option has no
+// step.
+func answerHasStep(ctx context.Context, d Deps, dec gen.Decision, option string) (bool, error) {
+	if dec.Kind == core.DecisionApproval && strings.TrimSpace(option) == "" {
+		return false, nil
+	}
+	p, err := d.R.GetProject(ctx, dec.ProjectID)
+	if err != nil {
+		return false, err
+	}
+	steps, err := decisionSteps(ctx, d, []gen.Decision{dec}, map[string]bool{p.ID: p.Workflow == 1}, option)
+	if err != nil {
+		return false, err
+	}
+	return steps[dec.ID].Applies, nil
+}
+
+// decisionSteps is each of decs' step as core.StepFor reads it, by id, in
+// one read for all of them; workflow says which projects have it on. A
+// ruling and a decision in a workflow-off project have none.
+func decisionSteps(ctx context.Context, d Deps, decs []gen.Decision, workflow map[string]bool, option string) (map[string]core.Step, error) {
+	out := map[string]core.Step{}
+	var ids []string
+	for _, dec := range decs {
+		if workflow[dec.ProjectID] && dec.Kind != core.DecisionRuling {
+			ids = append(ids, dec.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := d.R.ListStepTickets(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	tickets := map[string][]core.StepTicket{}
+	for _, r := range rows {
+		tickets[r.DecisionID] = append(tickets[r.DecisionID], core.StepTicket{ID: r.TicketID, Category: r.StatusCategory, OtherOpen: r.OtherOpen})
+	}
+	for _, dec := range decs {
+		if slices.Contains(ids, dec.ID) {
+			out[dec.ID] = core.StepFor(dec, true, option, tickets[dec.ID])
+		}
+	}
+	return out, nil
+}
+
+// APIDecisionGo is POST /api/v1/decisions/{id}/go {words}: the owner's Go
+// on a held answer (VAQ-222), resuming its step. An agent relays it with
+// the owner's words, as for an answer.
+func APIDecisionGo(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		dec, ok := apiDecision(w, r, d)
+		if !ok {
+			return
+		}
+		var in struct {
+			Words string `json:"words"`
+		}
+		if f := api.Decode(r, &in); f != nil {
+			api.WriteFailure(w, f)
+			return
+		}
+		owner, relayedBy, ok := answeringOwner(w, r, d)
+		if !ok {
+			return
+		}
+		resumed, err := d.Core.GoDecision(r.Context(), owner, dec.ID, core.Answer{RelayedBy: relayedBy, Words: in.Words})
+		if err != nil {
+			apiFail(w, r, d, api.FromCore(err, nil), err)
+			return
+		}
+		writeDecision(w, r, d, resumed, http.StatusOK)
 	}
 }
 
@@ -289,8 +399,13 @@ func decisionDTOs(ctx context.Context, d Deps, decs []gen.Decision) ([]api.Decis
 		return nil, err
 	}
 	projectKeys := map[string]string{}
+	workflow := map[string]bool{}
 	for _, p := range projectRows {
-		projectKeys[p.ID] = p.Key
+		projectKeys[p.ID], workflow[p.ID] = p.Key, p.Workflow == 1
+	}
+	steps, err := decisionSteps(ctx, d, decs, workflow, "")
+	if err != nil {
+		return nil, err
 	}
 	actorRows, err := d.R.ListActorsByIDs(ctx, distinct(actorIDs))
 	if err != nil {
@@ -341,7 +456,10 @@ func decisionDTOs(ctx context.Context, d Deps, decs []gen.Decision) ([]api.Decis
 			ID: dec.ID, Project: key, Tickets: []string{}, Run: dec.RunID.String, Kind: dec.Kind, Subject: dec.Subject,
 			Question: dec.Question, Options: []api.DecisionOption{}, Recommended: dec.Recommended, Recommendation: dec.Recommendation, Why: dec.Why,
 			State: dec.State, Answer: dec.Answer, Note: dec.AnswerNote, AnsweredAt: dec.AnsweredAt.String,
-			Words: dec.RelayedWords, AskedAt: dec.AskedAt,
+			Words: dec.RelayedWords, AskedAt: dec.AskedAt, Held: dec.Held == 1,
+		}
+		if st, ok := steps[dec.ID]; ok {
+			o.Step = &api.DecisionStep{Applies: st.Applies, Label: st.Label}
 		}
 		if err := json.Unmarshal([]byte(dec.Options), &o.Options); err != nil {
 			return nil, err

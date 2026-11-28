@@ -52,7 +52,7 @@ func cmdDecisions(ctx context.Context, stdout, stderr io.Writer, args []string) 
 // the owner's answer quoted.
 func cmdDecision(ctx context.Context, stdout, stderr io.Writer, args []string) int {
 	const usage = "vaquero decision show ID | ask KEY QUESTION [--ticket T]... [--option \"LABEL: TRADE-OFF\"]... [--approval plan|merge|release] [--recommend LABEL] [--recommend-why TEXT] [--why TEXT] [--run R]" +
-		" | rule KEY QUESTION ANSWER [same flags] [--note TEXT] | answer ID [OPTION] [--text TEXT] [--note TEXT] [--words TEXT] | withdraw ID"
+		" | rule KEY QUESTION ANSWER [same flags] [--note TEXT] | answer ID [OPTION] [--text TEXT] [--note TEXT] [--words TEXT] [--move-on | --hold] | go ID [--words TEXT] | withdraw ID"
 	c := newCmd(stdout, stderr, usage)
 	var tickets, options stringList
 	c.fs.Var(&tickets, "ticket", "a ticket it concerns (repeatable)")
@@ -65,6 +65,8 @@ func cmdDecision(ctx context.Context, stdout, stderr io.Writer, args []string) i
 	note := c.fs.String("note", "", "a note on the answer")
 	text := c.fs.String("text", "", "an answer in words, instead of an option")
 	words := c.fs.String("words", "", "the owner's words, quoted, when an agent relays them")
+	moveOn := c.fs.Bool("move-on", false, "an answer with a step: take it now")
+	hold := c.fs.Bool("hold", false, "an answer with a step: record it and wait for go")
 	pos, err := c.parse(args, 2, 4)
 	if err != nil {
 		return c.finish(err)
@@ -80,7 +82,8 @@ func cmdDecision(ctx context.Context, stdout, stderr io.Writer, args []string) i
 		"ask":      {3, 3, append([]string{"approval"}, askFlags...)},
 		// A ruling records its answer: no --recommend (ruling T-R4).
 		"rule":   {4, 4, append([]string{"note"}, slices.DeleteFunc(slices.Clone(askFlags), func(f string) bool { return f == "recommend" })...)},
-		"answer": {2, 3, []string{"text", "note", "words"}},
+		"answer": {2, 3, []string{"text", "note", "words", "move-on", "hold"}},
+		"go":     {2, 2, []string{"words"}},
 	}
 	s, ok := shape[verb]
 	if !ok || len(pos) < s.min || len(pos) > s.max {
@@ -143,8 +146,33 @@ func cmdDecision(ctx context.Context, stdout, stderr io.Writer, args []string) i
 				return err
 			}
 			c.emit(d, func() { fmt.Fprintln(c.stdout, d.ID) })
-		case "answer":
+		case "go":
 			b := map[string]string{}
+			if *words != "" {
+				b["words"] = *words
+			}
+			if err := c.call(ctx, "POST", "/api/v1/decisions/"+url.PathEscape(pos[1])+"/go", b, &d); err != nil {
+				return err
+			}
+			c.emit(d, func() { fmt.Fprintf(c.stdout, "Resumed %s.\n", d.ID) })
+		case "answer":
+			// Where the pair, move on or hold, applies, the owner says
+			// which; where it doesn't, neither flag is taken.
+			var cur api.Decision
+			if err := c.call(ctx, "GET", "/api/v1/decisions/"+url.PathEscape(pos[1]), nil, &cur); err != nil {
+				return err
+			}
+			applies := cur.Step != nil && cur.Step.Applies
+			if applies && cur.Kind == "approval" {
+				applies = len(pos) == 3 && strings.EqualFold(strings.TrimSpace(pos[2]), cur.Approves)
+			}
+			switch {
+			case applies && *moveOn == *hold:
+				return usageError{usage: usage, hint: "Say --move-on or --hold."}
+			case !applies && (*moveOn || *hold):
+				return usageError{usage: usage, hint: "That answer has nothing to move on; leave out --move-on and --hold."}
+			}
+			b := map[string]any{}
 			if len(pos) == 3 {
 				b["option"] = pos[2]
 			}
@@ -153,15 +181,21 @@ func cmdDecision(ctx context.Context, stdout, stderr io.Writer, args []string) i
 					b[k] = v
 				}
 			}
+			if applies {
+				b["move_on"] = *moveOn
+			}
 			if err := c.call(ctx, "POST", "/api/v1/decisions/"+url.PathEscape(pos[1])+"/answer", b, &d); err != nil {
 				return err
 			}
 			c.emit(d, func() {
 				if d.Answered == "relayed" {
 					fmt.Fprintf(c.stdout, "Relayed the owner's answer to %s: %s.\n", d.ID, strings.TrimRight(d.Answer, "."))
-					return
+				} else {
+					fmt.Fprintf(c.stdout, "Answered %s: %s.\n", d.ID, strings.TrimRight(d.Answer, "."))
 				}
-				fmt.Fprintf(c.stdout, "Answered %s: %s.\n", d.ID, strings.TrimRight(d.Answer, "."))
+				if d.Held {
+					fmt.Fprintf(c.stdout, "On hold: Go with vaquero decision go %s\n", d.ID)
+				}
 			})
 		}
 		return nil
@@ -239,6 +273,9 @@ func printDecision(w io.Writer, d api.Decision, server string) {
 	}
 	for _, a := range d.Approvals {
 		fmt.Fprintf(w, "Approved %s at plan revision %d\n", a.Ticket, a.PlanRevision)
+	}
+	if d.Held {
+		fmt.Fprintf(w, "\nOn hold: Go with vaquero decision go %s\n", d.ID)
 	}
 	// An open question or approval: where the owner answers it (VAQ-172).
 	if d.State == "open" && d.Kind != "ruling" {

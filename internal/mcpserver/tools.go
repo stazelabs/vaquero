@@ -187,6 +187,12 @@ type (
 		Text   string `json:"text,omitempty" jsonschema:"The owner's answer in words, when it is none of the options."`
 		Note   string `json:"note,omitempty" jsonschema:"A note on the answer."`
 		Words  string `json:"words,omitempty" jsonschema:"The owner's own words, quoted from your conversation. An agent must send them: it relays the owner's answer, never its own."`
+		MoveOn *bool  `json:"move_on,omitempty" jsonschema:"Whether the owner said to move on (true: a question's ticket goes to Todo, an approval takes its step) or to hold (false: the answer is recorded and waits for go_decision). Leave it out and an answer that has a step is held; where nothing moves on, leave it out."`
+	}
+
+	goDecisionArgs struct {
+		ID    string `json:"id" jsonschema:"The held decision's id."`
+		Words string `json:"words,omitempty" jsonschema:"The owner's own words saying go ahead, quoted from your conversation. An agent must send them: it relays the owner's go, never its own."`
 	}
 
 	withdrawDecisionArgs struct {
@@ -224,7 +230,7 @@ type (
 // toolNames is every tool, sorted.
 var toolNames = []string{
 	"answer_decision", "ask_decision", "bulk_update", "claim_ticket", "create_comment", "create_reference", "create_ticket", "delete_reference", "get_me", "get_plan", "get_ticket",
-	"heartbeat", "link_tickets", "list_commits", "list_decisions", "list_projects", "list_statuses", "list_tags", "list_tickets", "move_ticket", "read_file", "ready_tickets", "recent_activity", "save_plan",
+	"go_decision", "heartbeat", "link_tickets", "list_commits", "list_decisions", "list_projects", "list_statuses", "list_tags", "list_tickets", "move_ticket", "read_file", "ready_tickets", "recent_activity", "save_plan",
 	"search", "unclaim_ticket", "unlink_tickets", "update_ticket", "withdraw_decision",
 }
 
@@ -451,13 +457,25 @@ func addTools(s *mcp.Server, c *caller) {
 	add(s, c, "answer_decision", "Relay the owner's answer", false,
 		"Record the answer the owner gave you in conversation to an open question or approval, or the owner's overruling of a ruling, quoting the owner's words. Only the owner decides; the answer is stored as relayed by you, the agent vaquero mcp --agent names, and is refused without one.",
 		func(in answerDecisionArgs) request {
-			b := map[string]string{}
+			b := map[string]any{}
 			for k, v := range map[string]string{"option": in.Option, "text": in.Text, "note": in.Note, "words": in.Words} {
 				if v != "" {
 					b[k] = v
 				}
 			}
+			if in.MoveOn != nil {
+				b["move_on"] = *in.MoveOn
+			}
 			return post("/decisions/"+url.PathEscape(in.ID)+"/answer", b)
+		})
+	add(s, c, "go_decision", "Relay the owner's go", false,
+		"Resume an answer that is on hold, when the owner tells you to go ahead, quoting the owner's words: a question's tickets move to Todo, an approval's step is released. Recorded as relayed by you, the agent vaquero mcp --agent names; refused without the owner's words. Never go on your own.",
+		func(in goDecisionArgs) request {
+			b := map[string]string{}
+			if in.Words != "" {
+				b["words"] = in.Words
+			}
+			return post("/decisions/"+url.PathEscape(in.ID)+"/go", b)
 		})
 	add(s, c, "withdraw_decision", "Withdraw a decision", false,
 		"Withdraw an open decision, as the agent vaquero mcp --agent names. Only who asked it, or the owner, can withdraw it; never withdraw one someone else asked.",

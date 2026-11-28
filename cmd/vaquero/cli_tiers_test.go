@@ -106,7 +106,7 @@ func TestCLIShowsReadinessFiles(t *testing.T) {
 	mustCLI(t, "ticket", "new", "VAQ", "Build it", "--tier", "light")
 	mustCLI(t, "ref", "new", "VAQ-1", "spec", "docs/a.md")
 	id := strings.TrimSpace(mustCLI(t, "decision", "ask", "VAQ", "Approve the plan?", "--approval", "plan", "--ticket", "VAQ-1"))
-	mustCLI(t, "decision", "answer", id, "Approve")
+	mustCLI(t, "decision", "answer", id, "Approve", "--move-on")
 	if out := mustCLI(t, "ticket", "show", "VAQ-1"); !strings.Contains(out, "Readiness: ready\nFiles: docs/a.md unchanged\n") {
 		t.Fatalf("%q", out)
 	}

@@ -652,27 +652,30 @@ SELECT d.id, d.project_id, d.run_id, d.kind, d.subject, d.question, d.options, d
 WHERE (?1 IS NULL OR d.project_id = ?1)
   AND (?2 IS NULL OR d.state = ?2)
   AND (?3 IS NULL OR d.kind = ?3)
-  AND (?4 IS NULL OR EXISTS (
-      SELECT 1 FROM decision_tickets dt WHERE dt.decision_id = d.id AND dt.ticket_id = ?4))
+  AND (?4 IS NULL OR d.held = ?4)
+  AND (?5 IS NULL OR EXISTS (
+      SELECT 1 FROM decision_tickets dt WHERE dt.decision_id = d.id AND dt.ticket_id = ?5))
 ORDER BY d.asked_at DESC, d.id DESC
-LIMIT ?5
+LIMIT ?6
 `
 
 type ListDecisionsParams struct {
 	ProjectID interface{}
 	State     interface{}
 	Kind      interface{}
+	Held      interface{}
 	TicketID  interface{}
 	Lim       int64
 }
 
-// Newest first, optionally narrowed to a project, a state, a kind or a
-// ticket.
+// Newest first, optionally narrowed to a project, a state, a kind, held
+// (1: answered and on hold) or a ticket.
 func (q *Queries) ListDecisions(ctx context.Context, arg ListDecisionsParams) ([]Decision, error) {
 	rows, err := q.db.QueryContext(ctx, listDecisions,
 		arg.ProjectID,
 		arg.State,
 		arg.Kind,
+		arg.Held,
 		arg.TicketID,
 		arg.Lim,
 	)

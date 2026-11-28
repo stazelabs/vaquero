@@ -377,10 +377,24 @@ type Decision struct {
 	AskedBy        string             `json:"asked_by"`
 	AskedAt        string             `json:"asked_at"`
 	Approvals      []DecisionApproval `json:"approvals,omitempty"`
+	// Held says the answer is on hold (VAQ-222): its step waits for Go.
+	Held bool `json:"held,omitempty"`
+	// Step, with the workflow on, says whether answering moves something
+	// on (the pair, move on or hold, applies) and where to. Absent with
+	// the workflow off and on a ruling.
+	Step *DecisionStep `json:"step,omitempty"`
 	// Asked is, for a plan approval, what each ticket was asked about: its
 	// plan revision, its epic and its sub-tickets then. An Approve covers
 	// exactly these, and is refused if any changed since.
 	Asked []DecisionAsked `json:"asked,omitempty"`
+}
+
+// DecisionStep is a decision's move-on step: Applies when answering it
+// can move on or be held, Label where moving on goes ("move to Todo",
+// "build it", "merge", "release").
+type DecisionStep struct {
+	Applies bool   `json:"applies"`
+	Label   string `json:"label,omitempty"`
 }
 
 // DecisionAsked is one plan-approval ticket as asked: Parent is its epic's

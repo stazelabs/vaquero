@@ -368,15 +368,17 @@ func (q *Queries) ListOpenMilestoneProgress(ctx context.Context) ([]ListOpenMile
 }
 
 const listProjectKeysByIDs = `-- name: ListProjectKeysByIDs :many
-SELECT id, key FROM projects WHERE id IN (/*SLICE:ids*/?)
+SELECT id, key, workflow FROM projects WHERE id IN (/*SLICE:ids*/?)
 `
 
 type ListProjectKeysByIDsRow struct {
-	ID  string
-	Key string
+	ID       string
+	Key      string
+	Workflow int64
 }
 
-// The key of each given project, in one read (a page of decisions).
+// The key and workflow switch of each given project, in one read (a page
+// of decisions, whose step depends on the workflow).
 func (q *Queries) ListProjectKeysByIDs(ctx context.Context, ids []string) ([]ListProjectKeysByIDsRow, error) {
 	query := listProjectKeysByIDs
 	var queryParams []interface{}
@@ -396,7 +398,7 @@ func (q *Queries) ListProjectKeysByIDs(ctx context.Context, ids []string) ([]Lis
 	items := []ListProjectKeysByIDsRow{}
 	for rows.Next() {
 		var i ListProjectKeysByIDsRow
-		if err := rows.Scan(&i.ID, &i.Key); err != nil {
+		if err := rows.Scan(&i.ID, &i.Key, &i.Workflow); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

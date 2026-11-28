@@ -115,3 +115,50 @@ func TestCLIDecisionShowLinksTheInbox(t *testing.T) {
 		t.Fatalf("an answered decision links the inbox:\n%s", show)
 	}
 }
+
+func TestCLIDecisionHoldAndGo(t *testing.T) {
+	cliEnv(t)
+	mustCLI(t, "ticket", "new", "VAQ", "Board order")
+	mustCLI(t, "project", "edit", "VAQ", "--workflow", "on")
+	id := strings.TrimSpace(mustCLI(t, "decision", "ask", "VAQ", "Merge it?", "--approval", "merge", "--ticket", "VAQ-1"))
+
+	// Where the pair applies, one of the flags is required.
+	if code, _, errOut := cli(t, "decision", "answer", id, "Approve"); code != 2 || !strings.Contains(errOut, "Say --move-on or --hold.") {
+		t.Fatalf("neither: %d %q", code, errOut)
+	}
+	if code, _, errOut := cli(t, "decision", "answer", id, "Approve", "--move-on", "--hold"); code != 2 || !strings.Contains(errOut, "Say --move-on or --hold.") {
+		t.Fatalf("both: %d %q", code, errOut)
+	}
+	out := mustCLI(t, "decision", "answer", id, "Approve", "--hold")
+	if !strings.Contains(out, "Answered "+id+": Approve.") || !strings.Contains(out, "On hold") {
+		t.Fatalf("hold: %q", out)
+	}
+	if show := mustCLI(t, "decision", "show", id); !strings.Contains(show, "On hold: Go with vaquero decision go "+id) {
+		t.Fatalf("show:\n%s", show)
+	}
+	if d := decisionJSON(t, mustCLI(t, "decision", "show", id, "--json")); !d.Held {
+		t.Fatalf("%+v", d)
+	}
+	if out := mustCLI(t, "decision", "go", id); strings.TrimSpace(out) != "Resumed "+id+"." {
+		t.Fatalf("go: %q", out)
+	}
+	if code, _, errOut := cli(t, "decision", "go", id); code != 1 || !strings.Contains(errOut, "That isn't on hold.") {
+		t.Fatalf("go again: %d %q", code, errOut)
+	}
+
+	// A move-on answer isn't held.
+	id = strings.TrimSpace(mustCLI(t, "decision", "ask", "VAQ", "Merge it too?", "--approval", "merge", "--ticket", "VAQ-1"))
+	if out := mustCLI(t, "decision", "answer", id, "Approve", "--move-on"); strings.Contains(out, "On hold") {
+		t.Fatalf("move on: %q", out)
+	}
+	// Where no pair applies, either flag is refused.
+	id = strings.TrimSpace(mustCLI(t, "decision", "ask", "VAQ", "Which?", "--option", "A", "--option", "B"))
+	for _, f := range []string{"--hold", "--move-on"} {
+		if code, _, errOut := cli(t, "decision", "answer", id, "A", f); code != 2 || !strings.Contains(errOut, "nothing to move on") {
+			t.Fatalf("%s: %d %q", f, code, errOut)
+		}
+	}
+	if out := mustCLI(t, "decision", "answer", id, "A"); !strings.Contains(out, "Answered "+id+": A.") {
+		t.Fatalf("plain: %q", out)
+	}
+}
