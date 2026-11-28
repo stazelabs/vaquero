@@ -135,7 +135,7 @@ Agents take work from the ready queue and hold it with a claim that expires unle
 
 ## Agent sessions
 
-A session is one coding agent at work: `vaquero mcp` registers it when the agent starts, touches it while it runs and ends it when the agent stops ([Agent sessions](/help/agents-and-claims#agent-sessions) explains them). A session belongs to the actor that started it; a session not touched for 2 minutes lapses.
+A session is one coding agent at work: `vaquero mcp` registers it when the agent starts, touches it while it runs and ends it when the agent stops ([Agent sessions](/help/agents-and-claims#agent-sessions) explains them). A session belongs to the actor that started it; a session not touched for 2 minutes lapses, and the next check (every 30 seconds) ends it, so it ends about 2 minutes after it was last seen.
 
 A request joins a session by sending its id in `Vaquero-Session`, or, on this machine, its process's ancestors in `Vaquero-Ancestors` (process ids, nearest first, comma-separated, at most 64): the session is the acting actor's live session whose agent process is the nearest of them. A header naming another actor's session, an ended one, or nothing live is ignored. A change made in a session records the session's name in its `meta` as `session`, and a claim made in one names it.
 

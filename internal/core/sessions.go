@@ -26,7 +26,9 @@ import (
 // each write one event, while a touch writes none (like a claim's
 // heartbeat), and the table is never exported.
 
-// SessionLapse is how long a session lives without a touch.
+// SessionLapse is how long a session lives without a touch. The sweep
+// (every 30 s) ends it after that, so a lapse is recorded up to 30 s
+// later: the docs say "about 2 minutes".
 const SessionLapse = 2 * time.Minute
 
 // Limits on what a session reports.
