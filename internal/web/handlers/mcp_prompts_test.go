@@ -86,8 +86,6 @@ func TestMCPPromptRefusals(t *testing.T) {
 		args map[string]string
 		want string
 	}{
-		{"plan", nil, "Give ticket."},
-		{"plan", map[string]string{"ticket": "\n"}, "Give ticket."},
 		{"audit", map[string]string{"project": "VAQ", "kind": "perf"}, "Give kind: qa, hygiene, continuity or docs."},
 		{"audit", map[string]string{"kind": "qa"}, "Give project."},
 	} {

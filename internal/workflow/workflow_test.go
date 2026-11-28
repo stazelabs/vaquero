@@ -37,7 +37,7 @@ func TestListOrder(t *testing.T) {
 
 func TestPromptArgs(t *testing.T) {
 	plan, _ := Get("plan")
-	if len(plan.Args) != 1 || plan.Args[0].Name != "ticket" || !plan.Args[0].Required || plan.Args[0].Description == "" {
+	if len(plan.Args) != 1 || plan.Args[0].Name != "ticket" || plan.Args[0].Required || plan.Args[0].Description == "" {
 		t.Fatalf("plan args: %+v", plan.Args)
 	}
 	audit, _ := Get("audit")
@@ -65,13 +65,14 @@ func TestRenderArgs(t *testing.T) {
 		return e
 	}
 
-	_, err := Render(plan, nil)
-	if e := argErr(err); e.Name != "ticket" || len(e.Allowed) != 0 || e.Error() != "Give ticket." || e.Say("--") != "Give --ticket." {
-		t.Fatalf("missing: %+v %q", e, e.Error())
+	// The ticket is optional: the plan prompt then takes one from the
+	// needs-a-plan queue.
+	if out, err := Render(plan, nil); err != nil || !strings.Contains(out, "(none given)") || !strings.Contains(out, "`work`") {
+		t.Fatalf("no ticket: %v", err)
 	}
-	_, err = Render(plan, map[string]string{"ticket": " \n\t "})
-	if e := argErr(err); e.Name != "ticket" {
-		t.Fatalf("blank: %+v", e)
+	_, err := Render(audit, map[string]string{"project": " \n\t ", "kind": "qa"})
+	if e := argErr(err); e.Name != "project" || len(e.Allowed) != 0 || e.Error() != "Give project." || e.Say("--") != "Give --project." {
+		t.Fatalf("missing: %+v %q", e, e.Error())
 	}
 	_, err = Render(audit, map[string]string{"project": "VAQ", "kind": "perf"})
 	e := argErr(err)

@@ -4,10 +4,12 @@ title: Plan a ticket
 description: Write a ticket's plan and ask the owner to approve it, without building anything.
 args:
   - name: ticket
-    description: The ticket to plan, by key, such as VAQ-12.
-    required: true
+    description: The ticket to plan, by key, such as VAQ-12. Leave it out to take the first ticket `ready_tickets` lists with work plan.
+    required: false
 ---
 # Plan {{ticket}}
+
+The ticket to plan is {{ticket}}. When that reads "(none given)", call `ready_tickets` with `work` set to `plan` and take the first ticket it lists, and read "(none given)" below as that ticket's key; if it lists none, say that nothing needs a plan and stop. Planning takes no claim: never claim the ticket.
 
 Turn {{ticket}} into a plan the owner can approve, grounded in the code, and ask for that approval. This prompt plans only: never edit code, branch, claim or move the ticket. It ends when the approval is asked. Work the steps in order.
 

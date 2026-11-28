@@ -127,8 +127,6 @@ func TestWorkflowRefusals(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"plan"}, "Give --ticket.\n"},
-		{[]string{"plan", "--ticket", " "}, "Give --ticket.\n"},
 		{[]string{"audit", "--project", "VAQ"}, "Give --kind: qa, hygiene, continuity or docs.\n"},
 		{[]string{"audit", "--project", "VAQ", "--kind", "perf"}, "Give --kind: qa, hygiene, continuity or docs.\n"},
 		{[]string{"audit", "--kind", "qa"}, "Give --project.\n"},

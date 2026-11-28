@@ -35,7 +35,7 @@ Each change an agent makes records where it came from, as the client reports it:
 | `list_projects` | Every project, with its open ticket count |
 | `list_tickets` | A project's tickets: `project`, and optionally `status`, `tag`, `mine`, `open`, `limit` |
 | `get_ticket` | One ticket with its description, tags, sub-tickets, links, comments, attachments, claim, version and tier, and with the [agent workflow](/help/agent-workflow#readiness) on its readiness: `key` |
-| `ready_tickets` | Tickets ready to be worked on, most urgent first, applying [readiness](/help/agent-workflow#readiness) where the agent workflow is on: optionally `project`, `limit` |
+| `ready_tickets` | Tickets ready to be worked on, most urgent first, applying [readiness](/help/agent-workflow#readiness) where the agent workflow is on: optionally `project`, `limit`, and `work` (`build`, the default, or `plan`: the tickets that need a plan, oldest change first) |
 | `search` | Find tickets by words: `query`. At most 50, best first; the REST answer's `Vaquero-Total` header counts every match |
 | `recent_activity` | Changes, oldest first: `after` a sequence number, or the `newest` few; reorders within a column are left out |
 | `create_ticket` | `project`, `title`, and optionally `body`, `status`, `priority`, `assignee`, `milestone`, `parent`, `tags`, `tier`, `model` |

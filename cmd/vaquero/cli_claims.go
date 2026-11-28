@@ -23,9 +23,10 @@ func init() {
 
 // cmdReady lists the ready queue.
 func cmdReady(ctx context.Context, stdout, stderr io.Writer, args []string) int {
-	const usage = "vaquero ready [KEY] [--limit N]"
+	const usage = "vaquero ready [KEY] [--limit N] [--plan]"
 	c := newCmd(stdout, stderr, usage)
 	limit := c.fs.Int("limit", 20, "at most this many")
+	plan := c.fs.Bool("plan", false, "list tickets to plan instead of tickets to build")
 	pos, err := c.parse(args, 0, 1)
 	if err == nil && *limit < 1 {
 		err = usageError{usage: usage, hint: "--limit is 1 or more"}
@@ -35,12 +36,19 @@ func cmdReady(ctx context.Context, stdout, stderr io.Writer, args []string) int 
 		if len(pos) == 1 {
 			q.Set("project", pos[0])
 		}
+		if *plan {
+			q.Set("work", "plan")
+		}
 		var ts []api.TicketSummary
 		if err := c.call(ctx, "GET", "/api/v1/ready?"+q.Encode(), nil, &ts); err != nil {
 			return err
 		}
 		c.emit(ts, func() {
 			if len(ts) == 0 {
+				if *plan {
+					fmt.Fprintln(c.stdout, "Nothing needs a plan.")
+					return
+				}
 				fmt.Fprintln(c.stdout, "Nothing is ready.")
 				return
 			}

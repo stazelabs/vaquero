@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"cmp"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -13,7 +14,9 @@ import (
 
 	"github.com/stazelabs/vaquero/internal/api"
 	"github.com/stazelabs/vaquero/internal/board"
+	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/db/gen"
+	"github.com/stazelabs/vaquero/internal/readiness"
 )
 
 // readyLimit is how many tickets GET /api/v1/ready gives without a limit.
@@ -78,7 +81,107 @@ func ReadyTickets(r *http.Request, d Deps, project *gen.Project, limit int64) ([
 	return out, nil
 }
 
-// APIReady is GET /api/v1/ready?project=KEY&limit=N.
+// planningWork says whether a readiness answer is work for a planner: the
+// plan is missing or went stale. "Can't check its files" and an approval on
+// hold are not, whatever their action says (VAQ-222, ruling 8).
+func planningWork(r readiness.Readiness) bool {
+	if r.Ready || len(r.Reasons) != 1 {
+		return false
+	}
+	reason := r.Reasons[0]
+	return reason == readiness.AskForApproval ||
+		strings.HasPrefix(reason, "Changed since approval: ") ||
+		strings.HasPrefix(reason, "Its epic changed since approval: ")
+}
+
+// PlanTickets is the needs-a-plan queue: the tickets to plan in the
+// workflow-on projects (project, when given), oldest change first, at most
+// limit. A todo whose readiness asks for a plan approval puts a ticket on
+// the list: the epic named by its readiness, else itself, once however many
+// todos name it. The ticket to plan must be unassigned and unclaimed, not
+// done or cancelled, with no open plan approval and no open question
+// naming it. Planning takes no claim. It reads in a fixed number of
+// queries: the candidates, one readiness batch, their keys, the targets
+// and their tags.
+func PlanTickets(r *http.Request, d Deps, project *gen.Project, limit int64) ([]api.TicketSummary, error) {
+	ctx := r.Context()
+	var pid sql.NullString
+	if project != nil {
+		pid = sql.NullString{String: project.ID, Valid: true}
+	}
+	ids, err := d.R.ListPlanCandidates(ctx, pid)
+	if err != nil {
+		return nil, err
+	}
+	out := []api.TicketSummary{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	all, err := readiness.CheckAll(ctx, d.R, d.files(), ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := d.R.ListReadinessTickets(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	// why[key] is the readiness that put the ticket to plan on the list.
+	why := map[string]readiness.Readiness{}
+	var keys []string
+	for _, row := range rows {
+		rd := all[row.ID]
+		if !planningWork(rd) {
+			continue
+		}
+		key := rd.Epic
+		if key == "" {
+			key = core.TicketKey{Project: row.ProjectKey, Number: row.Number}.String()
+		}
+		if _, seen := why[key]; !seen {
+			why[key] = rd
+			keys = append(keys, key)
+		}
+	}
+	if len(keys) == 0 {
+		return out, nil
+	}
+	keysJSON, err := json.Marshal(keys)
+	if err != nil {
+		return nil, err
+	}
+	targets, err := d.R.ListPlanTargets(ctx, string(keysJSON))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(targets)) > limit {
+		targets = targets[:limit]
+	}
+	tids := make([]string, len(targets))
+	for i, t := range targets {
+		tids[i] = t.ID
+	}
+	pairs, err := d.R.ListTagsForTickets(ctx, tids)
+	if err != nil {
+		return nil, err
+	}
+	tags := map[string][]string{}
+	for _, g := range pairs {
+		tags[g.TicketID] = append(tags[g.TicketID], g.Name)
+	}
+	for _, t := range targets {
+		tg := tags[t.ID]
+		if tg == nil {
+			tg = []string{}
+		}
+		rd := why[t.TicketKey]
+		out = append(out, api.TicketSummary{Key: t.TicketKey, Title: t.Title, Status: t.StatusName,
+			Category: t.StatusCategory, Priority: t.Priority, Tags: tg, Version: t.Version,
+			Tier: t.Tier, Readiness: apiReadiness(&rd)})
+	}
+	return out, nil
+}
+
+// APIReady is GET /api/v1/ready?project=KEY&limit=N&work=build|plan.
 func APIReady(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var project *gen.Project
@@ -94,7 +197,18 @@ func APIReady(d Deps) http.HandlerFunc {
 			}
 			project = &p
 		}
-		out, err := ReadyTickets(r, d, project, limitParam(r, readyLimit, maxAPIList))
+		limit := limitParam(r, readyLimit, maxAPIList)
+		var out []api.TicketSummary
+		var err error
+		switch strings.ToLower(strings.TrimSpace(r.URL.Query().Get("work"))) {
+		case "", "build":
+			out, err = ReadyTickets(r, d, project, limit)
+		case "plan":
+			out, err = PlanTickets(r, d, project, limit)
+		default:
+			api.WriteFailure(w, api.Fail(http.StatusUnprocessableEntity, "invalid", "Use build or plan."))
+			return
+		}
 		if err != nil {
 			apiFail(w, r, d, api.Internal(), err)
 			return

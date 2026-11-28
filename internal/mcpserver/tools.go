@@ -43,6 +43,7 @@ type (
 	readyArgs struct {
 		Project string `json:"project,omitempty" jsonschema:"Only this project's ready tickets, by key. Leave it out for every project."`
 		Limit   int64  `json:"limit,omitempty" jsonschema:"At most this many, up to 500. Leave it out for 50."`
+		Work    string `json:"work,omitempty" jsonschema:"build (the default): tickets ready to build. plan: tickets that need a plan, oldest change first; planning takes no claim."`
 	}
 
 	searchArgs struct {
@@ -317,11 +318,12 @@ func addTools(s *mcp.Server, c *caller) {
 			return get("/decisions", q)
 		})
 	add(s, c, "ready_tickets", "List ready tickets", true,
-		"Tickets ready to be worked on: in a todo status, unassigned, unclaimed, not blocked and with no open sub-tickets. Most urgent first. In a project with the agent workflow on, only tickets with a current plan approval, each with its tier and readiness.",
+		"Tickets ready to be worked on: in a todo status, unassigned, unclaimed, not blocked and with no open sub-tickets. Most urgent first. In a project with the agent workflow on, only tickets with a current plan approval, each with its tier and readiness. With work plan, the tickets to plan instead (an unplanned or stale plan, an epic once), oldest change first.",
 		func(in readyArgs) request {
 			q := url.Values{}
 			set(q, "project", in.Project)
 			num(q, "limit", in.Limit)
+			set(q, "work", in.Work)
 			return get("/ready", q)
 		})
 	add(s, c, "search", "Search", true,

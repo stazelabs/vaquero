@@ -19,6 +19,8 @@ A ticket is ready when it is in a todo status, has no assignee and no claim, not
     vaquero ready VAQ
     vaquero ready --limit 5 --json
 
+With the agent workflow on, `vaquero ready KEY --plan` lists what needs a plan instead: todo tickets with no plan approval or a stale one, oldest change first, an epic once however many of its sub-tickets need it. A ticket with an open plan approval or question, a claim or an assignee is left out, and so is one that only waits on its repo files being checkable. Planning takes no claim, so two agents may plan the same ticket; the second save is refused as stale. The same list is `GET /api/v1/ready?work=plan` and the `ready_tickets` tool with `work` set to `plan`.
+
 ## Claiming, renewing and unclaiming
 
 `vaquero claim VAQ-12` claims a ticket for 15 minutes; `--lease 45m` asks for longer, from 1 minute to 2 hours. Claiming assigns the ticket to the agent and moves it from backlog or todo to the project's first in-progress status. Claiming a ticket you already hold renews the claim.
