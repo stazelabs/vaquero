@@ -3,8 +3,8 @@
 
 -- name: CreateDecision :exec
 INSERT INTO decisions (id, project_id, run_id, kind, subject, question, options, recommendation, why,
-    state, answer, answer_note, answered_by, answered_at, relayed_by, relayed_words, asked_by, asked_at, recommended)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    state, answer, answer_note, answered_by, answered_at, relayed_by, relayed_words, asked_by, asked_at, recommended, held)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: AddDecisionTicket :exec
 INSERT INTO decision_tickets (decision_id, ticket_id, requirement_hash, plan_revision, parent_id, children, files)
@@ -26,8 +26,28 @@ SELECT * FROM decisions WHERE id = ?;
 
 -- name: AnswerDecision :exec
 UPDATE decisions SET state = 'answered', answer = ?, answer_note = ?, answered_by = ?, answered_at = ?,
-    relayed_by = ?, relayed_words = ?
+    relayed_by = ?, relayed_words = ?, held = ?
 WHERE id = ?;
+
+-- name: ResumeDecision :exec
+-- Go: a held decision goes ahead (VAQ-222).
+UPDATE decisions SET held = 0 WHERE id = ?;
+
+-- name: ListStepTickets :many
+-- The tickets each given decision names, with what the move-on step reads
+-- of each (core.StepFor): its status's category, and how many open
+-- questions other than this decision name it. One read for any number of
+-- decisions.
+SELECT dt.decision_id, dt.ticket_id, s.category AS status_category,
+       CAST((SELECT count(*) FROM decision_tickets o
+             JOIN decisions od ON od.id = o.decision_id
+             WHERE o.ticket_id = dt.ticket_id AND od.id <> dt.decision_id
+               AND od.state = 'open' AND od.kind = 'question') AS INTEGER) AS other_open
+FROM decision_tickets dt
+JOIN tickets t ON t.id = dt.ticket_id
+JOIN statuses s ON s.id = t.status_id
+WHERE dt.decision_id IN (sqlc.slice('ids'))
+ORDER BY dt.decision_id, t.number;
 
 -- name: WithdrawDecision :exec
 UPDATE decisions SET state = 'withdrawn' WHERE id = ?;
@@ -140,13 +160,21 @@ ORDER BY d.asked_at, d.id;
 
 -- name: ListAnsweredSince :many
 -- Answered today: what the owner answered since the given instant,
--- newest first; a ruling the owner made is its maker's call, not an
+-- newest first, held answers left out (they are On hold); a ruling the owner made is its maker's call, not an
 -- answer, and is left out.
 SELECT d.* FROM decisions d
 JOIN projects p ON p.id = d.project_id
 WHERE d.state = 'answered' AND d.answered_by = sqlc.arg(owner) AND d.answered_at >= sqlc.arg(since)
-  AND NOT (d.kind = 'ruling' AND d.asked_by = d.answered_by) AND p.archived_at IS NULL
+  AND NOT (d.kind = 'ruling' AND d.asked_by = d.answered_by) AND d.held = 0 AND p.archived_at IS NULL
 ORDER BY d.answered_at DESC, d.id DESC;
+
+-- name: ListHeldDecisions :many
+-- On hold (VAQ-222): every answered and held decision, oldest answer
+-- first.
+SELECT d.* FROM decisions d
+JOIN projects p ON p.id = d.project_id
+WHERE d.state = 'answered' AND d.held = 1 AND p.archived_at IS NULL
+ORDER BY d.answered_at, d.id;
 
 -- name: CountInbox :one
 -- The sidebar's count (ruling T-R6): the open questions and approvals,

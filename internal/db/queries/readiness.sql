@@ -21,7 +21,7 @@ SELECT ticket_id, revision FROM plans WHERE ticket_id IN (sqlc.slice('ids'));
 -- ticket (none: it was answered otherwise than Approve, or the ticket has
 -- moved to another project since, which deletes its approvals). Only
 -- decisions of the ticket's own project count.
-SELECT dt.ticket_id, d.id AS decision_id,
+SELECT dt.ticket_id, d.id AS decision_id, d.held,
        CAST(a.id IS NOT NULL AS BOOLEAN) AS approved,
        CAST(coalesce(a.requirement_hash, '') AS TEXT) AS requirement_hash,
        CAST(coalesce(a.plan_revision, 0) AS INTEGER) AS plan_revision,

@@ -69,7 +69,7 @@ func (q *Queries) AddDecisionTicket(ctx context.Context, arg AddDecisionTicketPa
 
 const answerDecision = `-- name: AnswerDecision :exec
 UPDATE decisions SET state = 'answered', answer = ?, answer_note = ?, answered_by = ?, answered_at = ?,
-    relayed_by = ?, relayed_words = ?
+    relayed_by = ?, relayed_words = ?, held = ?
 WHERE id = ?
 `
 
@@ -80,6 +80,7 @@ type AnswerDecisionParams struct {
 	AnsweredAt   sql.NullString
 	RelayedBy    sql.NullString
 	RelayedWords string
+	Held         int64
 	ID           string
 }
 
@@ -91,6 +92,7 @@ func (q *Queries) AnswerDecision(ctx context.Context, arg AnswerDecisionParams) 
 		arg.AnsweredAt,
 		arg.RelayedBy,
 		arg.RelayedWords,
+		arg.Held,
 		arg.ID,
 	)
 	return err
@@ -140,8 +142,8 @@ func (q *Queries) CountOpenDecisionsNaming(ctx context.Context, ids []string) (i
 const createDecision = `-- name: CreateDecision :exec
 
 INSERT INTO decisions (id, project_id, run_id, kind, subject, question, options, recommendation, why,
-    state, answer, answer_note, answered_by, answered_at, relayed_by, relayed_words, asked_by, asked_at, recommended)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    state, answer, answer_note, answered_by, answered_at, relayed_by, relayed_words, asked_by, asked_at, recommended, held)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type CreateDecisionParams struct {
@@ -164,6 +166,7 @@ type CreateDecisionParams struct {
 	AskedBy        string
 	AskedAt        string
 	Recommended    string
+	Held           int64
 }
 
 // Decisions (questions, rulings, approvals), the tickets each names, and
@@ -189,6 +192,7 @@ func (q *Queries) CreateDecision(ctx context.Context, arg CreateDecisionParams) 
 		arg.AskedBy,
 		arg.AskedAt,
 		arg.Recommended,
+		arg.Held,
 	)
 	return err
 }
@@ -246,7 +250,7 @@ func (q *Queries) DeleteTicketApprovals(ctx context.Context, ids []string) error
 }
 
 const getDecision = `-- name: GetDecision :one
-SELECT id, project_id, run_id, kind, subject, question, options, recommendation, why, state, answer, answer_note, answered_by, answered_at, relayed_by, relayed_words, asked_by, asked_at, recommended FROM decisions WHERE id = ?
+SELECT id, project_id, run_id, kind, subject, question, options, recommendation, why, state, answer, answer_note, answered_by, answered_at, relayed_by, relayed_words, asked_by, asked_at, recommended, held FROM decisions WHERE id = ?
 `
 
 func (q *Queries) GetDecision(ctx context.Context, id string) (Decision, error) {
@@ -272,12 +276,13 @@ func (q *Queries) GetDecision(ctx context.Context, id string) (Decision, error) 
 		&i.AskedBy,
 		&i.AskedAt,
 		&i.Recommended,
+		&i.Held,
 	)
 	return i, err
 }
 
 const listAgentRulings = `-- name: ListAgentRulings :many
-SELECT d.id, d.project_id, d.run_id, d.kind, d.subject, d.question, d.options, d.recommendation, d.why, d.state, d.answer, d.answer_note, d.answered_by, d.answered_at, d.relayed_by, d.relayed_words, d.asked_by, d.asked_at, d.recommended FROM decisions d
+SELECT d.id, d.project_id, d.run_id, d.kind, d.subject, d.question, d.options, d.recommendation, d.why, d.state, d.answer, d.answer_note, d.answered_by, d.answered_at, d.relayed_by, d.relayed_words, d.asked_by, d.asked_at, d.recommended, d.held FROM decisions d
 JOIN projects p ON p.id = d.project_id
 JOIN actors a ON a.id = d.asked_by
 WHERE d.kind = 'ruling' AND a.kind = 'agent' AND d.answered_by = d.asked_by
@@ -317,6 +322,7 @@ func (q *Queries) ListAgentRulings(ctx context.Context, since string) ([]Decisio
 			&i.AskedBy,
 			&i.AskedAt,
 			&i.Recommended,
+			&i.Held,
 		); err != nil {
 			return nil, err
 		}
@@ -332,10 +338,10 @@ func (q *Queries) ListAgentRulings(ctx context.Context, since string) ([]Decisio
 }
 
 const listAnsweredSince = `-- name: ListAnsweredSince :many
-SELECT d.id, d.project_id, d.run_id, d.kind, d.subject, d.question, d.options, d.recommendation, d.why, d.state, d.answer, d.answer_note, d.answered_by, d.answered_at, d.relayed_by, d.relayed_words, d.asked_by, d.asked_at, d.recommended FROM decisions d
+SELECT d.id, d.project_id, d.run_id, d.kind, d.subject, d.question, d.options, d.recommendation, d.why, d.state, d.answer, d.answer_note, d.answered_by, d.answered_at, d.relayed_by, d.relayed_words, d.asked_by, d.asked_at, d.recommended, d.held FROM decisions d
 JOIN projects p ON p.id = d.project_id
 WHERE d.state = 'answered' AND d.answered_by = ?1 AND d.answered_at >= ?2
-  AND NOT (d.kind = 'ruling' AND d.asked_by = d.answered_by) AND p.archived_at IS NULL
+  AND NOT (d.kind = 'ruling' AND d.asked_by = d.answered_by) AND d.held = 0 AND p.archived_at IS NULL
 ORDER BY d.answered_at DESC, d.id DESC
 `
 
@@ -345,7 +351,7 @@ type ListAnsweredSinceParams struct {
 }
 
 // Answered today: what the owner answered since the given instant,
-// newest first; a ruling the owner made is its maker's call, not an
+// newest first, held answers left out (they are On hold); a ruling the owner made is its maker's call, not an
 // answer, and is left out.
 func (q *Queries) ListAnsweredSince(ctx context.Context, arg ListAnsweredSinceParams) ([]Decision, error) {
 	rows, err := q.db.QueryContext(ctx, listAnsweredSince, arg.Owner, arg.Since)
@@ -376,6 +382,7 @@ func (q *Queries) ListAnsweredSince(ctx context.Context, arg ListAnsweredSincePa
 			&i.AskedBy,
 			&i.AskedAt,
 			&i.Recommended,
+			&i.Held,
 		); err != nil {
 			return nil, err
 		}
@@ -641,7 +648,7 @@ func (q *Queries) ListDecisionTicketPins(ctx context.Context, decisionID string)
 }
 
 const listDecisions = `-- name: ListDecisions :many
-SELECT d.id, d.project_id, d.run_id, d.kind, d.subject, d.question, d.options, d.recommendation, d.why, d.state, d.answer, d.answer_note, d.answered_by, d.answered_at, d.relayed_by, d.relayed_words, d.asked_by, d.asked_at, d.recommended FROM decisions d
+SELECT d.id, d.project_id, d.run_id, d.kind, d.subject, d.question, d.options, d.recommendation, d.why, d.state, d.answer, d.answer_note, d.answered_by, d.answered_at, d.relayed_by, d.relayed_words, d.asked_by, d.asked_at, d.recommended, d.held FROM decisions d
 WHERE (?1 IS NULL OR d.project_id = ?1)
   AND (?2 IS NULL OR d.state = ?2)
   AND (?3 IS NULL OR d.kind = ?3)
@@ -696,6 +703,7 @@ func (q *Queries) ListDecisions(ctx context.Context, arg ListDecisionsParams) ([
 			&i.AskedBy,
 			&i.AskedAt,
 			&i.Recommended,
+			&i.Held,
 		); err != nil {
 			return nil, err
 		}
@@ -770,9 +778,62 @@ func (q *Queries) ListDecisionsAsked(ctx context.Context, ids []string) ([]ListD
 	return items, nil
 }
 
+const listHeldDecisions = `-- name: ListHeldDecisions :many
+SELECT d.id, d.project_id, d.run_id, d.kind, d.subject, d.question, d.options, d.recommendation, d.why, d.state, d.answer, d.answer_note, d.answered_by, d.answered_at, d.relayed_by, d.relayed_words, d.asked_by, d.asked_at, d.recommended, d.held FROM decisions d
+JOIN projects p ON p.id = d.project_id
+WHERE d.state = 'answered' AND d.held = 1 AND p.archived_at IS NULL
+ORDER BY d.answered_at, d.id
+`
+
+// On hold (VAQ-222): every answered and held decision, oldest answer
+// first.
+func (q *Queries) ListHeldDecisions(ctx context.Context) ([]Decision, error) {
+	rows, err := q.db.QueryContext(ctx, listHeldDecisions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Decision{}
+	for rows.Next() {
+		var i Decision
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.RunID,
+			&i.Kind,
+			&i.Subject,
+			&i.Question,
+			&i.Options,
+			&i.Recommendation,
+			&i.Why,
+			&i.State,
+			&i.Answer,
+			&i.AnswerNote,
+			&i.AnsweredBy,
+			&i.AnsweredAt,
+			&i.RelayedBy,
+			&i.RelayedWords,
+			&i.AskedBy,
+			&i.AskedAt,
+			&i.Recommended,
+			&i.Held,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listInboxDecisions = `-- name: ListInboxDecisions :many
 
-SELECT d.id, d.project_id, d.run_id, d.kind, d.subject, d.question, d.options, d.recommendation, d.why, d.state, d.answer, d.answer_note, d.answered_by, d.answered_at, d.relayed_by, d.relayed_words, d.asked_by, d.asked_at, d.recommended FROM decisions d
+SELECT d.id, d.project_id, d.run_id, d.kind, d.subject, d.question, d.options, d.recommendation, d.why, d.state, d.answer, d.answer_note, d.answered_by, d.answered_at, d.relayed_by, d.relayed_words, d.asked_by, d.asked_at, d.recommended, d.held FROM decisions d
 JOIN projects p ON p.id = d.project_id
 WHERE d.state = 'open' AND d.kind IN ('question', 'approval') AND p.archived_at IS NULL
 ORDER BY d.asked_at, d.id
@@ -809,6 +870,7 @@ func (q *Queries) ListInboxDecisions(ctx context.Context) ([]Decision, error) {
 			&i.AskedBy,
 			&i.AskedAt,
 			&i.Recommended,
+			&i.Held,
 		); err != nil {
 			return nil, err
 		}
@@ -821,6 +883,78 @@ func (q *Queries) ListInboxDecisions(ctx context.Context) ([]Decision, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const listStepTickets = `-- name: ListStepTickets :many
+SELECT dt.decision_id, dt.ticket_id, s.category AS status_category,
+       CAST((SELECT count(*) FROM decision_tickets o
+             JOIN decisions od ON od.id = o.decision_id
+             WHERE o.ticket_id = dt.ticket_id AND od.id <> dt.decision_id
+               AND od.state = 'open' AND od.kind = 'question') AS INTEGER) AS other_open
+FROM decision_tickets dt
+JOIN tickets t ON t.id = dt.ticket_id
+JOIN statuses s ON s.id = t.status_id
+WHERE dt.decision_id IN (/*SLICE:ids*/?)
+ORDER BY dt.decision_id, t.number
+`
+
+type ListStepTicketsRow struct {
+	DecisionID     string
+	TicketID       string
+	StatusCategory string
+	OtherOpen      int64
+}
+
+// The tickets each given decision names, with what the move-on step reads
+// of each (core.StepFor): its status's category, and how many open
+// questions other than this decision name it. One read for any number of
+// decisions.
+func (q *Queries) ListStepTickets(ctx context.Context, ids []string) ([]ListStepTicketsRow, error) {
+	query := listStepTickets
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStepTicketsRow{}
+	for rows.Next() {
+		var i ListStepTicketsRow
+		if err := rows.Scan(
+			&i.DecisionID,
+			&i.TicketID,
+			&i.StatusCategory,
+			&i.OtherOpen,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const resumeDecision = `-- name: ResumeDecision :exec
+UPDATE decisions SET held = 0 WHERE id = ?
+`
+
+// Go: a held decision goes ahead (VAQ-222).
+func (q *Queries) ResumeDecision(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, resumeDecision, id)
+	return err
 }
 
 const setApprovalPins = `-- name: SetApprovalPins :exec

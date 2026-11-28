@@ -710,3 +710,50 @@ func TestRulingRefusesRecommended(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+func init() {
+	lateFail["GoDecision"] = func(c *core.Core, f fixture, snap func()) error {
+		id, err := heldQuestion(c, f)
+		if err != nil {
+			return err
+		}
+		snap()
+		_, err = c.GoDecision(bg, f.Owner.ID, id, core.Answer{})
+		return err
+	}
+	ops = append(ops, coreOp{"GoDecision",
+		func(c *core.Core, f fixture) error {
+			id, err := heldQuestion(c, f)
+			if err != nil {
+				return err
+			}
+			_, err = c.GoDecision(bg, f.Owner.ID, id, core.Answer{})
+			return err
+		},
+		func(c *core.Core, f fixture) error {
+			_, err := c.GoDecision(bg, f.Owner.ID, "nope", core.Answer{})
+			return err
+		}})
+}
+
+// heldQuestion arranges an answered, held question naming T1 in Backlog
+// with the workflow on, without an event, so Go's is the only one.
+func heldQuestion(c *core.Core, f fixture) (string, error) {
+	const id = "01HELD"
+	for _, stmt := range []struct {
+		sql  string
+		args []any
+	}{
+		{`UPDATE projects SET workflow = 1 WHERE id = ?`, []any{f.Project.ID}},
+		{`UPDATE tickets SET status_id = ? WHERE id = ?`, []any{f.Statuses[0].ID, f.T1.ID}},
+		{`INSERT INTO decisions (id, project_id, kind, question, options, asked_by, asked_at, state, answer, answered_by, answered_at, held)
+			VALUES (?, ?, 'question', 'Which?', '[{"label":"By age","tradeoff":""}]', ?, '2026-11-18T12:00:00Z', 'answered', 'By age', ?, '2026-11-18T12:00:00Z', 1)`,
+			[]any{id, f.Project.ID, f.Owner.ID, f.Owner.ID}},
+		{`INSERT INTO decision_tickets (decision_id, ticket_id) VALUES (?, ?)`, []any{id, f.T1.ID}},
+	} {
+		if _, err := c.DB.Exec(stmt.sql, stmt.args...); err != nil {
+			return "", err
+		}
+	}
+	return id, nil
+}

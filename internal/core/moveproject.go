@@ -11,9 +11,9 @@ import (
 	"github.com/stazelabs/vaquero/internal/timefmt"
 )
 
-// MovedTicket is one sub-ticket a move took along, in a ticket.moved
+// MovedSubTicket is one sub-ticket a move took along, in a ticket.moved
 // event's payload: its key before and after, and its id.
-type MovedTicket struct {
+type MovedSubTicket struct {
 	ID   string `json:"id"`
 	From string `json:"from"`
 	To   string `json:"to"`
@@ -113,7 +113,7 @@ func (c *Core) MoveTicketToProject(ctx context.Context, by, ticketID, targetID s
 		now := timefmt.Format(c.Now())
 		payload := map[string]any{
 			"from": key, "from_project": from.Key, "from_project_id": from.ID, "to_project": to.Key,
-			"sub_tickets": []MovedTicket{}, "ticket_ids": []string{},
+			"sub_tickets": []MovedSubTicket{}, "ticket_ids": []string{},
 		}
 		if open > 0 {
 			payload["open_decisions"] = open
@@ -161,7 +161,7 @@ func (c *Core) MoveTicketToProject(ctx context.Context, by, ticketID, targetID s
 				}
 				continue
 			}
-			payload["sub_tickets"] = append(payload["sub_tickets"].([]MovedTicket), MovedTicket{
+			payload["sub_tickets"] = append(payload["sub_tickets"].([]MovedSubTicket), MovedSubTicket{
 				ID: s.ID, From: TicketKey{Project: from.Key, Number: s.Number}.String(), To: newKey,
 			})
 			payload["ticket_ids"] = append(payload["ticket_ids"].([]string), s.ID)

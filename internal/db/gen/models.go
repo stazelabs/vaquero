@@ -98,6 +98,7 @@ type Decision struct {
 	AskedBy        string
 	AskedAt        string
 	Recommended    string
+	Held           int64
 }
 
 type DecisionTicket struct {

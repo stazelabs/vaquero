@@ -263,7 +263,7 @@ func EventSentence(e EventView) string {
 			return fmt.Sprintf("revised the plan for %s (revision %d)", e.TicketKey, int64(n))
 		}
 		return "revised the plan for " + e.TicketKey
-	case core.EvDecisionAsked, core.EvDecisionRuled, core.EvDecisionAnswered, core.EvDecisionWithdrawn:
+	case core.EvDecisionAsked, core.EvDecisionRuled, core.EvDecisionAnswered, core.EvDecisionWithdrawn, core.EvDecisionResumed:
 		return decisionSentence(e)
 	// A tag event is a project's; on a ticket's history (Reader set) it
 	// reads as what happened to that ticket's tag.
@@ -287,7 +287,8 @@ func EventSentence(e EventView) string {
 }
 
 // decisionSentence words a decision.* event: what was asked, ruled,
-// answered (approved, overruled, relayed) or withdrawn, and about what.
+// answered (approved, overruled, relayed, held, moving tickets on),
+// withdrawn or resumed, and about what.
 func decisionSentence(e EventView) string {
 	s := func(k string) string { v, _ := e.Payload[k].(string); return v }
 	scope := func(prep string) string {
@@ -311,8 +312,30 @@ func decisionSentence(e EventView) string {
 	if e.Payload["relayed"] == true {
 		answer += " (relayed by " + s("relayed_by") + ")"
 	}
+	relayed := ""
+	if e.Payload["relayed"] == true {
+		relayed = " (relayed by " + s("relayed_by") + ")"
+	}
+	// What the answer or a Go did next (VAQ-222): the tickets it moved on,
+	// or the hold.
+	next := ""
+	if moved, _ := e.Payload["moved"].([]any); len(moved) > 0 {
+		to, _ := moved[0].(map[string]any)["to_status"].(string)
+		who := countLabel(int64(len(moved)), "ticket", "tickets")
+		if len(moved) == 1 && e.TicketKey != "" {
+			who = e.TicketKey
+		}
+		next = ", and moved " + who + " to " + to
+	} else if e.Payload["held"] == true {
+		next = ", and held it"
+	}
 	kind := s("kind")
 	switch e.Kind {
+	case core.EvDecisionResumed:
+		if kind == core.DecisionApproval {
+			return "resumed the approval of " + noun + " " + scope("for") + relayed + next
+		}
+		return "resumed a question " + scope("about") + relayed + next
 	case core.EvDecisionAsked:
 		if kind == core.DecisionApproval {
 			return "asked to approve " + noun + " " + scope("for")
@@ -323,13 +346,13 @@ func decisionSentence(e EventView) string {
 	case core.EvDecisionAnswered:
 		switch {
 		case kind == core.DecisionApproval && e.Payload["approved"] == true:
-			return "approved " + noun + " " + scope("for") + strings.TrimPrefix(answer, ": "+s("answer"))
+			return "approved " + noun + " " + scope("for") + strings.TrimPrefix(answer, ": "+s("answer")) + next
 		case kind == core.DecisionApproval:
-			return "answered the request to approve " + noun + " " + scope("for") + answer
+			return "answered the request to approve " + noun + " " + scope("for") + answer + next
 		case kind == core.DecisionRuling:
 			return "overruled a ruling " + scope("on") + answer
 		}
-		return "answered a question " + scope("about") + answer
+		return "answered a question " + scope("about") + answer + next
 	}
 	if kind == core.DecisionApproval {
 		return "withdrew the request to approve " + noun + " " + scope("for")

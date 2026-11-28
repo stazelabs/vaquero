@@ -73,30 +73,37 @@ type Option struct {
 // Answer is the answer to a decision: one of its options by label (any
 // case), or free text, and a note. RelayedBy is the agent recording an
 // answer the owner gave it, with the owner's Words; empty when the owner
-// answers directly.
+// answers directly. Hold records the answer and stops short of its step
+// (StepFor), for a Go later; it is refused where no step applies. False
+// moves on, as an answer always did.
 type Answer struct {
 	Option    string
 	Text      string
 	Note      string
 	RelayedBy string
 	Words     string
+	Hold      bool
 }
 
 // DecisionPayload is a decision.* event's payload. Question and Answer are
 // cut to 200 characters (the decision holds them whole); the owner's
 // relayed words stay on the decision. Overruled is the answer an
-// overruling replaced, its answer and note cut the same way.
+// overruling replaced, its answer and note cut the same way. Held says an
+// answer was held (decision.resumed: false, the hold cleared); Moved is
+// the tickets an answer or a Go moved on.
 type DecisionPayload struct {
-	DecisionID string     `json:"decision_id"`
-	Kind       string     `json:"kind"`
-	Subject    string     `json:"subject,omitempty"`
-	TicketIDs  []string   `json:"ticket_ids"`
-	Question   string     `json:"question,omitempty"`
-	Answer     string     `json:"answer,omitempty"`
-	Approved   bool       `json:"approved,omitempty"`
-	Relayed    bool       `json:"relayed,omitempty"`
-	RelayedBy  string     `json:"relayed_by,omitempty"`
-	Overruled  *Overruled `json:"overruled,omitempty"`
+	DecisionID string        `json:"decision_id"`
+	Kind       string        `json:"kind"`
+	Subject    string        `json:"subject,omitempty"`
+	TicketIDs  []string      `json:"ticket_ids"`
+	Question   string        `json:"question,omitempty"`
+	Answer     string        `json:"answer,omitempty"`
+	Approved   bool          `json:"approved,omitempty"`
+	Relayed    bool          `json:"relayed,omitempty"`
+	RelayedBy  string        `json:"relayed_by,omitempty"`
+	Overruled  *Overruled    `json:"overruled,omitempty"`
+	Held       bool          `json:"held"`
+	Moved      []MovedTicket `json:"moved,omitempty"`
 }
 
 // Overruled is a ruling's answer before an overruling: who gave it (an
@@ -560,41 +567,11 @@ func (c *Core) AnswerDecision(ctx context.Context, owner, decisionID string, a A
 		if err != nil {
 			return notFound(err, "get decision")
 		}
-		who, err := q.GetActor(ctx, owner)
+		by, err := answerer(ctx, q, owner, d, a)
 		if err != nil {
-			return notFound(err, "get answerer")
+			return err
 		}
-		if !IsOwner(who) {
-			return invalid("answer", "Only the owner answers a decision; relay the owner's answer with their words.")
-		}
-		if a.RelayedBy == "" && OriginFrom(ctx).Surface == SurfaceMCP {
-			return invalid("agent", "Run vaquero mcp with --agent NAME to relay the owner's answer.")
-		}
-		p, err := q.GetProject(ctx, d.ProjectID)
-		if err != nil {
-			return fmt.Errorf("get project: %w", err)
-		}
-		if p.ArchivedAt.Valid {
-			return invalid("project", "Restore this project to record decisions in it.")
-		}
-		words := strings.TrimSpace(norm.NFC.String(a.Words))
-		var relayer gen.Actor
-		if a.RelayedBy != "" {
-			relayer, err = q.GetActor(ctx, a.RelayedBy)
-			if err != nil {
-				return notFound(err, "get relayer")
-			}
-			if relayer.Kind != "agent" {
-				return invalid("relayed_by", "Only an agent relays the owner's answer.")
-			}
-			f := fields{}
-			words = checked(f, "words", words, MaxDecisionText, "Quote the owner's answer when relaying it.", "Keep the owner's words under 20,000 characters.")
-			if err := f.err(); err != nil {
-				return err
-			}
-		} else if words != "" {
-			return invalid("words", "Only a relayed answer quotes the owner's words.")
-		}
+		who, p, relayer, words := by.who, by.project, by.relayer, by.words
 		switch {
 		case d.State == "withdrawn":
 			return invalid("decision", "This decision was withdrawn.")
@@ -615,6 +592,20 @@ func (c *Core) AnswerDecision(ctx context.Context, owner, decisionID string, a A
 				return err
 			}
 		}
+		// The step (VAQ-222): an answer the pair applies to moves on, or
+		// holds; elsewhere it can't hold. Free text never approves, so it
+		// has no step on an approval.
+		var step Step
+		if d.Kind != DecisionApproval || index >= 0 {
+			tickets, err := stepTickets(ctx, q, d.ID)
+			if err != nil {
+				return err
+			}
+			step = StepFor(d, p.Workflow == 1, answer, tickets)
+		}
+		if a.Hold && !step.Applies {
+			return invalid("hold", "Only an answer that moves something on can be held.")
+		}
 		ids, err := q.ListDecisionTicketIDs(ctx, d.ID)
 		if err != nil {
 			return fmt.Errorf("decision tickets: %w", err)
@@ -622,6 +613,7 @@ func (c *Core) AnswerDecision(ctx context.Context, owner, decisionID string, a A
 		pl := DecisionPayload{
 			DecisionID: d.ID, Kind: d.Kind, Subject: d.Subject, TicketIDs: nonNil(ids),
 			Question: units.Clip(d.Question, decisionPayloadClip), Answer: units.Clip(answer, decisionPayloadClip),
+			Held: a.Hold,
 		}
 		if a.RelayedBy != "" {
 			pl.Relayed, pl.RelayedBy = true, relayer.Name
@@ -633,11 +625,20 @@ func (c *Core) AnswerDecision(ctx context.Context, owner, decisionID string, a A
 		d.State, d.Answer, d.AnswerNote = "answered", answer, note
 		d.AnsweredBy, d.AnsweredAt = nullString(who.ID), nullString(now)
 		d.RelayedBy, d.RelayedWords = nullString(a.RelayedBy), words
+		d.Held = 0
+		if a.Hold {
+			d.Held = 1
+		}
 		if err := q.AnswerDecision(ctx, gen.AnswerDecisionParams{
 			Answer: d.Answer, AnswerNote: d.AnswerNote, AnsweredBy: d.AnsweredBy, AnsweredAt: d.AnsweredAt,
-			RelayedBy: d.RelayedBy, RelayedWords: d.RelayedWords, ID: d.ID,
+			RelayedBy: d.RelayedBy, RelayedWords: d.RelayedWords, Held: d.Held, ID: d.ID,
 		}); err != nil {
 			return fmt.Errorf("answer decision: %w", err)
+		}
+		if !a.Hold && len(step.Move) > 0 {
+			if pl.Moved, err = moveOn(ctx, q, step.Move, now); err != nil {
+				return err
+			}
 		}
 		if d.Kind == DecisionApproval && approves(opts, index) {
 			pl.Approved = true
@@ -648,6 +649,112 @@ func (c *Core) AnswerDecision(ctx context.Context, owner, decisionID string, a A
 			}
 		}
 		return c.emit(ctx, q, who.ID, EvDecisionAnswered, d.ProjectID, decisionEvent(ids), pl)
+	})
+	if err != nil {
+		return gen.Decision{}, err
+	}
+	return d, nil
+}
+
+// answering is who answers a decision, checked by answerer.
+type answering struct {
+	who, relayer gen.Actor // relayer is zero for a direct answer
+	project      gen.Project
+	words        string // the owner's words, relayed
+}
+
+// answerer checks that owner may answer d (or Go on it) with a's relay
+// fields: only the owner answers, directly or relayed by an agent quoting
+// the owner's words; through MCP an answer is always relayed; an archived
+// project takes none.
+func answerer(ctx context.Context, q *gen.Queries, owner string, d gen.Decision, a Answer) (answering, error) {
+	var out answering
+	who, err := q.GetActor(ctx, owner)
+	if err != nil {
+		return out, notFound(err, "get answerer")
+	}
+	if !IsOwner(who) {
+		return out, invalid("answer", "Only the owner answers a decision; relay the owner's answer with their words.")
+	}
+	if a.RelayedBy == "" && OriginFrom(ctx).Surface == SurfaceMCP {
+		return out, invalid("agent", "Run vaquero mcp with --agent NAME to relay the owner's answer.")
+	}
+	p, err := q.GetProject(ctx, d.ProjectID)
+	if err != nil {
+		return out, fmt.Errorf("get project: %w", err)
+	}
+	if p.ArchivedAt.Valid {
+		return out, invalid("project", "Restore this project to record decisions in it.")
+	}
+	words := strings.TrimSpace(norm.NFC.String(a.Words))
+	var relayer gen.Actor
+	if a.RelayedBy != "" {
+		relayer, err = q.GetActor(ctx, a.RelayedBy)
+		if err != nil {
+			return out, notFound(err, "get relayer")
+		}
+		if relayer.Kind != "agent" {
+			return out, invalid("relayed_by", "Only an agent relays the owner's answer.")
+		}
+		f := fields{}
+		words = checked(f, "words", words, MaxDecisionText, "Quote the owner's answer when relaying it.", "Keep the owner's words under 20,000 characters.")
+		if err := f.err(); err != nil {
+			return out, err
+		}
+	} else if words != "" {
+		return out, invalid("words", "Only a relayed answer quotes the owner's words.")
+	}
+	return answering{who: who, relayer: relayer, project: p, words: words}, nil
+}
+
+// GoDecision resumes a held decision (VAQ-222): it clears the hold and
+// takes the step as things stand now, so a question moves only the
+// tickets StepFor still finds in a backlog status (those the owner moved
+// meanwhile are left alone), and an approval writes nothing more. Only
+// a's RelayedBy and Words are read, under the answer's rules (answerer).
+// A decision that isn't answered and held is refused. One
+// decision.resumed event, its moves in the payload.
+func (c *Core) GoDecision(ctx context.Context, owner, decisionID string, a Answer) (gen.Decision, error) {
+	var d gen.Decision
+	err := c.tx(ctx, func(q *gen.Queries) error {
+		var err error
+		d, err = q.GetDecision(ctx, decisionID)
+		if err != nil {
+			return notFound(err, "get decision")
+		}
+		by, err := answerer(ctx, q, owner, d, Answer{RelayedBy: a.RelayedBy, Words: a.Words})
+		if err != nil {
+			return err
+		}
+		if d.State != "answered" || d.Held != 1 {
+			return invalid("decision", "That isn't on hold.")
+		}
+		tickets, err := stepTickets(ctx, q, d.ID)
+		if err != nil {
+			return err
+		}
+		step := StepFor(d, by.project.Workflow == 1, d.Answer, tickets)
+		if err := q.ResumeDecision(ctx, d.ID); err != nil {
+			return fmt.Errorf("resume decision: %w", err)
+		}
+		d.Held = 0
+		ids, err := q.ListDecisionTicketIDs(ctx, d.ID)
+		if err != nil {
+			return fmt.Errorf("decision tickets: %w", err)
+		}
+		pl := DecisionPayload{
+			DecisionID: d.ID, Kind: d.Kind, Subject: d.Subject, TicketIDs: nonNil(ids),
+			Question: units.Clip(d.Question, decisionPayloadClip), Answer: units.Clip(d.Answer, decisionPayloadClip),
+		}
+		if a.RelayedBy != "" {
+			pl.Relayed, pl.RelayedBy = true, by.relayer.Name
+		}
+		if d.Kind == DecisionQuestion && len(step.Move) > 0 {
+			if pl.Moved, err = moveOn(ctx, q, step.Move, timefmt.Format(c.Now())); err != nil {
+				return err
+			}
+		}
+		return c.emit(ctx, q, by.who.ID, EvDecisionResumed, d.ProjectID, decisionEvent(ids), pl)
 	})
 	if err != nil {
 		return gen.Decision{}, err

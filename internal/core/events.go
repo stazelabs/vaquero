@@ -53,12 +53,17 @@ import (
 //     decision's one ticket; a decision naming several (a group approval)
 //     or none is a project event, ticket_ids naming them. A group answer is
 //     one event, however many approval rows it writes.
+//     decision.resumed is a held answer's Go (VAQ-222). held is the
+//     answer's hold (false on resumed: the hold is cleared); moved
+//     ({"ticket_id", "from_status", "to_status"}, MovedTicket) the tickets
+//     an answer or a Go moved on to Todo, written in the same transaction
+//     with no event of their own.
 //   - ticket.moved: {"from": "VAQ-7", "to": "OTH-3", "from_project",
 //     "from_project_id", "to_project", "changes"?, "sub_tickets",
 //     "ticket_ids", "open_decisions"?}, on the moved ticket in its new
 //     project. changes holds the status and milestone when the move changed
 //     their names; sub_tickets the sub-tickets that moved along
-//     (MovedTicket), ticket_ids their ids (their histories find the move
+//     (MovedSubTicket), ticket_ids their ids (their histories find the move
 //     through it); open_decisions how many open decisions naming them stay
 //     in the old project, left out when none do.
 //
@@ -107,6 +112,7 @@ const (
 	EvDecisionRuled     = "decision.ruled"
 	EvDecisionAnswered  = "decision.answered"
 	EvDecisionWithdrawn = "decision.withdrawn"
+	EvDecisionResumed   = "decision.resumed"
 	EvTicketMoved       = "ticket.moved"
 	EvRefAdded          = "ref.added"
 	EvRefRemoved        = "ref.removed"
@@ -188,7 +194,7 @@ func EventKinds() []string {
 		EvTicketClaimed, EvTicketReleased, EvClaimLapsed,
 		EvTagRenamed, EvTagMerged, EvTagDeleted,
 		EvPlanCreated, EvPlanRevised, EvTicketMoved, EvRefAdded, EvRefRemoved,
-		EvDecisionAsked, EvDecisionRuled, EvDecisionAnswered, EvDecisionWithdrawn,
+		EvDecisionAsked, EvDecisionRuled, EvDecisionAnswered, EvDecisionWithdrawn, EvDecisionResumed,
 	}
 }
 

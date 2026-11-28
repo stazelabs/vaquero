@@ -5,7 +5,8 @@
 // (one revoked), two attachments, the agent workflow on with its own tier
 // map, a ticket with a tier and a model, a change with full provenance, a
 // plan with two revisions, decisions (a ruling, and a group plan approval
-// answered by relay, with its approvals) and an MCP log row. The upgrade fixture (scripts/fixture) and the export tests use it.
+// answered by relay, with its approvals; a held question and a held merge
+// approval) and an MCP log row. The upgrade fixture (scripts/fixture) and the export tests use it.
 package coreseed
 
 import (
@@ -82,7 +83,8 @@ func Seed(ctx context.Context, c *core.Core, q *gen.Queries, store blobs.Store, 
 	if _, err := newTicket(core.TicketInput{Title: "Rewrite it in another language", StatusID: byCategory["cancelled"]}); err != nil {
 		return err
 	}
-	if _, err := newTicket(core.TicketInput{Title: "Someday: themes", StatusID: byCategory["backlog"], Priority: 4}); err != nil {
+	someday, err := newTicket(core.TicketInput{Title: "Someday: themes", StatusID: byCategory["backlog"], Priority: 4})
+	if err != nil {
 		return err
 	}
 	review, err := newTicket(core.TicketInput{Title: "Review the board styles", StatusID: byCategory["in_review"], Priority: 3})
@@ -240,6 +242,28 @@ func Seed(ctx context.Context, c *core.Core, q *gen.Queries, store blobs.Store, 
 		return err
 	}
 	if _, err := c.MoveTicketToProject(ctx, by, moving.ID, vaq.ID, 0); err != nil {
+		return err
+	}
+	// Held answers (VAQ-222): a question on the backlog ticket and a merge
+	// approval, each answered and held for a Go.
+	colour, err := c.AskDecision(ctx, agent.ID, core.DecisionInput{
+		ProjectID: vaq.ID, TicketIDs: []string{someday.ID}, Kind: core.DecisionQuestion,
+		Question: "Which colours for the themes?", Options: []core.Option{{Label: "One colour"}, {Label: "Two colours"}},
+	})
+	if err != nil {
+		return err
+	}
+	if _, err := c.AnswerDecision(ctx, by, colour.ID, core.Answer{Option: "One colour", Hold: true}); err != nil {
+		return err
+	}
+	merge, err := c.AskDecision(ctx, agent.ID, core.DecisionInput{
+		ProjectID: vaq.ID, TicketIDs: []string{review.ID}, Kind: core.DecisionApproval, Subject: "merge",
+		Question: "Merge the board styles?",
+	})
+	if err != nil {
+		return err
+	}
+	if _, err := c.AnswerDecision(ctx, by, merge.ID, core.Answer{Option: core.ApproveLabel, Hold: true}); err != nil {
 		return err
 	}
 	// Archived last: an archived project takes no new tickets or links.

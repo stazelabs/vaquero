@@ -12,7 +12,7 @@ import (
 )
 
 const listPlanApprovalAnswers = `-- name: ListPlanApprovalAnswers :many
-SELECT dt.ticket_id, d.id AS decision_id,
+SELECT dt.ticket_id, d.id AS decision_id, d.held,
        CAST(a.id IS NOT NULL AS BOOLEAN) AS approved,
        CAST(coalesce(a.requirement_hash, '') AS TEXT) AS requirement_hash,
        CAST(coalesce(a.plan_revision, 0) AS INTEGER) AS plan_revision,
@@ -29,6 +29,7 @@ ORDER BY dt.ticket_id, d.answered_at DESC, d.asked_at DESC, d.id DESC
 type ListPlanApprovalAnswersRow struct {
 	TicketID        string
 	DecisionID      string
+	Held            int64
 	Approved        bool
 	RequirementHash string
 	PlanRevision    int64
@@ -62,6 +63,7 @@ func (q *Queries) ListPlanApprovalAnswers(ctx context.Context, ids []string) ([]
 		if err := rows.Scan(
 			&i.TicketID,
 			&i.DecisionID,
+			&i.Held,
 			&i.Approved,
 			&i.RequirementHash,
 			&i.PlanRevision,

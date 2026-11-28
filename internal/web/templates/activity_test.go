@@ -118,12 +118,19 @@ func TestDecisionWording(t *testing.T) {
 		{ev(core.EvDecisionAnswered, map[string]any{"kind": "ruling", "answer": "heavy", "overruled": map[string]any{"answer": "light"}, "ticket_ids": []any{"a"}}, "VAQ-3"), "overruled a ruling on VAQ-3: heavy"},
 		{ev(core.EvDecisionWithdrawn, map[string]any{"kind": "question", "ticket_ids": []any{"a"}}, "VAQ-3"), "withdrew a question about VAQ-3"},
 		{ev(core.EvDecisionWithdrawn, map[string]any{"kind": "approval", "subject": "plan", "ticket_ids": []any{"a"}}, "VAQ-3"), "withdrew the request to approve the plan for VAQ-3"},
+		// Move on or hold (VAQ-222).
+		{ev(core.EvDecisionAnswered, map[string]any{"kind": "question", "answer": "By age", "held": false, "moved": []any{map[string]any{"ticket_id": "a", "from_status": "Backlog", "to_status": "Todo"}}, "ticket_ids": []any{"a"}}, "VAQ-3"), "answered a question about VAQ-3: By age, and moved VAQ-3 to Todo"},
+		{ev(core.EvDecisionAnswered, map[string]any{"kind": "question", "answer": "By age", "moved": []any{map[string]any{"ticket_id": "a", "to_status": "Todo"}, map[string]any{"ticket_id": "b", "to_status": "Todo"}}, "ticket_ids": []any{"a", "b"}}, ""), "answered a question about 2 tickets in VAQ: By age, and moved 2 tickets to Todo"},
+		{ev(core.EvDecisionAnswered, map[string]any{"kind": "question", "answer": "By age", "held": true, "ticket_ids": []any{"a"}}, "VAQ-3"), "answered a question about VAQ-3: By age, and held it"},
+		{ev(core.EvDecisionAnswered, map[string]any{"kind": "approval", "subject": "plan", "answer": "Approve", "approved": true, "held": true, "ticket_ids": []any{"a"}}, "VAQ-3"), "approved the plan for VAQ-3, and held it"},
+		{ev(core.EvDecisionResumed, map[string]any{"kind": "question", "answer": "By age", "moved": []any{map[string]any{"ticket_id": "a", "from_status": "Backlog", "to_status": "Todo"}}, "ticket_ids": []any{"a"}}, "VAQ-3"), "resumed a question about VAQ-3, and moved VAQ-3 to Todo"},
+		{ev(core.EvDecisionResumed, map[string]any{"kind": "approval", "subject": "release", "answer": "Approve", "relayed": true, "relayed_by": "builder", "ticket_ids": []any{"a"}}, "VAQ-3"), "resumed the approval of a release for VAQ-3 (relayed by builder)"},
 	} {
 		if got := EventSentence(c.e); got != c.want {
 			t.Errorf("got %q, want %q", got, c.want)
 		}
 	}
-	if EventIcon(core.EvDecisionAnswered) != "decision" {
+	if EventIcon(core.EvDecisionAnswered) != "decision" || EventIcon(core.EvDecisionResumed) != "decision" {
 		t.Error("icon")
 	}
 }
