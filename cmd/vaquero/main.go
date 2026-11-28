@@ -63,6 +63,7 @@ agents:
   unclaim      give up your claim
   decisions    list questions, rulings and approvals
   decision     show, ask, rule on, answer or withdraw a decision
+  wait         wait until decisions are answered or a ticket is ready
   mcp          an MCP server on standard input and output, for agent clients
   sessions     list the live agent sessions (--all adds those ended today)
   session      doing TEXT: say what this session is doing; hook: for agent hooks
