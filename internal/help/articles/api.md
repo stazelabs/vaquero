@@ -133,6 +133,20 @@ Agents take work from the ready queue and hold it with a claim that expires unle
 | `POST /api/v1/tickets/{ticket}/heartbeat` | `{"lease_minutes"}`, optional: extends your claim from now |
 | `POST /api/v1/tickets/{ticket}/unclaim` | Nothing; gives up your claim, keeping the status and assignee |
 
+## Agent sessions
+
+A session is one coding agent at work: `vaquero mcp` registers it when the agent starts, touches it while it runs and ends it when the agent stops ([Agent sessions](/help/agents-and-claims#agent-sessions) explains them). A session belongs to the actor that started it; a session not touched for 2 minutes lapses.
+
+A request joins a session by sending its id in `Vaquero-Session`, or, on this machine, its process's ancestors in `Vaquero-Ancestors` (process ids, nearest first, comma-separated, at most 64): the session is the acting actor's live session whose agent process is the nearest of them. A header naming another actor's session, an ended one, or nothing live is ignored. A change made in a session records the session's name in its `meta` as `session`, and a claim made in one names it.
+
+| Request | Body or query |
+|---|---|
+| `GET /api/v1/sessions` | The live sessions, oldest first, each with `id`, `name` (the agent's name, then `claude-2` and so on while another live session holds it), `actor`, `harness`, `model`, `worktree`, `branch`, `project` (the project whose repository is the session's, or `null`), `started_at`, `seen_at`, `ended_at`, `waiting` (`input`, `permission`, `decision` or empty), `waiting_on` (decision ids), `doing`, `claims` (the keys of the tickets claimed in it) and `shared_with` (the other live sessions in its worktree, or on its branch of the same repository). `all=1` adds the sessions that ended in the last day |
+| `POST /api/v1/sessions` | `{"harness", "model", "harness_pid", "worktree", "repo_root", "branch"}`, each optional: starts a session acting as you. `201` with `{"session": {...}, "shared": [{"session", "branch", "worktree"}]}`, the other live sessions sharing its worktree or branch |
+| `POST /api/v1/sessions/{id}/touch` | `{"waiting", "waiting_on", "doing"}`, each optional: a sign of life, with what the session waits on and is doing (`doing` at most 120 characters). The id `current` is the request's own session; outside one it is `422` with code `no_session`. A session that ended or lapsed is `404`: start a new one. A touch records no change in the history |
+| `DELETE /api/v1/sessions/{id}` | Ends the session; `204`, also when it had ended already |
+| `POST /api/v1/sessions/hook` | A coding agent's hook input, as its hooks send it, with `Vaquero-Ancestors`; always `200` with `{"matched", "context"}`. `vaquero session hook` sends it; see [Agent sessions](/help/agents-and-claims#agent-sessions) |
+
 ## Decisions
 
 A [decision](/help/agent-workflow#decisions) is a question for the owner, a ruling an agent made, or an approval of a plan, a merge or a release. Only the owner answers one. A request acting as an agent (your token with `Vaquero-Agent`) that answers is relaying the owner's answer, given in conversation: it must quote the owner in `words`, or it is `422` on `words`. Without the header, the owner answers directly, and `words` is refused; a direct answer comes from the command line or the API, never through MCP, where an answer is always relayed by the agent `vaquero mcp --agent NAME` names.
@@ -198,6 +212,7 @@ Every refusal has the same shape:
 | 500 | `server_error` | Something broke on the server; its log has the details |
 | 500 | `missing_file` | An export found an attachment whose file is missing from storage; `message` names it and its ticket |
 | 500 | `damaged_file` | An export found an attachment whose file in storage isn't the size its record says; `message` names it and its ticket |
+| 422 | `no_session` | A call for the request's own session (`/sessions/current/touch`) came from outside a session |
 | 422 | `export_too_large` | An export's `export.json` would be larger than 256 MB, more than `vaquero import` reads; nothing is sent |
 
 On a `409`, read `current`, decide, and send again with its `version`. See [Editing and conflicts](/help/editing-and-conflicts).

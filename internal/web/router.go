@@ -52,12 +52,16 @@ func NewRouter(d handlers.Deps) http.Handler {
 		Local: d.Cfg.Mode == config.ModeLocal, OwnerID: d.Actor.ID, Agent: d.Core.EnsureAgent})
 	apiRoutes := chi.NewRouter()
 	apiRoutes.Route("/api/v1", func(r chi.Router) { mountAPI(r, d) })
+	// After the token: the request's agent session (Vaquero-Session, or in
+	// local mode Vaquero-Ancestors), only ever the acting actor's, joins its
+	// origin (run Y).
+	session := handlers.SessionOrigin(d)
 	r.Route("/api/v1", func(r chi.Router) {
-		r.Use(middleware.APIHeaders, auth)
+		r.Use(middleware.APIHeaders, auth, session)
 		mountAPI(r, d)
 	})
 	r.Route("/mcp", func(r chi.Router) {
-		r.Use(middleware.APIHeaders, auth)
+		r.Use(middleware.APIHeaders, auth, session)
 		r.MethodNotAllowed(handlers.APIMethodNotAllowed)
 		r.Post("/", mcpserver.Handler(apiRoutes, d.Logger, d.MCPCalls, d.Now).ServeHTTP)
 	})
@@ -239,6 +243,11 @@ func mountAPI(r chi.Router, d handlers.Deps) {
 	r.Delete("/links/{id}", handlers.APILinkDelete(d))
 	r.Post("/tickets/{ticket}/refs", handlers.APIRefCreate(d))
 	r.Delete("/tickets/{ticket}/refs/{id}", handlers.APIRefDelete(d))
+	r.Get("/sessions", handlers.APISessions(d))
+	r.Post("/sessions", handlers.APISessionStart(d))
+	r.Post("/sessions/hook", handlers.APISessionHook(d))
+	r.Post("/sessions/{id}/touch", handlers.APISessionTouch(d))
+	r.Delete("/sessions/{id}", handlers.APISessionEnd(d))
 	r.Get("/tokens", handlers.APITokens(d))
 	r.Post("/tokens", handlers.APITokenCreate(d))
 	r.Post("/tokens/{prefix}/revoke", handlers.APITokenRevoke(d))

@@ -80,6 +80,21 @@ func TestSweepEndsLapsedSessions(t *testing.T) {
 	if got, _ := d.RQ.GetSession(bg, started.Session.ID); !got.EndedAt.Valid {
 		t.Fatal("a lapsed session is still live")
 	}
+	// Ended sessions are kept for KeepSessions, then deleted.
+	now = now.Add(sweep.KeepSessions - time.Second)
+	if _, err := s.Tick(bg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.RQ.GetSession(bg, started.Session.ID); err != nil {
+		t.Fatalf("pruned too soon: %v", err)
+	}
+	now = now.Add(2 * time.Second)
+	if _, err := s.Tick(bg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.RQ.GetSession(bg, started.Session.ID); err == nil {
+		t.Fatal("an old ended session is kept")
+	}
 }
 
 func TestSweeperStartStop(t *testing.T) {

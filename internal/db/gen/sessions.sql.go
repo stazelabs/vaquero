@@ -8,6 +8,7 @@ package gen
 import (
 	"context"
 	"database/sql"
+	"strings"
 )
 
 const endSession = `-- name: EndSession :exec
@@ -201,11 +202,220 @@ func (q *Queries) ListRepoProjects(ctx context.Context) ([]ListRepoProjectsRow, 
 	return items, nil
 }
 
+const listSessionClaims = `-- name: ListSessionClaims :many
+SELECT t.claim_session_id AS session_id, p.key AS project_key, t.number
+FROM tickets t JOIN projects p ON p.id = t.project_id
+WHERE t.claim_session_id IN (/*SLICE:ids*/?) AND t.claimed_by IS NOT NULL AND t.claim_expires_at > ?2
+ORDER BY p.key, t.number
+`
+
+type ListSessionClaimsParams struct {
+	Ids []sql.NullString
+	Now sql.NullString
+}
+
+type ListSessionClaimsRow struct {
+	SessionID  sql.NullString
+	ProjectKey string
+	Number     int64
+}
+
+// The live claims taken in some sessions, by ticket key.
+func (q *Queries) ListSessionClaims(ctx context.Context, arg ListSessionClaimsParams) ([]ListSessionClaimsRow, error) {
+	query := listSessionClaims
+	var queryParams []interface{}
+	if len(arg.Ids) > 0 {
+		for _, v := range arg.Ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(arg.Ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	queryParams = append(queryParams, arg.Now)
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSessionClaimsRow{}
+	for rows.Next() {
+		var i ListSessionClaimsRow
+		if err := rows.Scan(&i.SessionID, &i.ProjectKey, &i.Number); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSessions = `-- name: ListSessions :many
+SELECT s.id, s.name, s.actor_id, s.harness, s.model, s.harness_pid, s.worktree, s.repo_root, s.branch, s.project_id, s.started_at, s.seen_at, s.ended_at, s.waiting, s.waiting_on, s.doing, s.changed_at, a.name AS actor_name, a.display_name AS actor_display_name, COALESCE(p.key, '') AS project_key
+FROM sessions s
+JOIN actors a ON a.id = s.actor_id
+LEFT JOIN projects p ON p.id = s.project_id
+WHERE s.id = CAST(?1 AS TEXT)
+   OR (CAST(?1 AS TEXT) = ''
+       AND ((s.ended_at IS NULL AND s.seen_at > ?2)
+         OR (CAST(?3 AS INTEGER) = 1 AND (s.ended_at IS NULL OR s.ended_at >= ?4))))
+ORDER BY s.started_at, s.id
+`
+
+type ListSessionsParams struct {
+	OnlyID     string
+	LiveAfter  string
+	WithEnded  int64
+	EndedAfter sql.NullString
+}
+
+type ListSessionsRow struct {
+	ID               string
+	Name             string
+	ActorID          string
+	Harness          string
+	Model            string
+	HarnessPid       int64
+	Worktree         string
+	RepoRoot         string
+	Branch           string
+	ProjectID        sql.NullString
+	StartedAt        string
+	SeenAt           string
+	EndedAt          sql.NullString
+	Waiting          string
+	WaitingOn        string
+	Doing            string
+	ChangedAt        string
+	ActorName        string
+	ActorDisplayName string
+	ProjectKey       string
+}
+
+// The live sessions, and with with_ended those ended since ended_after
+// (and any past its lapse not yet swept), oldest start first; with only_id,
+// that one session whatever its state.
+func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]ListSessionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSessions,
+		arg.OnlyID,
+		arg.LiveAfter,
+		arg.WithEnded,
+		arg.EndedAfter,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSessionsRow{}
+	for rows.Next() {
+		var i ListSessionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.ActorID,
+			&i.Harness,
+			&i.Model,
+			&i.HarnessPid,
+			&i.Worktree,
+			&i.RepoRoot,
+			&i.Branch,
+			&i.ProjectID,
+			&i.StartedAt,
+			&i.SeenAt,
+			&i.EndedAt,
+			&i.Waiting,
+			&i.WaitingOn,
+			&i.Doing,
+			&i.ChangedAt,
+			&i.ActorName,
+			&i.ActorDisplayName,
+			&i.ProjectKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSessionsByPIDs = `-- name: ListSessionsByPIDs :many
+SELECT id, name, actor_id, harness_pid, started_at FROM sessions
+WHERE ended_at IS NULL AND seen_at > ?1 AND harness_pid > 0
+  AND harness_pid IN (/*SLICE:pids*/?)
+ORDER BY started_at DESC, id DESC
+`
+
+type ListSessionsByPIDsParams struct {
+	LiveAfter string
+	Pids      []int64
+}
+
+type ListSessionsByPIDsRow struct {
+	ID         string
+	Name       string
+	ActorID    string
+	HarnessPid int64
+	StartedAt  string
+}
+
+// The live sessions whose harness pid is among a caller's ancestors
+// (ruling Y-R2), newest first; the caller picks by actor and position.
+func (q *Queries) ListSessionsByPIDs(ctx context.Context, arg ListSessionsByPIDsParams) ([]ListSessionsByPIDsRow, error) {
+	query := listSessionsByPIDs
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.LiveAfter)
+	if len(arg.Pids) > 0 {
+		for _, v := range arg.Pids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:pids*/?", strings.Repeat(",?", len(arg.Pids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:pids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSessionsByPIDsRow{}
+	for rows.Next() {
+		var i ListSessionsByPIDsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.ActorID,
+			&i.HarnessPid,
+			&i.StartedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSharedSessions = `-- name: ListSharedSessions :many
 SELECT id, name, actor_id, harness, model, harness_pid, worktree, repo_root, branch, project_id, started_at, seen_at, ended_at, waiting, waiting_on, doing, changed_at FROM sessions
 WHERE ended_at IS NULL AND id <> ?1
   AND ((?2 <> '' AND worktree = ?2)
-    OR (?3 <> '' AND repo_root = ?4 AND branch = ?3))
+    OR (?3 <> '' AND ?4 <> '' AND repo_root = ?4 AND branch = ?3))
 ORDER BY started_at, id
 `
 
@@ -213,11 +423,13 @@ type ListSharedSessionsParams struct {
 	ID       string
 	Worktree interface{}
 	Branch   interface{}
-	RepoRoot string
+	RepoRoot interface{}
 }
 
 // The other live sessions in the same worktree, or on the same branch of
-// the same repo (ruling Y-R9): reported, never refused.
+// the same repo (ruling Y-R9): reported, never refused. The branch arm
+// needs a repo root on both sides: two sessions outside any repo share
+// nothing however their branches read.
 func (q *Queries) ListSharedSessions(ctx context.Context, arg ListSharedSessionsParams) ([]Session, error) {
 	rows, err := q.db.QueryContext(ctx, listSharedSessions,
 		arg.ID,
@@ -262,6 +474,98 @@ func (q *Queries) ListSharedSessions(ctx context.Context, arg ListSharedSessions
 		return nil, err
 	}
 	return items, nil
+}
+
+const listSharingSessions = `-- name: ListSharingSessions :many
+SELECT id, name, actor_id, harness, model, harness_pid, worktree, repo_root, branch, project_id, started_at, seen_at, ended_at, waiting, waiting_on, doing, changed_at FROM sessions
+WHERE ended_at IS NULL AND seen_at > ?1
+  AND ((?2 <> '' AND worktree = ?2)
+    OR (?3 <> '' AND ?4 <> '' AND repo_root = ?4 AND branch = ?3))
+ORDER BY started_at, id
+`
+
+type ListSharingSessionsParams struct {
+	LiveAfter string
+	Worktree  interface{}
+	Branch    interface{}
+	RepoRoot  interface{}
+}
+
+// The live sessions in a worktree, or on a branch of a repo (a hook's
+// SessionStart, before its own session may have registered): the caller
+// leaves out its own by harness pid.
+func (q *Queries) ListSharingSessions(ctx context.Context, arg ListSharingSessionsParams) ([]Session, error) {
+	rows, err := q.db.QueryContext(ctx, listSharingSessions,
+		arg.LiveAfter,
+		arg.Worktree,
+		arg.Branch,
+		arg.RepoRoot,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Session{}
+	for rows.Next() {
+		var i Session
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.ActorID,
+			&i.Harness,
+			&i.Model,
+			&i.HarnessPid,
+			&i.Worktree,
+			&i.RepoRoot,
+			&i.Branch,
+			&i.ProjectID,
+			&i.StartedAt,
+			&i.SeenAt,
+			&i.EndedAt,
+			&i.Waiting,
+			&i.WaitingOn,
+			&i.Doing,
+			&i.ChangedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pruneSessions = `-- name: PruneSessions :execrows
+DELETE FROM sessions WHERE ended_at IS NOT NULL AND ended_at < ?
+`
+
+// Ended sessions past keeping; a claim's session reference is set NULL.
+func (q *Queries) PruneSessions(ctx context.Context, endedAt sql.NullString) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pruneSessions, endedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const sessionsMark = `-- name: SessionsMark :one
+SELECT CAST(CAST(COUNT(*) AS TEXT) || '|' || COALESCE(MAX(changed_at), '') || '|' || COALESCE(MAX(started_at), '') || '|' || COALESCE(MAX(ended_at), '') AS TEXT) AS mark
+FROM sessions
+`
+
+// What the live stream compares to wake pages on a session change that
+// wrote no event (a touch that changed waiting or doing): the count and
+// the newest change, start and end.
+func (q *Queries) SessionsMark(ctx context.Context) (string, error) {
+	row := q.db.QueryRowContext(ctx, sessionsMark)
+	var mark string
+	err := row.Scan(&mark)
+	return mark, err
 }
 
 const setClaimSession = `-- name: SetClaimSession :exec

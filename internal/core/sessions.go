@@ -392,3 +392,19 @@ func (c *Core) claimSession(ctx context.Context, q *gen.Queries, by string) (str
 	}
 	return s.ID, nil
 }
+
+// PruneSessions deletes the sessions that ended before before and returns
+// how many. Like the MCP log's pruning it writes no event: a session is
+// presence, and its start and end were each recorded when they happened.
+// A claim that still names one has its session reference cleared.
+func (c *Core) PruneSessions(ctx context.Context, before time.Time) (int64, error) {
+	var n int64
+	err := c.tx(ctx, func(q *gen.Queries) error {
+		var err error
+		if n, err = q.PruneSessions(ctx, nullString(timefmt.Format(before))); err != nil {
+			return fmt.Errorf("prune sessions: %w", err)
+		}
+		return nil
+	})
+	return n, err
+}

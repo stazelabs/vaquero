@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"net/http/cookiejar"
@@ -143,6 +144,8 @@ type Client struct {
 	base string
 	// Agent, when set, is sent as Vaquero-Agent on API requests.
 	Agent string
+	// Header holds more headers for API requests (Vaquero-Session, say).
+	Header http.Header
 }
 
 // Client returns a new client with its own cookie jar (so a toast set on a
@@ -233,6 +236,7 @@ func (c *Client) API(method, path, token string, body any) *Response {
 	if c.Agent != "" {
 		req.Header.Set("Vaquero-Agent", c.Agent)
 	}
+	maps.Copy(req.Header, c.Header)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

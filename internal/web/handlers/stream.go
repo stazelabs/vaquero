@@ -16,7 +16,10 @@ var streamPing = 25 * time.Second
 // Stream is GET /events/stream: server-sent events announcing that the
 // tracker changed. Every Deps.StreamPoll it reads the newest event sequence
 // number and, when it rose, sends "event: change" with the sequence as its
-// id. Pages refresh their content on it. When a new MCP call was logged it
+// id. Pages refresh their content on it. A change to the agent sessions
+// that wrote no event (a touch that changed what a session waits on or is
+// doing: SessionsMark moved) sends "event: change" without an id (run Y,
+// ruling Y-R4). When a new MCP call was logged it
 // sends "event: mcp", which only the MCP activity page follows.
 //
 // A stream starts from the sequence its client last saw: the Last-Event-ID
@@ -42,6 +45,11 @@ func Stream(d Deps) http.HandlerFunc {
 		}
 		seen, known := streamSince(r)
 		lastCall, err := d.R.NewestMCPCall(ctx)
+		if err != nil {
+			serverError(w, r, d, err)
+			return
+		}
+		lastMark, err := d.R.SessionsMark(ctx)
 		if err != nil {
 			serverError(w, r, d, err)
 			return
@@ -81,10 +89,24 @@ func Stream(d Deps) http.HandlerFunc {
 			if err != nil {
 				return
 			}
+			mark, err := d.R.SessionsMark(ctx)
+			if err != nil {
+				return
+			}
 			switch {
 			case seq > last:
-				last, quiet = seq, 0
+				last, lastMark, quiet = seq, mark, 0
 				_, err = fmt.Fprintf(w, "id: %d\nevent: change\ndata: %d\n\n", seq, seq)
+				if err == nil && call > lastCall {
+					lastCall = call
+					_, err = fmt.Fprint(w, "event: mcp\ndata: 1\n\n")
+				}
+			case mark != lastMark:
+				// A session changed without an event (a touch that changed
+				// what it waits on or does): a change with no id, since the
+				// sequence didn't move.
+				lastMark, quiet = mark, 0
+				_, err = fmt.Fprint(w, "event: change\ndata: session\n\n")
 				if err == nil && call > lastCall {
 					lastCall = call
 					_, err = fmt.Fprint(w, "event: mcp\ndata: 1\n\n")

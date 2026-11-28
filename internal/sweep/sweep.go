@@ -1,7 +1,8 @@
 // Package sweep is the background ticker of a running server: every
 // Every it ends lapsed claims (core.ExpireClaims), then agent sessions
 // untouched for core.SessionLapse (core.ExpireSessions), deletes MCP activity
-// older than KeepMCPCalls, and deletes orphaned attachment objects older
+// older than KeepMCPCalls and sessions ended longer than KeepSessions ago
+// (core.PruneSessions, no event), and deletes orphaned attachment objects older
 // than OrphanAge (an upload stores its bytes before core writes the row, so
 // a younger object may be one in flight): bytes under this instance's
 // attachments/{instance}/ prefix that no attachments row names, and
@@ -39,6 +40,8 @@ const (
 	Every = 30 * time.Second
 	// KeepMCPCalls is how long the MCP activity log keeps a call.
 	KeepMCPCalls = 30 * 24 * time.Hour
+	// KeepSessions is how long an ended agent session is kept.
+	KeepSessions = 30 * 24 * time.Hour
 	// OrphanAge is how old an unreferenced attachment object must be
 	// before the sweep deletes it.
 	OrphanAge = time.Hour
@@ -79,6 +82,9 @@ func (s *Sweeper) Tick(ctx context.Context) (int, error) {
 		return n, err
 	}
 	if _, err := gen.New(s.DB).PruneMCPCalls(ctx, timefmt.Format(s.Now().Add(-KeepMCPCalls))); err != nil {
+		return n, err
+	}
+	if _, err := s.Core.PruneSessions(ctx, s.Now().Add(-KeepSessions)); err != nil {
 		return n, err
 	}
 	if err := s.deleteOrphans(ctx); err != nil {

@@ -41,6 +41,26 @@ Vaquero checks for lapsed claims every 30 seconds. A lapsed ticket that is still
 
 Moving a ticket to done or cancelled ends its claim straight away, so finished work never lapses back.
 
+## Agent sessions
+
+A session is one coding agent at work. When the agent's client starts `vaquero mcp`, the bridge registers a session: the agent's name (`claude`, then `claude-2` and so on while another live session holds it), the client and model, the folder's worktree, its repository and the branch checked out. It touches the session every 30 seconds and on each call, and ends it when the client stops. A session that isn't touched for 2 minutes lapses. Starting, ending and lapsing each show in the history; a touch doesn't. A claim made through the session names it, and each change records the session's name.
+
+`vaquero sessions` lists the live sessions (`--all` adds those that ended in the last day) with their agent, branch, worktree, project, what each waits on, what it says it is doing, and SHARED when another live session works in the same worktree or on the same branch of the same repository. An agent says what it is doing with `vaquero session doing TEXT` (at most 120 characters), which finds its session through the processes it runs in, or with the `set_doing` tool.
+
+### Hooks
+
+A coding agent's hooks keep its session's state current by running `vaquero session hook`, which reads the hook's input on standard input and sends it to the server with the hook's process ancestry, so the server finds the session the hook runs in:
+
+| Hook | Effect |
+|---|---|
+| `SessionStart` | When another live session shares this worktree, or this branch of the repository, prints a note saying which, as context for the agent. The agent then stops and asks you in the terminal whether to continue or stop before it claims a ticket, edits files or creates a branch |
+| `Stop`, and `Notification` of type `idle_prompt` | Waiting for your input |
+| `Notification` of type `permission_prompt` | Waiting for a permission |
+| `UserPromptSubmit`, `PostToolUse` | Working again |
+| `SessionEnd` | Ends the session |
+
+The command never fails its session: it always exits 0 within 2 seconds, prints nothing but `SessionStart`'s note, and never starts a server (with none running it does nothing). Set `VAQUERO_DEBUG=1` to see why a hook did nothing, on standard error.
+
 ## On the board
 
 A claimed card shows who holds it, with a robot for an agent, and how long its lease has left ("12 min left"), counting down as you watch. When a claim lapses the card moves back to where it came from on its own. Claimed tickets are never marked Ready. The board's Agents filter shows the tickets assigned to agents.
