@@ -21,7 +21,12 @@ func TestWorkThisSteps(t *testing.T) {
 	rd := func(reason, action, epic string) *readiness.Readiness {
 		return &readiness.Readiness{Reasons: []string{reason}, Action: action, Epic: epic}
 	}
-	todo := ticketFacts{Key: "VAQ-2", Category: "todo", Workflow: true}
+	todo := ticketFacts{Key: "VAQ-2", Category: "todo", Workflow: true, Plannable: true}
+	// shut is a ticket whose plan target the queue leaves out: ListPlanTargets
+	// decides which (TestTicketPageWorkThisPlansOnlyTheQueue holds each).
+	shut := todo
+	shut.Plannable = false
+	epicChanged := rd(readiness.EpicChanged("VAQ-1's description"), readiness.ActionAskAgain, "VAQ-1")
 	ready := ticketFacts{Key: "VAQ-2", Category: "todo", Workflow: true, Ready: true}
 	off := ticketFacts{Key: "VAQ-2", Category: "todo"}
 	building := ticketFacts{Key: "VAQ-2", Category: "in_progress", Workflow: true}
@@ -47,6 +52,12 @@ func TestWorkThisSteps(t *testing.T) {
 			templates.WorkPlan, "/mcp__vaquero__plan VAQ-2", "vaquero workflow plan --ticket VAQ-2"},
 		{"epic changed", todo, rd(readiness.EpicChanged("VAQ-1's description"), readiness.ActionAskAgain, "VAQ-1"), nil,
 			templates.WorkPlan, "/mcp__vaquero__plan VAQ-1", "vaquero workflow plan --ticket VAQ-1"},
+		{"target has an open plan approval", shut, rd(readiness.AskForApproval, readiness.ActionAsk, ""), nil, "", "", ""},
+		{"target has an open question", shut, rd(readiness.AskForApproval, readiness.ActionAsk, ""), nil, "", "", ""},
+		{"target assigned", shut, rd(readiness.Changed("its description"), readiness.ActionAskAgain, ""), nil, "", "", ""},
+		{"target claimed", shut, epicChanged, nil, "", "", ""},
+		{"epic target done", shut, epicChanged, nil, "", "", ""},
+		{"epic target cancelled", shut, epicChanged, nil, "", "", ""},
 		{"files unchecked", todo, rd(readiness.Unchecked(readiness.WhyNoGit), "", ""), nil, "", "", ""},
 		{"held on Go", todo, rd(readiness.OnHold, readiness.ActionGo, ""), nil, "", "", ""},
 		{"backlog", ticketFacts{Key: "VAQ-2", Category: "backlog", Workflow: true}, nil, nil, "", "", ""},

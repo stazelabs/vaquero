@@ -63,7 +63,12 @@ func ProjectFocus(d Deps) http.HandlerFunc {
 			serverError(w, r, d, err)
 			return
 		}
-		render(w, r, d, http.StatusOK, templates.FocusPage(templates.FocusView{Focus: fo, Bar: bar, Work: focusWork(fo, d.Now())}))
+		work, err := focusWork(r, d, fo, d.Now())
+		if err != nil {
+			serverError(w, r, d, err)
+			return
+		}
+		render(w, r, d, http.StatusOK, templates.FocusPage(templates.FocusView{Focus: fo, Bar: bar, Work: work}))
 	}
 }
 
@@ -86,7 +91,12 @@ func FocusFragment(d Deps) http.HandlerFunc {
 			return
 		}
 		fo.WithSessions(ss)
-		render(w, r, d, http.StatusOK, templates.FocusSection(fo, focusWork(fo, now)))
+		work, err := focusWork(r, d, fo, now)
+		if err != nil {
+			serverError(w, r, d, err)
+			return
+		}
+		render(w, r, d, http.StatusOK, templates.FocusSection(fo, work))
 	}
 }
 

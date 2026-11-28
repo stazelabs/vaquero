@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"net/http"
 	"slices"
 	"time"
@@ -16,9 +17,13 @@ import (
 // status's category, whether its project has the workflow on, whether it
 // is Ready (the board's rule, and with the workflow on its readiness too)
 // and its claim as stored (it may have lapsed and not yet been swept).
+// Plannable is whether its plan target (readiness.PlanTarget) is open for
+// planning as the needs-a-plan queue reads it (ListPlanTargets:
+// unassigned, unclaimed, not done or cancelled, no open plan approval or
+// question naming it); plannableTargets reads it.
 type ticketFacts struct {
 	Key, Category                      string
-	Workflow, Ready                    bool
+	Workflow, Ready, Plannable         bool
 	ClaimantID, Claimant, ClaimExpires string
 }
 
@@ -40,8 +45,9 @@ func cardFacts(p gen.Project, k board.Card, category string) ticketFacts {
 // workThis is a ticket's Work this (VAQ-232), decided in order: a live
 // session that claims it or waits on a decision naming it holds it; a live
 // claim with no live session shows its claim note; with the workflow on,
-// planning work (the needs-a-plan queue's own predicate) is Plan it, on
-// the ticket the queue keys it by; a Ready ticket is Work it; an
+// planning work whose target the queue would list (the queue's own
+// predicate and Plannable) is Plan it, on the ticket the queue keys it by;
+// a Ready ticket is Work it; an
 // in-progress one with no live claim is Continue it; anything else shows
 // nothing. rd is the readiness the caller already read (nil for none).
 func workThis(t ticketFacts, rd *readiness.Readiness, sessions []board.NowSession, now time.Time) templates.WorkThis {
@@ -58,7 +64,7 @@ func workThis(t ticketFacts, rd *readiness.Readiness, sessions []board.NowSessio
 		return out
 	}
 	switch {
-	case t.Workflow && rd != nil && readiness.PlanningWork(*rd):
+	case t.Workflow && t.Plannable && rd != nil && readiness.PlanningWork(*rd):
 		target := readiness.PlanTarget(*rd, t.Key)
 		out.Step = templates.WorkPlan
 		out.Prompt = "/mcp__vaquero__plan " + target
@@ -86,17 +92,63 @@ func ticketWork(r *http.Request, d Deps, t gen.Ticket, p gen.Project, key string
 		f.Category, f.Ready = row.StatusCategory, row.Ready && (!f.Workflow || (rd != nil && rd.Ready))
 		f.ClaimantID, f.Claimant, f.ClaimExpires = row.ClaimantID, row.ClaimantName, row.ClaimExpiresAt
 	}
+	if f.Workflow && rd != nil && readiness.PlanningWork(*rd) {
+		target := readiness.PlanTarget(*rd, key)
+		open, err := plannableTargets(r, d, []string{target})
+		if err != nil {
+			return templates.WorkThis{}, err
+		}
+		f.Plannable = open[target]
+	}
 	return workThis(f, rd, templates.NavOf(r.Context()).Now, now), nil
 }
 
 // focusWork is Work this for each of Focus's Next cards (todos), by key,
-// from the readiness Focus already read.
-func focusWork(fo board.Focus, now time.Time) map[string]templates.WorkThis {
-	out := map[string]templates.WorkThis{}
+// from the readiness Focus already read, with one read for every card's
+// plan target.
+func focusWork(r *http.Request, d Deps, fo board.Focus, now time.Time) (map[string]templates.WorkThis, error) {
+	var cards []board.Card
+	var targets []string
 	for _, cs := range [][]board.Card{fo.Next, fo.NextRest} {
 		for _, k := range cs {
-			out[k.Key] = workThis(cardFacts(fo.Project, k, "todo"), k.Readiness, fo.Sessions, now)
+			cards = append(cards, k)
+			if fo.Project.Workflow == 1 && k.Readiness != nil && readiness.PlanningWork(*k.Readiness) {
+				targets = append(targets, readiness.PlanTarget(*k.Readiness, k.Key))
+			}
 		}
 	}
-	return out
+	open, err := plannableTargets(r, d, targets)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]templates.WorkThis{}
+	for _, k := range cards {
+		f := cardFacts(fo.Project, k, "todo")
+		if k.Readiness != nil {
+			f.Plannable = open[readiness.PlanTarget(*k.Readiness, k.Key)]
+		}
+		out[k.Key] = workThis(f, k.Readiness, fo.Sessions, now)
+	}
+	return out, nil
+}
+
+// plannableTargets says which of the keys the needs-a-plan queue would
+// list as tickets to plan, in one ListPlanTargets read (none for no keys).
+func plannableTargets(r *http.Request, d Deps, keys []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	if len(keys) == 0 {
+		return out, nil
+	}
+	b, err := json.Marshal(keys)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := d.R.ListPlanTargets(r.Context(), string(b))
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[row.TicketKey] = true
+	}
+	return out, nil
 }

@@ -2,11 +2,14 @@ package handlers_test
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/stazelabs/vaquero/internal/api"
 	"github.com/stazelabs/vaquero/internal/core"
+	"github.com/stazelabs/vaquero/internal/db/gen"
 	"github.com/stazelabs/vaquero/internal/web/webtest"
 )
 
@@ -92,6 +95,118 @@ func TestTicketPageWorkThis(t *testing.T) {
 	row = workThisPart(t, c.Get("/t/VAQ-3").Body)
 	contains(t, row, "Claimed by claude-2 until")
 	lacks(t, row, "is working on this", "data-copy")
+}
+
+// epicWorld is a workflow-on project whose epic VAQ-1 (in Backlog) was
+// approved and has since changed, so its child VAQ-2 (a todo, assigned to
+// childAssignee when given) reads "Its epic changed since approval" and
+// the plan queue lists VAQ-1.
+func epicWorld(t *testing.T, e *webtest.Env, n int, childAssignee string) []gen.Ticket {
+	t.Helper()
+	p := mustProject(t, e)
+	var out []gen.Ticket
+	for i := range n {
+		epic := ticket(t, e, p, core.TicketInput{Title: "Epic " + strconv.Itoa(i), StatusID: statusID(t, e, "Backlog")})
+		child := ticket(t, e, p, core.TicketInput{Title: "Child " + strconv.Itoa(i), ParentID: epic.ID, AssigneeID: childAssignee})
+		approvePlan(t, e, epic.ID)
+		body := "the epic changed"
+		if _, err := e.Deps.Core.PatchTicket(bg, e.Deps.Actor.ID, epic.ID, core.TicketPatch{Body: &body}, 0); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, epic, child)
+	}
+	return out
+}
+
+// TestTicketPageWorkThisPlansOnlyTheQueue: Plan it is offered exactly when
+// the needs-a-plan queue would list the target. An epic already waiting on
+// the owner (an open plan approval or question), assigned, claimed or done
+// is left out, so its child offers nothing; a cancelled epic covers
+// nothing, so the child is planned on its own.
+func TestTicketPageWorkThisPlansOnlyTheQueue(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		shut func(t *testing.T, e *webtest.Env, epic gen.Ticket)
+		want string // the plan line, "" for none
+	}{
+		{"open", func(*testing.T, *webtest.Env, gen.Ticket) {}, "/mcp__vaquero__plan VAQ-1"},
+		{"open plan approval", func(t *testing.T, e *webtest.Env, epic gen.Ticket) {
+			ask(t, e, e.Deps.Actor.ID, core.DecisionInput{ProjectID: epic.ProjectID, TicketIDs: []string{epic.ID}, Kind: core.DecisionApproval,
+				Subject: "plan", Question: "Approve?"})
+		}, ""},
+		{"open question", func(t *testing.T, e *webtest.Env, epic gen.Ticket) {
+			ask(t, e, e.Deps.Actor.ID, core.DecisionInput{ProjectID: epic.ProjectID, TicketIDs: []string{epic.ID}, Kind: core.DecisionQuestion,
+				Question: "Which?", Options: []core.Option{{Label: "A"}, {Label: "B"}}})
+		}, ""},
+		{"assigned", func(t *testing.T, e *webtest.Env, epic gen.Ticket) {
+			patch(t, e, epic, core.TicketPatch{AssigneeID: &e.Deps.Actor.ID})
+		}, ""},
+		{"claimed", func(t *testing.T, e *webtest.Env, epic gen.Ticket) {
+			ag, err := e.Deps.Core.EnsureAgent(bg, e.Deps.Actor.ID, "builder")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := e.Deps.Core.Claim(bg, ag.ID, epic.ID, 15*time.Minute); err != nil {
+				t.Fatal(err)
+			}
+		}, ""},
+		{"done", func(t *testing.T, e *webtest.Env, epic gen.Ticket) {
+			done := statusID(t, e, "Done")
+			patch(t, e, epic, core.TicketPatch{StatusID: &done})
+		}, ""},
+		{"cancelled", func(t *testing.T, e *webtest.Env, epic gen.Ticket) {
+			cancelled := statusID(t, e, "Cancelled")
+			patch(t, e, epic, core.TicketPatch{StatusID: &cancelled})
+		}, "/mcp__vaquero__plan VAQ-2"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := webtest.New(t)
+			project(t, e)
+			workflowOn(t, e)
+			tks := epicWorld(t, e, 1, "")
+			c.shut(t, e, tks[0])
+			row := workThisPart(t, e.Client().Get("/t/VAQ-2").Body)
+			if c.want == "" {
+				lacks(t, row, "Work this in your terminal", "/mcp__vaquero__plan", "vaquero workflow plan")
+			} else {
+				contains(t, row, ">"+c.want+"</code>")
+			}
+			// The queue agrees.
+			var got []api.TicketSummary
+			decode(t, e.Client().API("GET", "/api/v1/ready?work=plan", e.Token(t), nil).Body, &got)
+			listed := ""
+			if len(got) == 1 {
+				listed = "/mcp__vaquero__plan " + got[0].Key
+			}
+			if listed != c.want {
+				t.Fatalf("the queue lists %+v, the page offers %q", got, c.want)
+			}
+		})
+	}
+}
+
+// Focus reads every Next card's plan target in one ListPlanTargets read.
+func TestFocusWorkThisPlanTargetsInOneRead(t *testing.T) {
+	e := webtest.New(t)
+	project(t, e)
+	workflowOn(t, e)
+	epicWorld(t, e, 3, e.Deps.Actor.ID) // the children are the owner's, so Mine puts them in Next
+	counter := &navCountingDB{DBTX: e.DB.R, name: "ListPlanTargets"}
+	e.Deps.R = gen.New(counter)
+	e.Rebuild()
+	page := e.Client().Get("/p/VAQ?mine=1").Body
+	// The children are assigned, so each is planned on its epic.
+	contains(t, page, ">/mcp__vaquero__plan VAQ-1</code>", ">/mcp__vaquero__plan VAQ-3</code>", ">/mcp__vaquero__plan VAQ-5</code>")
+	if counter.n != 1 {
+		t.Fatalf("ListPlanTargets ran %d times, want 1", counter.n)
+	}
+}
+
+func patch(t *testing.T, e *webtest.Env, tk gen.Ticket, p core.TicketPatch) {
+	t.Helper()
+	if _, err := e.Deps.Core.PatchTicket(bg, e.Deps.Actor.ID, tk.ID, p, 0); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // TestFocusNextWorkThis: each Next row carries the line, hidden until the
