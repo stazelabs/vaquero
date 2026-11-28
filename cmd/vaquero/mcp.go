@@ -5,15 +5,20 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
+	"github.com/stazelabs/vaquero/internal/api"
 	"github.com/stazelabs/vaquero/internal/core"
+	"github.com/stazelabs/vaquero/internal/gitread"
 	"github.com/stazelabs/vaquero/internal/units"
 	"github.com/stazelabs/vaquero/internal/version"
 )
@@ -38,6 +43,16 @@ const mcpLineMax = 4 << 20
 // (initialize's clientInfo, "name/version", once seen) and Vaquero-Model
 // (--model, else $VAQUERO_MODEL). A value missing is left out; it never
 // fails a call.
+//
+// The bridge is the agent's session (run Y, ruling Y-R1): it registers one
+// when initialize arrives (or sessionRegisterWait after starting, if none
+// does) with the harness, the model, its parent's process id (the
+// harness's; 0 when orphaned) and where the working directory sits in git,
+// sends its id as Vaquero-Session on every /mcp post, touches it every
+// sessionTouchEvery and after each call, and ends it when standard input
+// ends. All of that runs beside the forwarding, never in its way: a
+// session that can't be registered is tried again at the next touch, and
+// the bridge works the same without one.
 func cmdMCP(ctx context.Context, stdout, stderr io.Writer, args []string) int {
 	c := newCmd(stdout, stderr, "vaquero mcp [--server NAME] [--agent NAME] [--model ID]")
 	var model string
@@ -66,11 +81,21 @@ func cmdMCP(ctx context.Context, stdout, stderr io.Writer, args []string) int {
 	if in == nil {
 		in = os.Stdin
 	}
+	base := strings.TrimRight(c.client.BaseURL, "/")
 	b := &mcpBridge{
-		url: strings.TrimRight(c.client.BaseURL, "/") + "/mcp", token: c.client.Token, agent: c.client.Agent,
+		url: base + "/mcp", base: base, token: c.client.Token, agent: c.client.Agent,
 		model: headerValue(model),
 		http:  &http.Client{Timeout: 2 * time.Minute}, out: stdout, log: stderr, restart: c.restartLocal,
+		harnessSeen: make(chan struct{}, 1), poke: make(chan struct{}, 1),
 	}
+	kctx, stopKeeper := context.WithCancel(ctx)
+	kept := make(chan struct{})
+	go func() { defer close(kept); b.keepSession(kctx) }()
+	defer func() {
+		stopKeeper()
+		<-kept
+		b.endSession(ctx)
+	}()
 	rd := bufio.NewReaderSize(in, 64<<10)
 	for {
 		line, tooLong, err := readMCPLine(rd)
@@ -114,12 +139,22 @@ func readMCPLine(rd *bufio.Reader) (line []byte, tooLong bool, err error) {
 
 // mcpBridge posts messages to /mcp and writes the answers.
 type mcpBridge struct {
-	url, token, agent string
-	// harness is initialize's clientInfo ("name/version"), once seen;
-	// model is --model or $VAQUERO_MODEL. Both are sent as reported.
-	harness, model string
-	http           *http.Client
-	out, log       io.Writer
+	url, agent string
+	// base is the server's address, for the session calls.
+	base string
+	// model is --model or $VAQUERO_MODEL, sent as reported.
+	model string
+	// mu guards what the session keeper reads beside the forwarding.
+	mu sync.Mutex
+	// token is the bearer token (a restart of the local server may
+	// replace it); harness is initialize's clientInfo ("name/version"),
+	// once seen, sent as reported; session is the registered session's
+	// id, "" until registered.
+	token, harness, session string
+	// harnessSeen fires once initialize arrived; poke after each call.
+	harnessSeen, poke chan struct{}
+	http              *http.Client
+	out, log          io.Writer
 	// restart, for the local profile, starts the server again when it
 	// stopped mid-session, and returns the token to use.
 	restart func(ctx context.Context) (string, error)
@@ -152,12 +187,15 @@ func (b *mcpBridge) forward(ctx context.Context, msg []byte) {
 		b.mute = true
 		defer func() { b.mute = false }()
 	}
+	defer b.pokeSession()
 	res, err := b.post(ctx, msg)
 	if err != nil && b.restart != nil {
 		// The local server may have stopped: start it once and retry.
 		fmt.Fprintf(b.log, "vaquero mcp: %v; starting the local server\n", err)
 		if tok, rerr := b.restart(ctx); rerr == nil {
+			b.mu.Lock()
 			b.token = tok
+			b.mu.Unlock()
 			res, err = b.post(ctx, msg)
 		} else {
 			err = rerr
@@ -209,6 +247,20 @@ func (b *mcpBridge) post(ctx context.Context, msg []byte) (*http.Response, error
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
+	b.headers(req)
+	b.mu.Lock()
+	if b.session != "" {
+		req.Header.Set("Vaquero-Session", b.session)
+	}
+	b.mu.Unlock()
+	return b.http.Do(req)
+}
+
+// headers sets what every request of the bridge's carries: the token, the
+// client, and the agent, harness and model when known.
+func (b *mcpBridge) headers(req *http.Request) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	req.Header.Set("Authorization", "Bearer "+b.token)
 	req.Header.Set("Vaquero-Client", "vaquero-mcp/"+version.Version)
 	if b.agent != "" {
@@ -220,7 +272,6 @@ func (b *mcpBridge) post(ctx context.Context, msg []byte) (*http.Response, error
 	if b.model != "" {
 		req.Header.Set("Vaquero-Model", b.model)
 	}
-	return b.http.Do(req)
 }
 
 // noteClientInfo remembers initialize's clientInfo as the harness, "name/
@@ -242,7 +293,13 @@ func (b *mcpBridge) noteClientInfo(msg []byte) {
 	if v := strings.TrimSpace(init.Params.ClientInfo.Version); v != "" {
 		name += "/" + v
 	}
+	b.mu.Lock()
 	b.harness = headerValue(name)
+	b.mu.Unlock()
+	select {
+	case b.harnessSeen <- struct{}{}:
+	default:
+	}
 }
 
 // headerValue is s fit to send as a header: control characters dropped,
@@ -268,4 +325,197 @@ func (b *mcpBridge) fail(id json.RawMessage, code int, message string) {
 		"error": map[string]any{"code": code, "message": message},
 	})
 	b.write(append(line, '\n'))
+}
+
+// Session timing (run Y); tests shorten them.
+var (
+	// sessionTouchEvery is how often the bridge touches its session, well
+	// inside core.SessionLapse.
+	sessionTouchEvery = 30 * time.Second
+	// sessionRegisterWait is how long the bridge waits for initialize (for
+	// the harness's name) before registering without it.
+	sessionRegisterWait = 2 * time.Second
+	// sessionCallWait bounds each session call, and the end at exit.
+	sessionCallWait = 2 * time.Second
+)
+
+// pokeSession asks the keeper for a touch after a call, never waiting.
+func (b *mcpBridge) pokeSession() {
+	select {
+	case b.poke <- struct{}{}:
+	default:
+	}
+}
+
+// sessionID is the registered session's id, "" before.
+func (b *mcpBridge) sessionID() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.session
+}
+
+// keepSession registers the session and keeps it live until ctx ends.
+func (b *mcpBridge) keepSession(ctx context.Context) {
+	place := bridgePlace(ctx)
+	select {
+	case <-b.harnessSeen:
+	case <-time.After(sessionRegisterWait):
+	case <-ctx.Done():
+		return
+	}
+	failed := false
+	register := func() {
+		if err := b.register(ctx, place); err != nil {
+			if !failed && ctx.Err() == nil {
+				fmt.Fprintf(b.log, "vaquero mcp: the session isn't registered (trying again): %v\n", err)
+			}
+			failed = true
+			return
+		}
+		failed = false
+	}
+	register()
+	tick := time.NewTicker(sessionTouchEvery)
+	defer tick.Stop()
+	for {
+		ticked := false
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			ticked = true
+		case <-b.poke:
+		}
+		switch {
+		case b.sessionID() != "":
+			b.touch(ctx)
+		case ticked:
+			register()
+		}
+	}
+}
+
+// sessionPlace is what registration reports of where the bridge runs.
+type sessionPlace struct {
+	pid                    int
+	worktree, root, branch string
+}
+
+// bridgePlace is the bridge's parent process (the harness; 0 when the
+// bridge was orphaned to pid 1) and where its working directory sits in
+// git (nothing outside a work tree, or without git).
+func bridgePlace(ctx context.Context) sessionPlace {
+	p := sessionPlace{pid: os.Getppid()}
+	if p.pid <= 1 {
+		p.pid = 0
+	}
+	if wd, err := os.Getwd(); err == nil {
+		if g, err := gitread.New().PlaceOf(ctx, wd); err == nil {
+			p.worktree, p.root, p.branch = g.TopLevel, g.RepoRoot, g.Branch
+		}
+	}
+	return p
+}
+
+// register starts the session.
+func (b *mcpBridge) register(ctx context.Context, p sessionPlace) error {
+	b.mu.Lock()
+	harness := b.harness
+	b.mu.Unlock()
+	var out api.SessionStarted
+	if err := b.sessionCall(ctx, http.MethodPost, "/api/v1/sessions", map[string]any{
+		"harness": harness, "model": b.model, "harness_pid": p.pid,
+		"worktree": p.worktree, "repo_root": p.root, "branch": p.branch,
+	}, &out); err != nil {
+		return err
+	}
+	b.mu.Lock()
+	b.session = out.Session.ID
+	b.mu.Unlock()
+	fmt.Fprintf(b.log, "vaquero mcp: session %s\n", out.Session.Name)
+	for _, o := range out.Shared {
+		fmt.Fprintf(b.log, "vaquero mcp: another live session shares this work: %s\n", sharedWords(o))
+	}
+	return nil
+}
+
+// sharedWords says where a sharing session is.
+func sharedWords(o api.SharedSession) string {
+	switch {
+	case o.Branch != "" && o.Worktree != "":
+		return o.Session + " on branch " + o.Branch + " in " + o.Worktree
+	case o.Branch != "":
+		return o.Session + " on branch " + o.Branch
+	default:
+		return o.Session + " in " + o.Worktree
+	}
+}
+
+// touch keeps the session live; one the server no longer has (it lapsed
+// while the machine slept, say) is registered again at the next tick.
+func (b *mcpBridge) touch(ctx context.Context) {
+	id := b.sessionID()
+	err := b.sessionCall(ctx, http.MethodPost, "/api/v1/sessions/"+url.PathEscape(id)+"/touch", nil, nil)
+	if e, ok := errors.AsType[*sessionStatus](err); ok && e.code == http.StatusNotFound {
+		b.mu.Lock()
+		if b.session == id {
+			b.session = ""
+		}
+		b.mu.Unlock()
+	}
+}
+
+// endSession ends the session, within sessionCallWait.
+func (b *mcpBridge) endSession(ctx context.Context) {
+	id := b.sessionID()
+	if id == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sessionCallWait)
+	defer cancel()
+	if err := b.sessionCall(ctx, http.MethodDelete, "/api/v1/sessions/"+url.PathEscape(id), nil, nil); err != nil {
+		fmt.Fprintf(b.log, "vaquero mcp: the session didn't end: %v\n", err)
+	}
+}
+
+// sessionStatus is a session call the server refused.
+type sessionStatus struct{ code int }
+
+func (e *sessionStatus) Error() string {
+	return fmt.Sprintf("the server answered %d %s", e.code, http.StatusText(e.code))
+}
+
+// sessionCall sends one session request, within sessionCallWait.
+func (b *mcpBridge) sessionCall(ctx context.Context, method, path string, body, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, sessionCallWait)
+	defer cancel()
+	var rd io.Reader
+	if body != nil {
+		buf, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		rd = bytes.NewReader(buf)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, b.base+path, rd)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	b.headers(req)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return &sessionStatus{res.StatusCode}
+	}
+	if out == nil {
+		return nil
+	}
+	return json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(out)
 }

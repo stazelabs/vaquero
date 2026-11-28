@@ -229,18 +229,25 @@ func TestMCPBridgeWarnsWhenAgentIgnored(t *testing.T) {
 }
 
 // newestEventMeta is the newest event's meta, read from the server's
-// database.
+// database, passing over the bridge's own session events (run Y).
 func newestEventMeta(t *testing.T, e *webtest.Env) map[string]string {
 	t.Helper()
-	evs, err := e.Deps.R.ListEventsNewest(context.Background(), 1)
-	if err != nil || len(evs) != 1 {
-		t.Fatalf("%v %v", evs, err)
+	evs, err := e.Deps.R.ListEventsNewest(context.Background(), 10)
+	if err != nil {
+		t.Fatal(err)
 	}
-	var m map[string]string
-	if err := json.Unmarshal([]byte(evs[0].Meta), &m); err != nil {
-		t.Fatalf("meta %q: %v", evs[0].Meta, err)
+	for _, ev := range evs {
+		if strings.HasPrefix(ev.Kind, "session.") {
+			continue
+		}
+		var m map[string]string
+		if err := json.Unmarshal([]byte(ev.Meta), &m); err != nil {
+			t.Fatalf("meta %q: %v", ev.Meta, err)
+		}
+		return m
 	}
-	return m
+	t.Fatalf("no event but sessions': %v", evs)
+	return nil
 }
 
 // Review Focus 5: the harness from initialize's clientInfo and the model
