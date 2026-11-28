@@ -32,7 +32,11 @@ Create a project from the projects page (New project), giving it a short key suc
 
 ## Connecting an agent
 
-An agent works through MCP. For an agent harness that launches MCP servers as commands, give it one line, with a name of its own:
+An agent works through MCP. In the repository the agent works in, run once:
+
+    vaquero connect
+
+It writes `.mcp.json`, which starts `vaquero mcp --agent claude` for each session (`--agent NAME` picks another name), and the [session hooks](/help/agents-and-claims#session-hooks) in `.claude/settings.json`, into the main checkout, and says which project uses the repository. Commit both files, and every clone and worktree is connected. For a repository you'd rather not change, give the harness one line instead, with a name of its own:
 
     claude mcp add vaquero -- vaquero mcp --agent NAME
 

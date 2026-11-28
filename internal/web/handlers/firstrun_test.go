@@ -7,7 +7,7 @@ import (
 	"github.com/stazelabs/vaquero/internal/web/webtest"
 )
 
-const connectLine = "claude mcp add vaquero -- vaquero mcp --agent NAME"
+const connectLine = "<code>vaquero connect</code>"
 
 // VAQ-162: an empty instance and an empty project say what to do next and
 // show the one line that connects an agent.

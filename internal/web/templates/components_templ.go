@@ -912,8 +912,8 @@ func emptyStateLink(icon, text, href, label string) templ.Component {
 	})
 }
 
-// connectAgent is the one line that connects an agent, in a code block to
-// copy, with a link to the other ways in.
+// connectAgent is the one command that connects an agent, in a code block
+// to copy, with a link to the other ways in.
 func connectAgent() templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -935,7 +935,7 @@ func connectAgent() templ.Component {
 			templ_7745c5c3_Var52 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 73, "<div data-connect-agent class=\"w-full max-w-lg text-left\"><p class=\"text-center\">To connect an agent harness, run this once for each agent, with its own name:</p><pre class=\"mt-2 whitespace-pre-wrap break-words rounded-md border border-line bg-paper px-3 py-2 font-mono text-xs text-ink\"><code>claude mcp add vaquero -- vaquero mcp --agent NAME</code></pre><p class=\"mt-2 text-center\">For other harnesses, see <a href=\"/help/mcp\" class=\"underline hover:text-accent\">the MCP article</a>.</p></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 73, "<div data-connect-agent class=\"w-full max-w-lg text-left\"><p class=\"text-center\">To connect an agent, run this once in the repository it works in, and commit the two files it writes:</p><pre class=\"mt-2 whitespace-pre-wrap break-words rounded-md border border-line bg-paper px-3 py-2 font-mono text-xs text-ink\"><code>vaquero connect</code></pre><p class=\"mt-2 text-center\">To name the agent, leave the repository unchanged or use another harness, see <a href=\"/help/mcp\" class=\"underline hover:text-accent\">the MCP article</a>.</p></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

@@ -16,7 +16,11 @@ There are two ways in.
 
 It talks to the Vaquero on this machine, starting it if it isn't running, with the token Vaquero keeps in its data directory. `--server NAME` points it at another server. Diagnostics go to standard error; standard output carries only the protocol.
 
-For Claude Code, add it once:
+For Claude Code, run this once in the repository the agent works in:
+
+    vaquero connect --agent builder
+
+It writes the `vaquero` server into the repository's `.mcp.json` and the [session hooks](/help/agents-and-claims#session-hooks) into `.claude/settings.json`, in the main checkout, keeping what else they hold; commit both. To leave the repository unchanged, add it to the client instead:
 
     claude mcp add vaquero -- vaquero mcp --agent builder
 

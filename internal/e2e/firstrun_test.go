@@ -13,7 +13,7 @@ import (
 // and the line that connects an agent, readable at phone and desktop
 // widths in both colour schemes, with nothing scrolling sideways.
 func TestE2EFirstRunEmptyStates(t *testing.T) {
-	const line = "claude mcp add vaquero -- vaquero mcp --agent NAME"
+	const line = "vaquero connect"
 	for _, w := range []int64{375, 1280} {
 		for _, scheme := range []string{"light", "dark"} {
 			t.Run(fmt.Sprintf("%d-%s", w, scheme), func(t *testing.T) {

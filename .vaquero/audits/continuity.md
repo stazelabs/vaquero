@@ -90,7 +90,7 @@ Read each surface's template and its handler. The peer groups, confirmed in `int
 - **The board's rails overlay the columns below `md`**, with a close button, by design.
 - **Tier, Model and readiness are absent with the workflow off**: the workflow-off rule.
 - **The importer's lines name the product it imports** (`vaquero import linear`, in the cli, api and data-and-backups articles, and the importer's own usage and output in `cmd/vaquero`), the one exception to the competing-products rule.
-- **Harness names and model ids where the product connects to or configures a harness** (the connect-agent line, `claude mcp add vaquero -- vaquero mcp --agent NAME`; the MCP, agent-workflow and installing articles; the default tier map's `claude` and `codex` model ids) are not a model provider named in copy.
+- **Harness names and model ids where the product connects to or configures a harness** (the connect-agent line, `vaquero connect`, and what it writes, `.mcp.json` and `.claude/settings.json`; `claude mcp add vaquero -- vaquero mcp --agent NAME`; the MCP, agent-workflow and installing articles; the default tier map's `claude` and `codex` model ids) are not a model provider named in copy.
 - **Settings sections differ in content**; only their chrome (headings, add forms, row actions) is compared.
 - **Admin pages are not peers of project pages**: they live in `AdminShell` with their own nav.
 - **Generated files** (`*_templ.go`, `tailwind.css`, `ui_gen.go`) are never evidence.
