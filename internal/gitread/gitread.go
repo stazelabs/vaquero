@@ -53,6 +53,10 @@
 // Inputs are checked before they reach git (ValidPath, ValidRev); a refused
 // input is ErrInvalid. A failing command is an *Error carrying git's first
 // stderr line, cut to 200 characters.
+//
+// PlaceOf (run Y) reads where a directory sits, for an agent session: its
+// work tree, the repo's main work tree and the branch, in two rev-parse
+// reads with the same guards, in whatever repo the directory is in.
 package gitread
 
 import (
