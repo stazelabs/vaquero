@@ -38,6 +38,9 @@ func readinessView(r *http.Request, d Deps, t gen.Ticket, p gen.Project, status 
 	if len(rd.Reasons) > 0 {
 		v.Reason = rd.Reasons[0]
 	}
+	if rd.Action == readiness.ActionGo {
+		v.GoID = rd.DecisionID
+	}
 	if gone {
 		return v, nil, nil
 	}

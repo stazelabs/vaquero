@@ -145,11 +145,14 @@ type TicketSummary struct {
 // the ticket's repo files stand against its approval's pins, by path;
 // absent when it has none.
 type Readiness struct {
-	Ready   bool            `json:"ready"`
-	Reasons []string        `json:"reasons"`
-	Action  string          `json:"action,omitempty"`
-	Epic    string          `json:"epic,omitempty"`
-	Files   []ReadinessFile `json:"files,omitempty"`
+	Ready   bool     `json:"ready"`
+	Reasons []string `json:"reasons"`
+	Action  string   `json:"action,omitempty"`
+	Epic    string   `json:"epic,omitempty"`
+	// DecisionID is the held approval to press Go on, given only with
+	// action go.
+	DecisionID string          `json:"decision_id,omitempty"`
+	Files      []ReadinessFile `json:"files,omitempty"`
 }
 
 // ReadinessFile is one repo file against an approval's pins: State is

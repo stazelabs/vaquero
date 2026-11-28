@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/stazelabs/vaquero/internal/api"
+	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/gitread/gittest"
 )
 
@@ -112,6 +114,30 @@ func TestCLIShowsReadinessFiles(t *testing.T) {
 	r.Commit("rename")
 	r.WriteCommit("docs/b.md", "# B\n", "change")
 	if out := mustCLI(t, "ticket", "show", "VAQ-1"); !strings.Contains(out, "Readiness: not ready. Changed since approval: docs/a.md. Ask again.\nAsk with: vaquero open VAQ-1\nFiles: docs/a.md changed (now docs/b.md)\n") {
+		t.Fatalf("%q", out)
+	}
+}
+
+// VAQ-222: a held approval reads on hold, and ticket show says how to go.
+func TestCLIShowsOnHold(t *testing.T) {
+	e := cliEnv(t)
+	mustCLI(t, "project", "edit", "VAQ", "--workflow", "on")
+	mustCLI(t, "ticket", "new", "VAQ", "Build it")
+	tk, _, err := e.Deps.Core.ResolveTicket(context.Background(), e.Deps.R, core.TicketKey{Project: "VAQ", Number: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := e.Deps.Core.AskDecision(context.Background(), e.Deps.Actor.ID, core.DecisionInput{
+		ProjectID: tk.ProjectID, TicketIDs: []string{tk.ID}, Kind: core.DecisionApproval, Subject: "plan", Question: "Approve?",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Deps.Core.AnswerDecision(context.Background(), e.Deps.Actor.ID, d.ID, core.Answer{Option: core.ApproveLabel, Hold: true}); err != nil {
+		t.Fatal(err)
+	}
+	want := "Readiness: not ready. Approved, on hold. Press Go.\nGo with: vaquero decision go " + d.ID + "\n"
+	if out := mustCLI(t, "ticket", "show", "VAQ-1"); !strings.Contains(out, want) || strings.Contains(out, "Ask with") {
 		t.Fatalf("%q", out)
 	}
 }

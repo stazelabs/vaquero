@@ -36,7 +36,13 @@
 //     Epic set);
 //   - "Can't check its files: {why}." (never a pass; ask_again when {why}
 //     is that the repository settings changed, Epic set when the files are
-//     the epic's, else no action).
+//     the epic's, else no action);
+//   - "Approved, on hold. Press Go." (go; Epic set when the held approval
+//     is the epic's, DecisionID the held decision, for the Go button): the
+//     approval is current but the owner held it (VAQ-222). It is checked
+//     after staleness and unchecked files, so a held approval that went
+//     stale reads as stale. The latest answered approval decides (ruling
+//     7): a newer held one reads on hold over an older one that wasn't.
 //
 // {what} is the first that changed of: the description, the plan, its
 // parent, a file path.
@@ -60,6 +66,7 @@ import (
 // Changed, EpicChanged and Unchecked.
 const (
 	AskForApproval = "Ask for plan approval."
+	OnHold         = "Approved, on hold. Press Go."
 )
 
 // Changed is the reason for a ticket whose approval is stale: what changed
@@ -74,8 +81,8 @@ func EpicChanged(what string) string {
 // Unchecked is the reason for an approval whose files can't be checked.
 func Unchecked(why string) string { return "Can't check its files: " + why + "." }
 
-// Reasons is the four forms a reason takes.
-var Reasons = []string{AskForApproval, Changed("{what}"), EpicChanged("{what}"), Unchecked("{why}")}
+// Reasons is the five forms a reason takes.
+var Reasons = []string{AskForApproval, Changed("{what}"), EpicChanged("{what}"), Unchecked("{why}"), OnHold}
 
 // What changed since an approval, besides a file's path.
 const (
@@ -98,6 +105,7 @@ const (
 const (
 	ActionAsk      = "ask"       // ask for a plan approval
 	ActionAskAgain = "ask_again" // ask for a plan approval again
+	ActionGo       = "go"        // press Go on a held approval
 )
 
 // Readiness is one ticket's answer. Reasons is never nil and holds at most
@@ -106,14 +114,17 @@ const (
 // or ActionAskAgain; "" when ready, or when the files can't be checked
 // for any reason but a changed repo setting),
 // and Epic the key of the ancestor to ask on, when that is where to ask
-// ("" for the ticket itself). Files is how the ticket's own repo files
+// ("" for the ticket itself). DecisionID is the held decision, set only
+// with ActionGo. Files is how the ticket's own repo files
 // stand against its approval's pins, by path (nil when it has none).
 type Readiness struct {
 	Ready   bool
 	Reasons []string
 	Action  string
 	Epic    string
-	Files   []FileState
+	// DecisionID is the held approval to press Go on; "" unless Action is go.
+	DecisionID string
+	Files      []FileState
 }
 
 // Check is t's readiness, read through q (the reader), its pinned files
@@ -203,7 +214,8 @@ func CheckAll(ctx context.Context, q *gen.Queries, files Files, ids []string) (m
 		if _, seen := latest[a.TicketID]; seen { // latest answer first
 			continue
 		}
-		an := answer{approved: a.Approved, hash: a.RequirementHash, rev: a.PlanRevision}
+		an := answer{approved: a.Approved, hash: a.RequirementHash, rev: a.PlanRevision,
+			held: a.Held == 1, decision: a.DecisionID}
 		if a.Approved {
 			// Pins that don't parse cover no descendant, and hold under
 			// no parent but none.
@@ -227,6 +239,8 @@ type answer struct {
 	approved bool
 	hash     string
 	rev      int64
+	held     bool   // answered Approve and held (VAQ-222)
+	decision string // the decision's id
 	pins     core.ApprovalPins
 }
 
@@ -260,6 +274,9 @@ func (s state) check(t gen.ListReadinessTicketsRow) Readiness {
 	}
 	if why := s.why[t.ID]; why != "" {
 		return out.unchecked(why, "")
+	}
+	if own.held {
+		return out.hold(own, "")
 	}
 	out.Ready = true
 	return out
@@ -336,6 +353,9 @@ func (s state) covered(t, e gen.ListReadinessTicketsRow, out Readiness) Readines
 	if why := s.why[e.ID]; why != "" {
 		return out.unchecked(why, epic)
 	}
+	if a.held {
+		return out.hold(a, epic)
+	}
 	out.Ready = true
 	return out
 }
@@ -379,5 +399,12 @@ func (r Readiness) unchecked(why, epic string) Readiness {
 	if why == WhyRepoChanged {
 		r.Action, r.Epic = ActionAskAgain, epic
 	}
+	return r
+}
+
+// hold is "Approved, on hold. Press Go.", on epic when the held approval
+// is its.
+func (r Readiness) hold(a answer, epic string) Readiness {
+	r.Reasons, r.Action, r.Epic, r.DecisionID = []string{OnHold}, ActionGo, epic, a.decision
 	return r
 }

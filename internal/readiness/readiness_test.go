@@ -152,7 +152,8 @@ func (w *world) key(tk gen.Ticket) string {
 
 func TestReasons(t *testing.T) {
 	forms := []string{"Ask for plan approval.", "Changed since approval: {what}. Ask again.",
-		"Its epic changed since approval: {what}. Ask again.", "Can't check its files: {why}."}
+		"Its epic changed since approval: {what}. Ask again.", "Can't check its files: {why}.",
+		"Approved, on hold. Press Go."}
 	if !slices.Equal(readiness.Reasons, forms) {
 		t.Fatalf("Reasons %q", readiness.Reasons)
 	}
@@ -693,4 +694,81 @@ func TestEditedBetweenAskAndAnswer(t *testing.T) {
 	w.expect(tk, ask(""))
 	w.approve(tk)
 	w.expect(tk, ready)
+}
+
+// hold asks a plan approval of the tickets and answers it Approve, held;
+// it returns the decision's id.
+func (w *world) hold(tks ...gen.Ticket) string {
+	w.t.Helper()
+	ids := make([]string, len(tks))
+	for i, tk := range tks {
+		ids[i] = tk.ID
+	}
+	d, err := w.c.AskDecision(bg, w.owner.ID, core.DecisionInput{
+		ProjectID: w.p.ID, TicketIDs: ids, Kind: core.DecisionApproval, Subject: "plan", Question: "Approve the plan?",
+	})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if _, err := w.c.AnswerDecision(bg, w.owner.ID, d.ID, core.Answer{Option: core.ApproveLabel, Hold: true}); err != nil {
+		w.t.Fatal(err)
+	}
+	return d.ID
+}
+
+func (w *world) expectHold(tk gen.Ticket, id, epic string) {
+	w.t.Helper()
+	got := w.check(tk)
+	if got.Ready || !slices.Equal(got.Reasons, []string{readiness.OnHold}) || got.Action != readiness.ActionGo ||
+		got.Epic != epic || got.DecisionID != id {
+		w.t.Fatalf("%s: got %+v, want on hold by %s, epic %q", w.key(tk), got, id, epic)
+	}
+}
+
+func TestHeldApprovalNotReady(t *testing.T) {
+	w := newWorld(t)
+	a := w.ticket(core.TicketInput{Title: "A"})
+	id := w.hold(a)
+	w.expectHold(a, id, "")
+
+	// An epic's held approval reads the same, with the epic named.
+	e := w.ticket(core.TicketInput{Title: "Epic"})
+	kid := w.ticket(core.TicketInput{Title: "Kid", ParentID: e.ID})
+	eid := w.hold(e)
+	w.expectHold(kid, eid, w.key(e))
+}
+
+func TestHeldButStale(t *testing.T) {
+	w := newWorld(t)
+	a := w.ticket(core.TicketInput{Title: "A"})
+	w.hold(a)
+	w.edit(a, core.TicketPatch{Body: new("changed")})
+	expect(t, w.check(a), readiness.Changed(readiness.WhatDescription))
+	if got := w.check(a); got.Action != readiness.ActionAskAgain || got.DecisionID != "" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestLatestHeldWins(t *testing.T) {
+	w := newWorld(t)
+	a := w.ticket(core.TicketInput{Title: "A"})
+	w.approve(a)
+	expect(t, w.check(a))
+	id := w.hold(a)
+	w.expectHold(a, id, "")
+}
+
+func TestHoldThenGoReady(t *testing.T) {
+	w := newWorld(t)
+	a := w.ticket(core.TicketInput{Title: "A"})
+	id := w.hold(a)
+	w.expectHold(a, id, "")
+	if _, err := w.c.GoDecision(bg, w.owner.ID, id, core.Answer{}); err != nil {
+		t.Fatal(err)
+	}
+	got := w.check(a)
+	expect(t, got)
+	if got.DecisionID != "" || got.Action != "" {
+		t.Fatalf("%+v", got)
+	}
 }
