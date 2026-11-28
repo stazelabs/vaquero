@@ -48,8 +48,9 @@ type waitRequest struct {
 // the server shuts down (then done is false, so the caller asks again).
 // It checks at once, then again each time the newest event sequence
 // rises, polled every Deps.StreamPoll. While it holds, the caller's
-// session waits on a decision (no event); afterwards it waits on nothing
-// again, unless something else changed what it waits on meanwhile.
+// session waits on a decision (no event); once the wait is over (done, or
+// withdrawn) it waits on nothing again, unless something else changed
+// what it waits on meanwhile. A wait that isn't over keeps the mark.
 func APIWait(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -68,15 +69,19 @@ func APIWait(d Deps) http.HandlerFunc {
 			apiFail(w, r, d, f, err)
 			return
 		}
+		s, inSession := ownSession(r, d)
 		if end {
+			if inSession {
+				waitOver(r, d, s)
+			}
 			api.WriteJSON(w, http.StatusOK, ans)
 			return
 		}
 		rc := http.NewResponseController(w)
 		_ = rc.SetReadDeadline(time.Time{})
 		_ = rc.SetWriteDeadline(time.Time{})
-		if s, ok := ownSession(r, d); ok {
-			defer waitingOn(r, d, s, in.decisions)()
+		if inSession {
+			waitingOn(r, d, s, in.decisions)
 		}
 		poll := d.StreamPoll
 		if poll <= 0 {
@@ -113,7 +118,18 @@ func APIWait(d Deps) http.HandlerFunc {
 				return
 			}
 		}
-		if !ans.Done && !slices.ContainsFunc(ans.Decisions, func(dec api.Decision) bool { return dec.State == "withdrawn" }) {
+		withdrawn := slices.ContainsFunc(ans.Decisions, func(dec api.Decision) bool { return dec.State == "withdrawn" })
+		switch {
+		case ans.Done || withdrawn:
+			// The wait is over: the session waits on nothing again.
+			if inSession {
+				waitOver(r, d, s)
+			}
+		default:
+			// Not done (the timeout, or Shutdown): the caller asks again,
+			// so the session keeps waiting on the decision; a hook or the
+			// session's lapse clears it if no one does. Nothing writes
+			// during a drain.
 			ans.Note = waitStillOpen
 		}
 		api.WriteJSON(w, http.StatusOK, ans)
@@ -283,29 +299,34 @@ func waitTicket(ctx context.Context, d Deps, id string) (api.WaitTicket, error) 
 }
 
 // waitingOn marks session s as waiting on decisions (none, for a wait on
-// a ticket or for_me) and returns the undo: back to waiting on nothing,
-// only if it still waits on a decision (a hook may have changed it since;
-// a race with one is acceptable). Neither writes an event, and a refusal
-// (the session ended meanwhile) is only logged.
-func waitingOn(r *http.Request, d Deps, s sessionRef, decisions []string) func() {
-	ctx := context.WithoutCancel(r.Context())
-	by := apiActor(r).ID
+// a ticket or for_me) while a wait holds. It writes no event, and a
+// refusal (the session ended meanwhile) is only logged.
+func waitingOn(r *http.Request, d Deps, s sessionRef, decisions []string) {
+	ctx := r.Context()
 	waiting, ids := core.WaitingDecision, slices.Clone(decisions)
 	if ids == nil {
 		ids = []string{}
 	}
-	if _, err := d.Core.TouchSession(ctx, by, s.ID, core.SessionState{Waiting: &waiting, WaitingOn: &ids}); err != nil {
+	if _, err := d.Core.TouchSession(ctx, apiActor(r).ID, s.ID, core.SessionState{Waiting: &waiting, WaitingOn: &ids}); err != nil {
 		d.Logger.DebugContext(ctx, "wait session touch", "err", err)
-		return func() {}
 	}
-	return func() {
-		now, err := d.R.GetSession(ctx, s.ID)
-		if err != nil || now.Waiting != core.WaitingDecision {
-			return
-		}
-		none, empty := "", []string{}
-		if _, err := d.Core.TouchSession(ctx, by, s.ID, core.SessionState{Waiting: &none, WaitingOn: &empty}); err != nil {
-			d.Logger.DebugContext(ctx, "wait session restore", "err", err)
-		}
+}
+
+// waitOver ends what a wait marked: when it is over (done, or a named
+// decision withdrawn), session s waits on nothing again, but only if it
+// still waits on a decision (a hook may have changed it since; a race with
+// one is acceptable). A wait that times out, or ends with Shutdown, leaves
+// the mark for the caller's next request, so the session doesn't flicker
+// between repeats and nothing writes during a drain. No event; a refusal
+// is only logged.
+func waitOver(r *http.Request, d Deps, s sessionRef) {
+	ctx := context.WithoutCancel(r.Context())
+	now, err := d.R.GetSession(ctx, s.ID)
+	if err != nil || now.Waiting != core.WaitingDecision {
+		return
+	}
+	none, empty := "", []string{}
+	if _, err := d.Core.TouchSession(ctx, apiActor(r).ID, s.ID, core.SessionState{Waiting: &none, WaitingOn: &empty}); err != nil {
+		d.Logger.DebugContext(ctx, "wait session restore", "err", err)
 	}
 }

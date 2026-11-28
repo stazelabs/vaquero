@@ -191,6 +191,35 @@ func TestWaitEndsOnShutdown(t *testing.T) {
 	if r.status != 200 || r.ans.Done || r.elapsed > 5*time.Second {
 		t.Fatalf("%d %v %s", r.status, r.elapsed, r.body)
 	}
+	// Nothing writes during the drain: the mark stays.
+	if ss := sessionNamed(t, e, tok, "claude"); ss.Waiting != "decision" || !slices.Equal(ss.WaitingOn, []string{q.ID}) {
+		t.Fatalf("restored during shutdown: %+v", ss)
+	}
+}
+
+// A wait that times out keeps the session waiting on the decision, so a
+// repeat doesn't flicker it; the request that ends the wait clears it,
+// even one that answers at once without holding.
+func TestWaitTimeoutKeepsTheMark(t *testing.T) {
+	e, tok := agentEnv(t)
+	s := startAs(t, e, tok, "claude", nil)
+	q := askAs(t, e, tok, "claude", "Which way?")
+	hdr := http.Header{"Vaquero-Session": {s.Session.ID}}
+	if r := waitGot(t, waitCall(e, tok, "claude", "decision="+q.ID+"&timeout=1", hdr)); r.ans.Done {
+		t.Fatalf("%s", r.body)
+	}
+	if ss := sessionNamed(t, e, tok, "claude"); ss.Waiting != "decision" || !slices.Equal(ss.WaitingOn, []string{q.ID}) {
+		t.Fatalf("cleared on a timeout: %+v", ss)
+	}
+	if r := e.Client().API("POST", "/api/v1/decisions/"+q.ID+"/answer", tok, map[string]any{"option": "Left"}); r.Status != 200 {
+		t.Fatalf("answer: %d %s", r.Status, r.Body)
+	}
+	if r := waitGot(t, waitCall(e, tok, "claude", "decision="+q.ID, hdr)); !r.ans.Done {
+		t.Fatalf("%s", r.body)
+	}
+	if ss := sessionNamed(t, e, tok, "claude"); ss.Waiting != "" || len(ss.WaitingOn) != 0 {
+		t.Fatalf("still marked: %+v", ss)
+	}
 }
 
 // for_me waits for a decision the caller asked to change, ignoring
