@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/stazelabs/vaquero/internal/api"
@@ -156,11 +157,23 @@ const hookInputMax = 1 << 20
 // nothing.
 func sessionHook(ctx context.Context, stdout, stderr io.Writer, args []string) int {
 	debug := os.Getenv("VAQUERO_DEBUG") != ""
+	// over is set, under mu, when the command returns: the work left
+	// running after a give-up writes nothing more, so nothing lands on
+	// stderr after the hook has ended.
+	var mu sync.Mutex
+	over := false
 	logf := func(format string, a ...any) {
-		if debug {
+		mu.Lock()
+		defer mu.Unlock()
+		if debug && !over {
 			fmt.Fprintf(stderr, "vaquero session hook: "+format+"\n", a...)
 		}
 	}
+	defer func() {
+		mu.Lock()
+		over = true
+		mu.Unlock()
+	}()
 	c := newCmd(io.Discard, io.Discard, "vaquero session hook")
 	if _, err := c.parse(args, 0, 0); err != nil {
 		logf("%v", err)
