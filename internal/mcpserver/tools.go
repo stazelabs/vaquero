@@ -229,6 +229,13 @@ type (
 		Doing string `json:"doing" jsonschema:"What your session is doing now, in at most 120 characters, such as Building VAQ-12. An empty string clears it."`
 	}
 
+	waitArgs struct {
+		Decisions []string `json:"decisions,omitempty" jsonschema:"Decision ids to wait on, up to 20: the wait is done when none is open (answered, held or not, or withdrawn)."`
+		Ready     string   `json:"ready,omitempty" jsonschema:"A ticket's key: the wait is done when it is ready, as ready_tickets reads it."`
+		ForMe     bool     `json:"for_me,omitempty" jsonschema:"Done when a decision you asked is answered, withdrawn or resumed after since."`
+		Since     int64    `json:"since,omitempty" jsonschema:"With for_me, the seq the last wait answered: only changes after it count. Leave it out for changes from now."`
+	}
+
 	unclaimArgs struct {
 		Key  string `json:"key" jsonschema:"The ticket's key, such as VAQ-12."`
 		View string `json:"view,omitempty" jsonschema:"summary for a short answer: key, status, category, version, assignee and claim. Leave it out for the whole ticket."`
@@ -239,8 +246,13 @@ type (
 var toolNames = []string{
 	"answer_decision", "ask_decision", "bulk_update", "claim_ticket", "create_comment", "create_reference", "create_ticket", "delete_reference", "get_me", "get_plan", "get_ticket",
 	"go_decision", "heartbeat", "link_tickets", "list_commits", "list_decisions", "list_projects", "list_sessions", "list_statuses", "list_tags", "list_tickets", "move_ticket", "read_file", "ready_tickets", "recent_activity", "save_plan",
-	"search", "set_doing", "unclaim_ticket", "unlink_tickets", "update_ticket", "withdraw_decision",
+	"search", "set_doing", "unclaim_ticket", "unlink_tickets", "update_ticket", "wait", "withdraw_decision",
 }
+
+// WaitSeconds is how long the wait tool holds its request: under the 60 s
+// write timeout of /mcp, whose calls run in-process (ruling Y-R5). A
+// variable only so tests can shorten it.
+var WaitSeconds = 45
 
 // ToolNames is every tool's name, sorted.
 func ToolNames() []string { return append([]string(nil), toolNames...) }
@@ -496,6 +508,21 @@ func addTools(s *mcp.Server, c *caller) {
 		"Withdraw an open decision, as the agent vaquero mcp --agent names. Only who asked it, or the owner, can withdraw it; never withdraw one someone else asked.",
 		func(in withdrawDecisionArgs) request {
 			return post("/decisions/"+url.PathEscape(in.ID)+"/withdraw", map[string]string{})
+		})
+	add(s, c, "wait", "Wait for the owner", true,
+		"Wait until the owner answers: every decision in decisions is no longer open, the ready ticket is ready, and with for_me a decision you asked changed. Give at least one. It holds up to 45 seconds; "+
+			"when done is false, the note says to call wait again (with for_me, pass since, the seq it answered). Each decision comes back with its answer; held true means approved but on hold until the owner's Go, so stop and report it; withdrawn means it was taken back.",
+		func(in waitArgs) request {
+			q := url.Values{"timeout": {strconv.Itoa(WaitSeconds)}}
+			for _, id := range in.Decisions {
+				q.Add("decision", id)
+			}
+			set(q, "ready", in.Ready)
+			flag(q, "for_me", in.ForMe)
+			if in.ForMe && in.Since > 0 {
+				q.Set("since", strconv.FormatInt(in.Since, 10))
+			}
+			return get("/wait", q)
 		})
 	add(s, c, "link_tickets", "Link two tickets", false,
 		"Record that one ticket blocks, relates to or duplicates another. A blocking loop is refused.",

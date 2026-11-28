@@ -64,7 +64,7 @@ func mcpCall(t *testing.T, cs *mcp.ClientSession, name string, args map[string]a
 var frozenTools = []string{
 	"answer_decision", "ask_decision", "bulk_update", "claim_ticket", "create_comment", "create_reference", "create_ticket", "delete_reference", "get_me", "get_plan", "get_ticket",
 	"go_decision", "heartbeat", "link_tickets", "list_commits", "list_decisions", "list_projects", "list_sessions", "list_statuses", "list_tags", "list_tickets", "move_ticket", "read_file", "ready_tickets", "recent_activity", "save_plan",
-	"search", "set_doing", "unclaim_ticket", "unlink_tickets", "update_ticket", "withdraw_decision",
+	"search", "set_doing", "unclaim_ticket", "unlink_tickets", "update_ticket", "wait", "withdraw_decision",
 }
 
 func TestMCPWithdrawDecision(t *testing.T) {

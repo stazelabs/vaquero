@@ -52,6 +52,7 @@ While it runs, `vaquero mcp` is the agent's [session](/help/agents-and-claims#ag
 | `go_decision` | Relay the owner's go on an answer on hold: `id`, and `words`, the owner's own, quoted. Recorded as relayed by the agent `vaquero mcp --agent NAME` names; without an agent or `words` it is refused. Never go on your own |
 | `withdraw_decision` | Withdraw an open decision: `id`. Recorded as the agent `vaquero mcp --agent NAME` (or `Vaquero-Agent`) names; only who asked it, or the owner, can withdraw it |
 | `list_decisions` | Decisions, newest first: optionally `project`, `state`, `kind`, `ticket` and `limit` |
+| `wait` | Wait for the owner, as `GET /api/v1/wait` does, holding at most 45 seconds: `decisions` (ids), `ready` (a ticket key) and `for_me`, with `since`, the `seq` the last wait answered. When `done` is `false`, `note` says to call it again; `vaquero wait ID --agent NAME`, run in the background, waits without a limit |
 | `link_tickets` | `key`, `kind` (`blocks`, `relates` or `duplicates`), `to` |
 | `unlink_tickets` | Remove a link: `link_id`, the id `get_ticket` lists on each link; answers `{"ok": true}` |
 | `list_tags` | A project's tags with their ticket counts: `project` |
