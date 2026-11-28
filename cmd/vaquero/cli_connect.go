@@ -13,8 +13,10 @@ import (
 	"strings"
 
 	"github.com/stazelabs/vaquero/internal/api"
+	"github.com/stazelabs/vaquero/internal/client"
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/gitread"
+	"github.com/stazelabs/vaquero/internal/version"
 )
 
 func init() {
@@ -55,6 +57,9 @@ type connectFile struct {
 	Change  string `json:"change,omitempty"`
 	shown   string
 	body    []byte
+	// mode is what the file is written at: 0644, or an existing file's
+	// stricter mode.
+	mode os.FileMode
 }
 
 // connectResult is connect's --json answer.
@@ -104,23 +109,37 @@ func (c *cmd) runConnect(ctx context.Context, agent, key string, dry bool) error
 	if err != nil {
 		return err
 	}
-	place, err := gitread.New().PlaceOf(ctx, cwd)
+	repos := gitread.New()
+	place, err := repos.PlaceOf(ctx, cwd)
 	switch {
 	case errors.Is(err, gitread.ErrNotRepo):
 		return message("Run vaquero connect inside a git repository.")
 	case errors.Is(err, gitread.ErrNoGit), errors.Is(err, gitread.ErrOldGit), errors.Is(err, gitread.ErrVersionUnreadable):
-		return message(gitread.New().Missing())
+		if m := repos.Missing(); m != "" {
+			return message(m)
+		}
+		return err
 	case err != nil:
 		return err
 	}
 	root := place.RepoRoot
-	// From a linked worktree the files go to the main checkout: name them
-	// in full there, so nobody looks for them in the worktree.
+	worktree := place.TopLevel != root
+	// Paths print relative to the current directory while it is inside
+	// the root, else in full (from a linked worktree the files go to the
+	// main checkout, and nobody should look for them in the worktree).
+	here := cwd
+	if real, err := filepath.EvalSymlinks(cwd); err == nil {
+		here = real
+	}
 	shown := func(rel string) string {
-		if place.TopLevel == root {
-			return rel
+		abs := filepath.Join(root, rel)
+		if up, err := filepath.Rel(root, here); err != nil || up == ".." || strings.HasPrefix(up, ".."+string(filepath.Separator)) {
+			return abs
 		}
-		return filepath.Join(root, rel)
+		if r, err := filepath.Rel(here, abs); err == nil {
+			return r
+		}
+		return abs
 	}
 	mcp, err := planConnectFile(root, ".mcp.json", shown, func(doc *object, path string) (string, error) {
 		return mergeMCPServer(doc, path, agent, dry)
@@ -139,7 +158,7 @@ func (c *cmd) runConnect(ctx context.Context, agent, key string, dry bool) error
 	// Which project uses the repository: asked before writing, so an
 	// unknown key writes nothing; a server that can't be reached doesn't
 	// stop the files, which don't depend on the project.
-	note, err := c.connectProject(ctx, root, key, &res)
+	note, err := c.connectProject(ctx, root, key, dry, &res)
 	if err != nil {
 		return err
 	}
@@ -153,7 +172,7 @@ func (c *cmd) runConnect(ctx context.Context, agent, key string, dry bool) error
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return err
 		}
-		if err := writeSyncedMode(path, f.body, 0o644); err != nil {
+		if err := writeSyncedMode(path, f.body, f.mode); err != nil {
 			return err
 		}
 		wrote = true
@@ -188,6 +207,9 @@ func (c *cmd) runConnect(ctx context.Context, agent, key string, dry bool) error
 		if wrote {
 			fmt.Fprintln(c.stdout, "Commit both files so every clone and worktree is connected.")
 		}
+		if changed && worktree {
+			fmt.Fprintln(c.stdout, "This worktree reads them once its branch has the committed files.")
+		}
 	})
 	return nil
 }
@@ -196,9 +218,24 @@ func (c *cmd) runConnect(ctx context.Context, agent, key string, dry bool) error
 // session's project is found: the paths cleaned, no symlinks resolved, so
 // what it says is what a session there will get) and words it. With key,
 // that project is the one asked about.
-func (c *cmd) connectProject(ctx context.Context, root, key string, res *connectResult) (string, error) {
+func (c *cmd) connectProject(ctx context.Context, root, key string, dry bool, res *connectResult) (string, error) {
 	setRepo := func(k string) string { return "vaquero project edit " + k + " --repo " + shellWord(root) }
-	if err := c.connect(ctx); err != nil {
+	if dry {
+		// A dry run starts nothing: it asks a local server only when one
+		// already answers.
+		p, local, err := client.Resolve(c.server, os.Getenv)
+		if err != nil {
+			fmt.Fprintf(c.stderr, "vaquero: couldn't check the project: %v\n", err)
+			return "", nil
+		}
+		if local {
+			if client.WaitUp(ctx, p.URL, 0) != nil {
+				return "Didn't check the project: Vaquero isn't running.", nil
+			}
+			p.Token = client.LocalToken(p.DataDir)
+		}
+		c.client = &client.Client{BaseURL: p.URL, Token: p.Token, Version: version.Version}
+	} else if err := c.connect(ctx); err != nil {
 		fmt.Fprintf(c.stderr, "vaquero: couldn't check the project: %v\n", err)
 		return "", nil
 	}
@@ -261,7 +298,7 @@ func shellWord(s string) string {
 // merges into it and, when anything changed, encodes the result. Nothing
 // is written here.
 func planConnectFile(root, rel string, shown func(string) string, merge func(doc *object, path string) (string, error)) (connectFile, error) {
-	f := connectFile{Path: rel, shown: shown(rel)}
+	f := connectFile{Path: rel, shown: shown(rel), mode: 0o644}
 	b, err := os.ReadFile(filepath.Join(root, rel))
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -269,6 +306,9 @@ func planConnectFile(root, rel string, shown func(string) string, merge func(doc
 		return f, err
 	default:
 		f.Existed = true
+		if fi, err := os.Stat(filepath.Join(root, rel)); err == nil {
+			f.mode = fi.Mode().Perm() & 0o644
+		}
 	}
 	doc := newObject()
 	if len(bytes.TrimSpace(b)) > 0 {
@@ -298,8 +338,10 @@ func shapeError(path, where, want string) error {
 }
 
 // mergeMCPServer sets mcpServers.vaquero to vaquero mcp --agent agent,
-// keeping every other server and key, and the entry's own other keys (such
-// as env). It returns what changed, worded for dry or done.
+// keeping every other server and key. An entry that is anything else
+// (another command, an env, another transport) is replaced whole, so
+// nothing of an old entry still steers the new one. It returns what
+// changed, worded for dry or done.
 func mergeMCPServer(doc *object, path, agent string, dry bool) (string, error) {
 	sv, ok := doc.get("mcpServers")
 	if !ok {
@@ -319,26 +361,37 @@ func mergeMCPServer(doc *object, path, agent string, dry bool) (string, error) {
 		servers.set("vaquero", e)
 		return tense(dry, "add", "added") + " the vaquero server", nil
 	}
-	e, isObj := cur.(*object)
-	if !isObj {
-		e = newObject()
-		servers.set("vaquero", e)
-	}
-	typ, hasType := e.get("type")
-	stdio := !hasType || typ == "stdio"
-	cmd, _ := e.get("command")
-	if have, _ := e.get("args"); isObj && stdio && cmd == "vaquero" && sameStrings(have, args) {
+	if connectedEntry(cur, args) {
 		return "", nil
 	}
-	if !stdio {
-		// Another transport's entry: drop what only it reads.
-		e.del("type")
-		e.del("url")
-		e.del("headers")
-	}
+	e := newObject()
 	e.set("command", "vaquero")
 	e.set("args", args)
-	return tense(dry, "change", "changed") + " the vaquero server to vaquero mcp --agent " + agent, nil
+	servers.set("vaquero", e)
+	return tense(dry, "replace", "replaced") + " the vaquero server with vaquero mcp --agent " + agent, nil
+}
+
+// connectedEntry reports whether v is exactly our entry: command and args
+// as connect writes them, and nothing else but a stdio type.
+func connectedEntry(v any, args []any) bool {
+	e, ok := v.(*object)
+	if !ok {
+		return false
+	}
+	for _, k := range e.keys {
+		switch k {
+		case "command", "args":
+		case "type":
+			if e.vals[k] != "stdio" {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	cmd, _ := e.get("command")
+	have, _ := e.get("args")
+	return cmd == "vaquero" && sameStrings(have, args)
 }
 
 func sameStrings(v any, want []any) bool {

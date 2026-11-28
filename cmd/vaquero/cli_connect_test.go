@@ -95,6 +95,7 @@ func TestCLIConnectWritesTheMainCheckout(t *testing.T) {
 		"Updated " + setPath + ": added 5 hooks and updated 1 hook.",
 		"Project VAQ uses this repository.",
 		"Commit both files so every clone and worktree is connected.",
+		"This worktree reads them once its branch has the committed files.",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("no %q in\n%s", want, out)
@@ -197,7 +198,7 @@ func TestCLIConnectWritesTheMainCheckout(t *testing.T) {
 
 	// Another agent name changes only the server.
 	out = mustCLI(t, "connect", "--agent", "other")
-	if !strings.Contains(out, "Updated "+mcpPath+": changed the vaquero server to vaquero mcp --agent other.") || strings.Contains(out, "settings.json") {
+	if !strings.Contains(out, "Updated "+mcpPath+": replaced the vaquero server with vaquero mcp --agent other.") || strings.Contains(out, "settings.json") {
 		t.Fatalf("new agent:\n%s", out)
 	}
 }
@@ -252,7 +253,7 @@ func TestCLIConnectDryRun(t *testing.T) {
 
 	putFile(t, filepath.Join(root, ".mcp.json"), `{"mcpServers":{"vaquero":{"command":"vaquero","args":["mcp","--agent","old"]}}}`)
 	out = mustCLI(t, "connect", "--dry-run", "--agent", "builder")
-	if !strings.Contains(out, "Would update .mcp.json: change the vaquero server to vaquero mcp --agent builder.") {
+	if !strings.Contains(out, "Would update .mcp.json: replace the vaquero server with vaquero mcp --agent builder.") {
 		t.Fatalf("%s", out)
 	}
 	if !strings.Contains(fileBytes(t, filepath.Join(root, ".mcp.json")), `"old"`) {
@@ -374,6 +375,103 @@ func TestCLIConnectWithoutAServer(t *testing.T) {
 			}
 		}
 	}
+}
+
+// From a subdirectory paths print relative to it; an entry with more than
+// ours is replaced whole; a stricter mode is kept; --json answers.
+func TestCLIConnectFromASubdirectory(t *testing.T) {
+	cliEnv(t)
+	_, root := connectRepo(t)
+	sub := filepath.Join(root, "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mcpPath := filepath.Join(root, ".mcp.json")
+	putFile(t, mcpPath, `{"mcpServers":{"vaquero":{"command":"vaquero","args":["mcp","--agent","builder"],"env":{"VAQUERO_SERVER":"work"}}}}`)
+	if err := os.Chmod(mcpPath, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(sub)
+	out := mustCLI(t, "connect", "--agent", "builder")
+	for _, want := range []string{
+		"Updated ../.mcp.json: replaced the vaquero server with vaquero mcp --agent builder.",
+		"Wrote ../.claude/settings.json: added 6 hooks.",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("no %q in\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "This worktree") {
+		t.Fatalf("not a linked worktree:\n%s", out)
+	}
+	if b := fileBytes(t, mcpPath); strings.Contains(b, "env") {
+		t.Fatalf("the old entry's env was kept:\n%s", b)
+	}
+	if fi, err := os.Stat(mcpPath); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("mode: %v %v", fi.Mode(), err)
+	}
+	if fi, err := os.Stat(filepath.Join(root, ".claude", "settings.json")); err != nil || fi.Mode().Perm() != 0o644 {
+		t.Fatalf("settings mode: %v %v", fi.Mode(), err)
+	}
+	var res struct {
+		Root  string
+		Files []struct {
+			Path    string
+			Changed bool
+		}
+	}
+	if err := json.Unmarshal([]byte(mustCLI(t, "connect", "--agent", "builder", "--json")), &res); err != nil {
+		t.Fatal(err)
+	}
+	if res.Root != root || len(res.Files) != 2 || res.Files[0].Path != mcpPath || res.Files[0].Changed || res.Files[1].Changed {
+		t.Fatalf("%+v", res)
+	}
+}
+
+// A root with a space prints a project edit line the shell reads as one
+// path.
+func TestCLIConnectQuotesTheRoot(t *testing.T) {
+	cliEnv(t)
+	r, _ := connectRepo(t)
+	dir := filepath.Join(t.TempDir(), "my repo")
+	if err := os.Rename(r.Dir, dir); err != nil {
+		t.Fatal(err)
+	}
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	out := mustCLI(t, "connect")
+	if !strings.Contains(out, "Set one with: vaquero project edit KEY --repo '"+root+"'") {
+		t.Fatalf("%s", out)
+	}
+	if got := shellWord("/a/it's"); got != `'/a/it'\''s'` {
+		t.Fatalf("%s", got)
+	}
+}
+
+// A dry run never starts the local server: with none answering it skips
+// the project check.
+func TestCLIConnectDryRunStartsNothing(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	t.Setenv("VAQUERO_SERVER", "")
+	t.Setenv("VAQUERO_PROFILE", "")
+	data := t.TempDir()
+	t.Setenv("VQ_DATA_DIR", data)
+	t.Setenv("VQ_ADDR", "127.0.0.1:1")
+	_, root := connectRepo(t)
+	t.Chdir(root)
+	out := mustCLI(t, "connect", "--dry-run")
+	if !strings.Contains(out, "Didn't check the project: Vaquero isn't running.") {
+		t.Fatalf("%s", out)
+	}
+	if ents, err := os.ReadDir(data); err != nil || len(ents) != 0 {
+		t.Fatalf("the data directory was touched: %v %v", ents, err)
+	}
+	assertNoFile(t, filepath.Join(root, ".mcp.json"))
 }
 
 // The ordered reader and writer keep keys, numbers and strings as
