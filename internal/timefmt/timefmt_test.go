@@ -126,3 +126,21 @@ func TestFileStampRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestShort(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		0:                               "0m",
+		-time.Minute:                    "0m",
+		59 * time.Second:                "0m",
+		12*time.Minute + 59*time.Second: "12m",
+		time.Hour:                       "1h",
+		time.Hour + 12*time.Minute:      "1h 12m",
+		23*time.Hour + 59*time.Minute:   "23h 59m",
+		24 * time.Hour:                  "1d",
+		50*time.Hour + 30*time.Minute:   "2d 2h",
+	} {
+		if got := Short(d); got != want {
+			t.Errorf("Short(%v) = %q, want %q", d, got, want)
+		}
+	}
+}

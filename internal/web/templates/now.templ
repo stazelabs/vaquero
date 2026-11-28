@@ -1,0 +1,51 @@
+package templates
+
+import (
+	"strconv"
+	"time"
+
+	"github.com/stazelabs/vaquero/internal/board"
+)
+
+// NowGroup is the sidebar's Now group (VAQ-233): one row per live session,
+// what each needs from the owner first. It is its own live part (GET
+// /now/fragment), refreshed by the stream's change and sessions events
+// (ruling Z-R5). With no live session it draws nothing, so the sidebar is
+// as it was; app.js puts the group back before the Projects heading when
+// a session starts.
+templ NowGroup(ss []board.NowSession, now time.Time) {
+	if len(ss) > 0 {
+		<div id="vq-now" data-now data-live data-live-sessions hx-get="/now/fragment" hx-trigger="vq:change" hx-swap="outerHTML" class="shrink-0">
+			<h2 class="mt-4 mb-1 flex items-center px-2 text-xs font-semibold tracking-wider text-muted uppercase">
+				<span>Now</span>
+				<span data-now-count class="ml-auto font-mono tracking-normal">{ strconv.Itoa(len(ss)) }</span>
+			</h2>
+			<ul>
+				for _, s := range ss {
+					<li>
+						if len(s.ProjectKeys) > 0 {
+							<a href={ templ.SafeURL(nowHref(s)) } data-now-session={ s.Name } data-now-state={ string(s.State) } title={ nowTitle(s, now) } class={ navItemClass }>
+								@nowRow(s, now)
+							</a>
+						} else {
+							<div data-now-session={ s.Name } data-now-state={ string(s.State) } title={ nowTitle(s, now) } class={ nowPlainRow }>
+								@nowRow(s, now)
+							</div>
+						}
+					</li>
+				}
+			</ul>
+		</div>
+	}
+}
+
+// nowRow is a Now row's content: the state dot, the name, the ticket's
+// number and the end text.
+templ nowRow(s board.NowSession, now time.Time) {
+	<span data-now-dot aria-hidden="true" class={ nowDotClass(s.State) }></span>
+	<span class="min-w-0 truncate">{ s.Name }</span>
+	if s.Ticket != nil {
+		<span data-now-ticket class="shrink-0 font-mono text-xs text-muted">{ strconv.FormatInt(s.Ticket.Number, 10) }</span>
+	}
+	<span data-now-end class={ nowEndClass(s.State) }>{ nowEnd(s, now) }</span>
+}

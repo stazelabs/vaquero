@@ -65,6 +65,19 @@ The command never fails its session: it always exits 0 within 2 seconds, prints 
 
 `vaquero connect`, run in the repository, writes these hooks into `.claude/settings.json` in the main checkout, beside the `vaquero` server in `.mcp.json`, keeping every other setting and hook. Each hook runs `vaquero session hook 2>/dev/null || true`, so in a clone where Vaquero isn't installed it does nothing and shows no error; a hook from an earlier `vaquero connect` that runs plain `vaquero session hook` is updated to it. `SessionStart` runs with a 5-second timeout and is waited for, so its note reaches the agent; the others run in the background: `Stop`, `UserPromptSubmit` and `PostToolUse` with 5 seconds, `Notification` with 5 seconds and only for `permission_prompt` and `idle_prompt`, and `SessionEnd` with 2 seconds. Commit both files and every clone and worktree is connected the same way; see [the command line](/help/cli).
 
+## Now
+
+While at least one session is live, the sidebar shows a Now group between Activity and your projects, headed with the number of live sessions. Each session has a row: a dot, its name, the number of the ticket it claims or waits on, and what it needs from you, in this order:
+
+| Dot | End of the row | When |
+|---|---|---|
+| Accent | you | Its last wait names a question or approval that is still open. It leaves the moment you answer, even between the agent's waits. |
+| Accent | terminal | It stopped for your input or a permission prompt in its terminal, and nothing has run since. |
+| Warn | how long quiet (`34m`) | It hasn't done anything for 30 minutes. |
+| Muted | how long it has been live (`12m`, `1h 12m`) | It is working. A wait on a ticket's readiness (`vaquero wait --ready`) counts as working: the ticket's page says what it needs. |
+
+Sessions waiting on you come first, longest waiting first, then quiet ones, longest quiet first, then the rest, longest live first. A row opens the Focus of its project, at the session: the project of the ticket it claims or waits on, wherever that ticket is now, else the project whose repository the session works in (several projects can share one; an archived project never counts). A session with no project is a plain row. The group follows the sessions as they change, without a reload, and leaves when the last session ends or lapses. On a narrow screen it is in the sidebar behind the menu button.
+
 ## On the board
 
 A claimed card shows who holds it, with a robot for an agent, and how long its lease has left ("12 min left"), counting down as you watch. When a claim lapses the card moves back to where it came from on its own. Claimed tickets are never marked Ready. The board's Agents filter shows the tickets assigned to agents.

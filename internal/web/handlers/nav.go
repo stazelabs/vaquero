@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stazelabs/vaquero/internal/board"
 	"github.com/stazelabs/vaquero/internal/web/templates"
 )
 
@@ -36,6 +37,15 @@ func Nav(d Deps) func(http.Handler) http.Handler {
 				} else {
 					n.InboxCount = int(c)
 				}
+				// A failed Now read keeps the rest and shows no group.
+				n.At = d.Now()
+				if ss, err := board.LoadNow(ctx, d.R, n.At); err != nil {
+					if ctx.Err() == nil {
+						d.Logger.WarnContext(ctx, "read now", "err", err)
+					}
+				} else {
+					n.Now = ss
+				}
 				return n, nil
 			}))
 			next.ServeHTTP(w, r)
@@ -67,4 +77,19 @@ func placeOf(path string) templates.Place {
 		return templates.Place{View: parts[0]}
 	}
 	return templates.Place{}
+}
+
+// NowFragment is the sidebar's Now group alone (VAQ-233), for its live
+// refresh: empty when no session is live, so the group leaves. A failed
+// read answers an error, which htmx doesn't swap, so the group stays.
+func NowFragment(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		now := d.Now()
+		ss, err := board.LoadNow(r.Context(), d.R, now)
+		if err != nil {
+			serverError(w, r, d, err)
+			return
+		}
+		renderPart(w, r, d, http.StatusOK, templates.NowGroup(ss, now))
+	}
 }

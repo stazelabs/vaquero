@@ -3,7 +3,8 @@ package templates
 import "strconv"
 
 // sidebar is every page's left column (VAQ-171): the wordmark, search,
-// Inbox, My work and Activity (ruling T-R1), the projects not archived
+// Inbox, My work and Activity (ruling T-R1), Now while a session is live
+// (VAQ-233), the projects not archived
 // with the current one expanded to its views, All projects, then the foot.
 // From md it sits beside the page and scrolls on its own; below md it is a
 // drawer app.js opens from the top bar's menu button (data-open).
@@ -44,6 +45,9 @@ templ sidebar() {
 				@navItem("/activity", "activity", "Activity", place.View == "activity")
 			</li>
 		</ul>
+		if len(nav.Now) > 0 {
+			@NowGroup(nav.Now, nav.At)
+		}
 		<h2 class="mt-4 mb-1 shrink-0 px-2 text-xs font-semibold tracking-wider text-muted uppercase">Projects</h2>
 		<ul class="shrink-0">
 			for _, p := range nav.Projects {

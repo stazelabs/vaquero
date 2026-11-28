@@ -78,6 +78,29 @@ func Duration(d time.Duration) string {
 	return "0 seconds"
 }
 
+// Short renders a span in the short form a tight row reads (VAQ-233):
+// "12m", "1h", "1h 12m", "2d 2h", rounded down to the minute, at most two
+// units. Under a minute, and negative spans, read as "0m".
+func Short(d time.Duration) string {
+	if d < time.Minute {
+		return "0m"
+	}
+	two := func(a int64, au string, b int64, bu string) string {
+		s := strconv.FormatInt(a, 10) + au
+		if b > 0 {
+			s += " " + strconv.FormatInt(b, 10) + bu
+		}
+		return s
+	}
+	switch {
+	case d >= 24*time.Hour:
+		return two(int64(d/(24*time.Hour)), "d", int64(d%(24*time.Hour)/time.Hour), "h")
+	case d >= time.Hour:
+		return two(int64(d/time.Hour), "h", int64(d%time.Hour/time.Minute), "m")
+	}
+	return strconv.FormatInt(int64(d/time.Minute), 10) + "m"
+}
+
 func zone(loc *time.Location) *time.Location {
 	if loc == nil {
 		return time.UTC

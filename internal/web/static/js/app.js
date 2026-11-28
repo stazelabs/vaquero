@@ -326,6 +326,31 @@ window.vqDragging = false;
   // gone, through the same busy rule as the stream's, so a note typed
   // elsewhere on the page waits and the answered card's own note doesn't.
   document.body.addEventListener("vq:refresh", refresh);
+  // A session change that wrote no event ("sessions", ruling Z-R5)
+  // refreshes only the parts that show sessions ([data-live-sessions]),
+  // through the same busy rule. The sidebar's Now group is drawn only
+  // while a session is live: when it is absent, it is fetched and put
+  // before the Projects heading (an empty answer adds nothing).
+  var nowPending = false;
+  function refreshSessions() {
+    document.querySelectorAll("[data-live-sessions]").forEach(function (el) {
+      if (busy(el)) {
+        el.dataset.vqDeferred = "1";
+        return;
+      }
+      delete el.dataset.vqDeferred;
+      window.htmx.trigger(el, "vq:change");
+    });
+    var heading = document.querySelector("#vq-sidebar > h2");
+    if (!heading || document.getElementById("vq-now") || nowPending) {
+      return;
+    }
+    nowPending = true;
+    window.htmx.ajax("GET", "/now/fragment", { target: heading, swap: "beforebegin" }).then(
+      function () { nowPending = false; },
+      function () { nowPending = false; }
+    );
+  }
   // MCP calls refresh only the parts that follow them (the MCP activity page).
   function refreshMCP() {
     document.querySelectorAll("[data-live-mcp]").forEach(function (el) {
@@ -343,6 +368,7 @@ window.vqDragging = false;
       }
       refresh();
     });
+    source.addEventListener("sessions", refreshSessions);
     source.addEventListener("mcp", refreshMCP);
     window.vqStream = source;
   }

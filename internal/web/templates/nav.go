@@ -3,6 +3,9 @@ package templates
 import (
 	"context"
 	"sync"
+	"time"
+
+	"github.com/stazelabs/vaquero/internal/board"
 )
 
 // NavProject is one project as the sidebar lists it.
@@ -11,11 +14,14 @@ type NavProject struct {
 	Icon      ProjectIconView
 }
 
-// Nav is what the sidebar reads: the projects not archived, by name, and
-// the inbox's count (shown when above zero).
+// Nav is what the sidebar reads: the projects not archived, by name, the
+// inbox's count (shown when above zero), and the live sessions in Now's
+// order (VAQ-233; the group shows only with one), read at At.
 type Nav struct {
 	Projects   []NavProject
 	InboxCount int
+	Now        []board.NowSession
+	At         time.Time
 }
 
 // Place is where a page is, for the sidebar's current item (ruling T-R2):

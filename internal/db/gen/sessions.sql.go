@@ -176,17 +176,89 @@ func (q *Queries) ListLiveSessionNames(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
+const listNowDecisions = `-- name: ListNowDecisions :many
+SELECT d.id, d.kind, d.subject, d.question,
+       CAST(COALESCE(tp.key, '') AS TEXT) AS ticket_project_key,
+       CAST(COALESCE(t.number, 0) AS INTEGER) AS ticket_number,
+       CAST(COALESCE(t.title, '') AS TEXT) AS ticket_title
+FROM decisions d
+JOIN projects dp ON dp.id = d.project_id
+LEFT JOIN tickets t ON t.id = (
+    SELECT dt.ticket_id FROM decision_tickets dt JOIN tickets x ON x.id = dt.ticket_id
+    WHERE dt.decision_id = d.id ORDER BY x.number, x.id LIMIT 1)
+LEFT JOIN projects tp ON tp.id = t.project_id
+WHERE d.id IN (/*SLICE:ids*/?) AND d.state = 'open' AND d.kind IN ('question', 'approval')
+  AND dp.archived_at IS NULL
+ORDER BY d.id
+`
+
+type ListNowDecisionsRow struct {
+	ID               string
+	Kind             string
+	Subject          string
+	Question         string
+	TicketProjectKey string
+	TicketNumber     int64
+	TicketTitle      string
+}
+
+// Of the given decisions, the open ones the owner can answer (a question
+// or an approval in a project not archived), each with the first ticket it
+// names by number, in its project now (” and 0 for none): what Now reads
+// for sessions waiting on decisions (ruling Z-R4).
+func (q *Queries) ListNowDecisions(ctx context.Context, ids []string) ([]ListNowDecisionsRow, error) {
+	query := listNowDecisions
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListNowDecisionsRow{}
+	for rows.Next() {
+		var i ListNowDecisionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Subject,
+			&i.Question,
+			&i.TicketProjectKey,
+			&i.TicketNumber,
+			&i.TicketTitle,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRepoProjects = `-- name: ListRepoProjects :many
-SELECT id, repo_path FROM projects WHERE repo_path <> '' AND archived_at IS NULL ORDER BY key
+SELECT id, key, repo_path FROM projects WHERE repo_path <> '' AND archived_at IS NULL ORDER BY key
 `
 
 type ListRepoProjectsRow struct {
 	ID       string
+	Key      string
 	RepoPath string
 }
 
 // Projects with a repo set and not archived: a session's project is the one
-// whose repo_path is the session's repo root.
+// whose repo_path is the session's repo root (several may share one).
 func (q *Queries) ListRepoProjects(ctx context.Context) ([]ListRepoProjectsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listRepoProjects)
 	if err != nil {
@@ -196,7 +268,7 @@ func (q *Queries) ListRepoProjects(ctx context.Context) ([]ListRepoProjectsRow, 
 	items := []ListRepoProjectsRow{}
 	for rows.Next() {
 		var i ListRepoProjectsRow
-		if err := rows.Scan(&i.ID, &i.RepoPath); err != nil {
+		if err := rows.Scan(&i.ID, &i.Key, &i.RepoPath); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -211,7 +283,7 @@ func (q *Queries) ListRepoProjects(ctx context.Context) ([]ListRepoProjectsRow, 
 }
 
 const listSessionClaims = `-- name: ListSessionClaims :many
-SELECT t.claim_session_id AS session_id, p.key AS project_key, t.number
+SELECT t.claim_session_id AS session_id, p.key AS project_key, t.number, t.title
 FROM tickets t JOIN projects p ON p.id = t.project_id
 WHERE t.claim_session_id IN (/*SLICE:ids*/?) AND t.claimed_by IS NOT NULL AND t.claim_expires_at > ?2
 ORDER BY p.key, t.number
@@ -226,9 +298,11 @@ type ListSessionClaimsRow struct {
 	SessionID  sql.NullString
 	ProjectKey string
 	Number     int64
+	Title      string
 }
 
-// The live claims taken in some sessions, by ticket key.
+// The live claims taken in some sessions, by ticket key: the ticket's
+// project now and its title.
 func (q *Queries) ListSessionClaims(ctx context.Context, arg ListSessionClaimsParams) ([]ListSessionClaimsRow, error) {
 	query := listSessionClaims
 	var queryParams []interface{}
@@ -249,7 +323,12 @@ func (q *Queries) ListSessionClaims(ctx context.Context, arg ListSessionClaimsPa
 	items := []ListSessionClaimsRow{}
 	for rows.Next() {
 		var i ListSessionClaimsRow
-		if err := rows.Scan(&i.SessionID, &i.ProjectKey, &i.Number); err != nil {
+		if err := rows.Scan(
+			&i.SessionID,
+			&i.ProjectKey,
+			&i.Number,
+			&i.Title,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

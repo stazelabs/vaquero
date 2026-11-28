@@ -438,6 +438,9 @@ func TestStreamWakesOnSessionChange(t *testing.T) {
 	// A start wakes it as an event does.
 	startAs(t, e, tok, "codex", nil)
 	waitFor(t, lines, "id: "+strconv.FormatInt(seqNow(t, e), 10), time.Second)
+	// And, since the sessions changed too, as a sessions event: a page
+	// with no Now group yet learns a session is live (VAQ-233).
+	waitFor(t, lines, "event: sessions", time.Second)
 }
 
 // Twins (two bridges under one harness) aren't shared with each other,
