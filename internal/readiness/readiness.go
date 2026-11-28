@@ -28,6 +28,15 @@
 // parent as pinned. A covered descendant's own repo-path references were
 // never asked about, so it needs its own approval.
 //
+// An epic's own approval also goes stale when a descendant it pinned
+// changed since (VAQ-238): its requirement ("VAQ-N's description") or its
+// parent ("VAQ-N's parent", which a descendant detached, re-parented or in
+// another project has), checked after the epic's own pins, in pin order,
+// first change only, by the descendant's key now. One done, cancelled or
+// gone since is skipped, and one added since isn't pinned: it asks for an
+// approval itself. The descendants read only their own chain (R-Q4): a
+// changed one doesn't make its covered siblings stale.
+//
 // One reason at most, as an action:
 //   - "Ask for plan approval." (Action ask; Epic names the ancestor to ask
 //     on, when it is one);
@@ -45,7 +54,8 @@
 //     7): a newer held one reads on hold over an older one that wasn't.
 //
 // {what} is the first that changed of: the description, the plan, its
-// parent, a file path.
+// parent, a file path, then (an epic's own approval) a pinned
+// descendant's description or parent.
 //
 // The board's conditions (unassigned, unclaimed, no open blocker or
 // sub-ticket) are not reasons here: the board query decides them, and the
@@ -149,10 +159,11 @@ const MaxDepth = 16
 
 // CheckAll is the readiness of each ticket named in ids that exists. It
 // reads the tickets, their ancestors a level at a time (at most MaxDepth
-// levels, however many tickets), then the plans, the plan approvals and
-// the references of all of them: never a read per ticket. The approvals'
-// pinned files go to files once per project (nil: pins unchecked); a
-// project with nothing pinned runs no git.
+// levels, however many tickets), then the plans, the plan approvals, the
+// descendants the asked todos' own approvals pinned (one read, for those
+// not read already) and the references: never a read per ticket. The
+// approvals' pinned files go to files once per project (nil: pins
+// unchecked); a project with nothing pinned runs no git.
 func CheckAll(ctx context.Context, q *gen.Queries, files Files, ids []string) (map[string]Readiness, error) {
 	out := map[string]Readiness{}
 	if len(ids) == 0 {
@@ -224,6 +235,9 @@ func CheckAll(ctx context.Context, q *gen.Queries, files Files, ids []string) (m
 		latest[a.TicketID] = an
 	}
 	s := state{tickets: tickets, plans: plans, latest: latest}
+	if s.kids, err = pinnedKids(ctx, q, rows, tickets, latest); err != nil {
+		return nil, err
+	}
 	if s.files, s.why, err = fileStates(ctx, q, files, tickets, latest, every); err != nil {
 		return nil, err
 	}
@@ -231,6 +245,38 @@ func CheckAll(ctx context.Context, q *gen.Queries, files Files, ids []string) (m
 		out[r.ID] = s.check(r)
 	}
 	return out, nil
+}
+
+// pinnedKids reads, in one batch, the descendants that the asked todos'
+// own approvals pinned and that aren't read already (VAQ-238).
+func pinnedKids(ctx context.Context, q *gen.Queries, rows []gen.ListReadinessTicketsRow,
+	tickets map[string]gen.ListReadinessTicketsRow, latest map[string]answer) (map[string]gen.ListReadinessTicketsRow, error) {
+	kids := map[string]gen.ListReadinessTicketsRow{}
+	var ids []string
+	seen := map[string]bool{}
+	for _, r := range rows {
+		if r.StatusCategory != "todo" {
+			continue // not asked about its approval
+		}
+		for _, c := range latest[r.ID].pins.Children {
+			if _, ok := tickets[c.ID]; !ok && !seen[c.ID] {
+				seen[c.ID] = true
+				ids = append(ids, c.ID)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return kids, nil
+	}
+	slices.Sort(ids)
+	got, err := q.ListReadinessTickets(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("readiness pinned sub-tickets: %w", err)
+	}
+	for _, r := range got {
+		kids[r.ID] = r
+	}
+	return kids, nil
 }
 
 // answer is a ticket's latest answered plan approval: whether it approved,
@@ -247,10 +293,11 @@ type answer struct {
 // state is what CheckAll read.
 type state struct {
 	tickets map[string]gen.ListReadinessTicketsRow
-	plans   map[string]int64       // ticket id -> current plan revision
-	latest  map[string]answer      // ticket id -> latest answered plan approval
-	files   map[string][]FileState // ticket id -> its files against its latest approval
-	why     map[string]string      // ticket id -> why its pinned files can't be checked
+	kids    map[string]gen.ListReadinessTicketsRow // pinned descendants not in tickets
+	plans   map[string]int64                       // ticket id -> current plan revision
+	latest  map[string]answer                      // ticket id -> latest answered plan approval
+	files   map[string][]FileState                 // ticket id -> its files against its latest approval
+	why     map[string]string                      // ticket id -> why its pinned files can't be checked
 }
 
 func (s state) check(t gen.ListReadinessTicketsRow) Readiness {
@@ -270,6 +317,9 @@ func (s state) check(t gen.ListReadinessTicketsRow) Readiness {
 		return out.ask("")
 	}
 	if what := s.stale(t, own); what != "" {
+		return out.again(Changed(what), "")
+	}
+	if what := s.staleChild(t, own); what != "" {
 		return out.again(Changed(what), "")
 	}
 	if why := s.why[t.ID]; why != "" {
@@ -376,6 +426,37 @@ func (s state) stale(t gen.ListReadinessTicketsRow, a answer) string {
 		case core.FileUnchanged, core.FileRenamed, core.FileUnchecked:
 		default:
 			return f.Path
+		}
+	}
+	return ""
+}
+
+// staleChild is the first descendant t's own approval a pinned that
+// changed since, in pin order, as "VAQ-N's description" or "VAQ-N's
+// parent" by its key now; "" for none. One done, cancelled or gone since
+// is skipped; one in another project has another parent. A descendant
+// added since isn't pinned, and asks for its own approval.
+func (s state) staleChild(t gen.ListReadinessTicketsRow, a answer) string {
+	for _, pin := range a.pins.Children {
+		c, ok := s.tickets[pin.ID]
+		if !ok {
+			if c, ok = s.kids[pin.ID]; !ok {
+				continue
+			}
+		}
+		if c.StatusCategory == "done" || c.StatusCategory == "cancelled" {
+			continue
+		}
+		parent := pin.Parent
+		if parent == "" {
+			parent = t.ID // pinned before parents were: t's own sub-ticket
+		}
+		key := core.TicketKey{Project: c.ProjectKey, Number: c.Number}.String()
+		switch {
+		case pin.RequirementHash != core.RequirementHash(c.Title, c.Body):
+			return key + "'s description"
+		case parent != c.ParentID.String:
+			return key + "'s parent"
 		}
 	}
 	return ""

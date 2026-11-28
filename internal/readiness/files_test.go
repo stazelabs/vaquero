@@ -337,6 +337,17 @@ func TestReadinessGitBatched(t *testing.T) {
 			r.Commit("edit moved")
 		}
 	}
+	// An epic in OTH with three pinned sub-tickets and no references, one
+	// sub-ticket edited since (VAQ-238): stale, and no git of its own.
+	epic := w.ticket(core.TicketInput{Title: "Epic"})
+	w.plan(epic, "1. Kids.", 0)
+	var kids []gen.Ticket
+	for n := range 3 {
+		kids = append(kids, w.ticket(core.TicketInput{Title: fmt.Sprintf("Kid %d", n), ParentID: epic.ID}))
+	}
+	w.approve(epic)
+	w.edit(kids[1], core.TicketPatch{Body: new("Rewritten.")})
+	ids = append(ids, epic.ID)
 	rec := gittest.Record(rs)
 	heads := func() int {
 		n := 0
@@ -360,6 +371,9 @@ func TestReadinessGitBatched(t *testing.T) {
 	// VAQ: 10 of 20 not ready (4 edited, 4 renamed and edited, 2 removed).
 	if ready != 30 || all[ids[0]].Ready || !all[ids[2]].Ready || all[ids[4]].Ready || all[ids[16]].Ready {
 		t.Fatalf("%d ready", ready)
+	}
+	if got, want := all[epic.ID].Reasons, []string{readiness.Changed(w.key(kids[1]) + "'s description")}; !slices.Equal(got, want) {
+		t.Fatalf("epic: %q, want %q", got, want)
 	}
 	if n := heads(); n > 2 {
 		t.Fatalf("main's head read %d times for two projects: %q", n, rec.Calls())
