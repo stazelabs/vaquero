@@ -398,8 +398,9 @@ func TestSessionHookSessionStartContext(t *testing.T) {
 	}
 }
 
-// Run Y: a session's change that writes no event still wakes live pages,
-// as a change with no id.
+// Run Y: a session's change that writes no event is announced as its own
+// event with no id ("sessions"), never as a change, so live parts that
+// don't show sessions stay put.
 func TestStreamWakesOnSessionChange(t *testing.T) {
 	e, tok := agentEnv(t)
 	s := startAs(t, e, tok, "claude", nil).Session
@@ -412,7 +413,7 @@ func TestStreamWakesOnSessionChange(t *testing.T) {
 	if r := c.API("POST", "/api/v1/sessions/"+s.ID+"/touch", tok, nil); r.Status != 200 {
 		t.Fatal(r.Body)
 	}
-	quiet(t, lines, "data: session", 150*time.Millisecond)
+	quiet(t, lines, "event: sessions", 150*time.Millisecond)
 	// changed_at moves with the clock, which webtest holds still.
 	later := func() time.Time { return webtest.Start.Add(time.Second) }
 	e.Deps.Now, e.Deps.Core.Now = later, later
@@ -420,10 +421,19 @@ func TestStreamWakesOnSessionChange(t *testing.T) {
 	if r := c.API("POST", "/api/v1/sessions/"+s.ID+"/touch", tok, map[string]string{"doing": "Reading"}); r.Status != 200 {
 		t.Fatal(r.Body)
 	}
-	waitFor(t, lines, "data: session", time.Second)
+	waitFor(t, lines, "event: sessions", time.Second)
 	if seqNow(t, e) != seq {
 		t.Fatal("a touch wrote an event")
 	}
+	// Another such touch: still no change event.
+	later2 := func() time.Time { return webtest.Start.Add(2 * time.Second) }
+	e.Deps.Now, e.Deps.Core.Now = later2, later2
+	e.Rebuild()
+	if r := c.API("POST", "/api/v1/sessions/"+s.ID+"/touch", tok, map[string]string{"doing": "Writing"}); r.Status != 200 {
+		t.Fatal(r.Body)
+	}
+	waitFor(t, lines, "event: sessions", time.Second)
+	quiet(t, lines, "event: change", 150*time.Millisecond)
 	// A start wakes it as an event does.
 	startAs(t, e, tok, "codex", nil)
 	waitFor(t, lines, "id: "+strconv.FormatInt(seqNow(t, e), 10), time.Second)

@@ -18,8 +18,9 @@ var streamPing = 25 * time.Second
 // number and, when it rose, sends "event: change" with the sequence as its
 // id. Pages refresh their content on it. A change to the agent sessions
 // that wrote no event (a touch that changed what a session waits on or is
-// doing: SessionsMark moved) sends "event: change" without an id (run Y,
-// ruling Y-R4). When a new MCP call was logged it
+// doing: SessionsMark moved) sends "event: sessions" without an id (run Y,
+// ruling Y-R4), which only a page showing sessions follows, so the other
+// live parts don't refetch on every agent turn. When a new MCP call was logged it
 // sends "event: mcp", which only the MCP activity page follows.
 //
 // A stream starts from the sequence its client last saw: the Last-Event-ID
@@ -103,10 +104,10 @@ func Stream(d Deps) http.HandlerFunc {
 				}
 			case mark != lastMark:
 				// A session changed without an event (a touch that changed
-				// what it waits on or does): a change with no id, since the
-				// sequence didn't move.
+				// what it waits on or does): its own event with no id, since
+				// the sequence didn't move.
 				lastMark, quiet = mark, 0
-				_, err = fmt.Fprint(w, "event: change\ndata: session\n\n")
+				_, err = fmt.Fprint(w, "event: sessions\ndata: 1\n\n")
 				if err == nil && call > lastCall {
 					lastCall = call
 					_, err = fmt.Fprint(w, "event: mcp\ndata: 1\n\n")
