@@ -44,6 +44,9 @@ var errNoSession = api.Fail(http.StatusUnprocessableEntity, "no_session", "This 
 type sessionRef struct {
 	ID, Name, ActorID string
 	PID               int64
+	// Depth is the ancestor position the session matched at, 0 nearest;
+	// 0 too for one found by the Vaquero-Session header.
+	Depth int
 }
 
 // SessionOrigin resolves the request's session into its core.Origin
@@ -101,11 +104,11 @@ func sessionByAncestors(r *http.Request, d Deps, pids []int64, accepts func(acto
 	if err != nil {
 		return sessionRef{}, false
 	}
-	for _, pid := range pids {
+	for depth, pid := range pids {
 		// Rows are newest first, so the first match is the newest.
 		for _, s := range rows {
 			if s.HarnessPid == pid && accepts(s.ActorID) {
-				return sessionRef{ID: s.ID, Name: s.Name, ActorID: s.ActorID, PID: s.HarnessPid}, true
+				return sessionRef{ID: s.ID, Name: s.Name, ActorID: s.ActorID, PID: s.HarnessPid, Depth: depth}, true
 			}
 		}
 	}
@@ -549,6 +552,11 @@ func pinHookSession(r *http.Request, d Deps, s sessionRef, hookID string) (sessi
 	}
 	switch row.HarnessSession {
 	case "":
+		// Z-R3: a hook from a deep ancestor (a nested harness's) matches but
+		// never claims the session's id.
+		if s.Depth > 1 {
+			return s, true, ""
+		}
 		return s, true, hookID
 	case hookID:
 		return s, true, ""

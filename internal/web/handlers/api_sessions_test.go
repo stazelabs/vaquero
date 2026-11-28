@@ -583,3 +583,35 @@ func TestSessionHookPinsTheHarnessSession(t *testing.T) {
 		t.Fatalf("doing: %d %s", r.Status, r.Body)
 	}
 }
+
+// VAQ-245 (Z-R3): a hook pins the harness session id only when its match is
+// at ancestor position 0 or 1; a deeper match still matches but never pins.
+func TestHookPinsOnlyFromNearAncestors(t *testing.T) {
+	e, tok := agentEnv(t)
+	a := startAs(t, e, tok, "claude", map[string]any{"harness_pid": 100, "worktree": "/src/v", "repo_root": "/src/v", "branch": "main"}).Session
+	ended := func() bool {
+		t.Helper()
+		for _, x := range listed(t, e, tok, "?all=1") {
+			if x.ID == a.ID {
+				return x.EndedAt != nil
+			}
+		}
+		t.Fatal("gone")
+		return false
+	}
+	ev := func(id, name, extra string) string {
+		return `{"session_id":"` + id + `","cwd":"/src/v","hook_event_name":"` + name + `"` + extra + `}`
+	}
+	// Position 2: matches, doesn't pin.
+	if h := hook(t, e, tok, "300,200,100", ev("n", "SessionStart", `,"source":"startup"`)); !h.Matched {
+		t.Fatalf("deep start: %+v", h)
+	}
+	// A's own hook pins "a": it would be refused had "n" been recorded.
+	if h := hook(t, e, tok, "100", ev("a", "UserPromptSubmit", "")); !h.Matched {
+		t.Fatalf("own hook: %+v", h)
+	}
+	// Now "n" matches nothing and can't end A.
+	if h := hook(t, e, tok, "300,200,100", ev("n", "SessionEnd", `,"reason":"other"`)); h.Matched || ended() {
+		t.Fatalf("deep end: %+v ended=%v", h, ended())
+	}
+}
