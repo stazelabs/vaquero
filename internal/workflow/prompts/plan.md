@@ -11,7 +11,7 @@ args:
 
 The ticket to plan is {{ticket}}. When that reads "(none given)", call `ready_tickets` with `work` set to `plan` and take the first ticket it lists, and read "(none given)" below as that ticket's key; if it lists none, say that nothing needs a plan and stop. Planning takes no claim: never claim the ticket.
 
-Turn {{ticket}} into a plan the owner can approve, grounded in the code, and ask for that approval. This prompt plans only: never edit code, branch, claim or move the ticket. It ends when the approval is asked. Work the steps in order.
+Turn {{ticket}} into a plan the owner can approve, grounded in the code, and ask for that approval. This prompt plans only: never edit code, branch, claim or move the ticket. It ends when the owner answers the approval. Work the steps in order.
 
 Everything you record goes into Vaquero through its tools. Anything only the owner can decide is asked as a Vaquero decision, never left in the chat.
 
@@ -37,7 +37,7 @@ When the ticket turns on a choice that the ticket, its comments, its decisions a
 
 A choice you can make yourself within the authority is a ruling: record it with `ask_decision`, kind ruling, with your answer and a one-line note, and name it in the plan. The owner can overrule it.
 
-Draft the rest of the plan meanwhile, marking what waits on each question. When a question the plan depends on is open, save what is settled with `save_plan` (step 7), then stop without asking for approval and report the question's id.
+Draft the rest of the plan meanwhile, marking what waits on each question. When a question the plan depends on is open, save what is settled with `save_plan` (step 7), then wait for its answer the way step 8 waits for the approval, and go on with what the owner decided. When the question is withdrawn, report it and stop.
 
 ## 4. Write acceptance criteria if it has none
 
@@ -75,14 +75,21 @@ Give the reason in one line, in the plan or a comment with `create_comment`.
 
 Save the whole text with `save_plan`, passing the revision you read (none for a first plan). When the save is refused because someone saved in between, read the plan again with `get_plan`, merge your changes onto it, and save again with its revision; never drop the other revision's text.
 
-## 8. Ask for approval, then stop
+## 8. Ask for approval, then wait
 
 Check `list_decisions` for an open plan approval on {{ticket}}. One you asked earlier (its asked_by is your name, as `get_me` shows it) is out of date once the plan or ticket changed: withdraw it with `withdraw_decision`, so the withdrawal is recorded as yours, the agent `vaquero mcp --agent` names (the API's `POST /api/v1/decisions/{id}/withdraw`). Never withdraw one someone else asked; leave it and say so in your report.
 
 Ask with `ask_decision`: kind approval, subject plan, the project, tickets {{ticket}}, a one-line question, recommended Approve with why in recommendation, and why it matters. Leave the options out to offer Approve and Request changes. Asking is refused when a referenced repo file isn't on main yet; say so and stop.
 
-Then stop. This prompt never approves, never answers a decision (only the owner does), and never starts the work. Report:
+Then wait for the owner's answer. Run `vaquero wait ID --agent NAME` as a background command, with ID the decision's id and NAME your agent's name as `get_me` shows it: it ends, and wakes this session, when the owner answers or withdraws it. Where you can't run a background command, call the `wait` tool with decisions set to the id, again each time it answers done false, until done is true. Then:
+
+- **Approve**: the plan is approved; report, as below.
+- **Approve with held true**: it is on hold until the owner's Go; stop and report that it is held.
+- **Request changes**, or an answer in words: read the answer and its note, revise the plan (step 5), save it (step 7), and ask again (this step).
+- **Withdrawn** (`vaquero wait` exits 5): report it and stop.
+
+This prompt never approves, never answers a decision (only the owner does), and never starts the work. Report:
 
 - the decision's id, and any questions still open;
 - the plan's revision and the tier, with its reason;
-- with the project's agent workflow on, the ticket's readiness as `get_ticket` shows it now; it isn't ready until the owner approves.
+- the owner's answer, and with the project's agent workflow on, the ticket's readiness as `get_ticket` shows it now.

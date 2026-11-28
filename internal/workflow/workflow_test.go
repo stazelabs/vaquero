@@ -231,6 +231,8 @@ func TestPlanSteps(t *testing.T) {
 		"`get_ticket`", "`list_decisions`", "`read_file`", "`update_ticket`", "`save_plan`", "`ask_decision`",
 		"acceptance criteria", "kind question", "kind approval", "subject plan", "never approves",
 		"VAQ-12", "CLAUDE.md", "tier",
+		// Run Y: it waits for the answer, then goes on (VAQ-231).
+		"`vaquero wait ID --agent NAME` as a background command", "the `wait` tool", "held true", "ask again", "exits 5",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the plan prompt lacks %q", want)
@@ -326,7 +328,8 @@ func TestAuditSteps(t *testing.T) {
 		"new empty temporary data directory", "isn't the tracker's", "`VAQUERO_SERVER=local`", "never navigate to a Never target",
 		"confirm its host and port are the scratch server's", "only on the scratch data", "`<…>`",
 		"Never edit a source or test file, a doc comment in code included", "Never invent a feature, a ticket key or a date",
-		"stop and report the question's id",
+		// Run Y: wait for the answer instead of stopping (VAQ-231).
+		"`vaquero wait ID --agent NAME` as a background command", "the `wait` tool", "report the question's id",
 		// Final review: the tracker's CLI fallback, only outside the
 		// scratch env, and no dev build or installed vaquero elsewhere.
 		"only in a shell that has not sourced the qa scratch environment", "`--agent NAME`",

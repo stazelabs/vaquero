@@ -93,7 +93,7 @@ Vaquero ships the workflow as prompts: instructions an agent follows for a longe
 
 | Prompt | Arguments | What it does |
 |---|---|---|
-| `plan` | `ticket` (optional: with none, the first ticket `ready_tickets` lists with `work: "plan"`) | Writes the ticket's plan and asks you to approve it, without building anything. When Vaquero warns that another live [session](/help/agents-and-claims#agent-sessions) shares its branch or worktree, it first asks you in the terminal whether to continue or stop |
+| `plan` | `ticket` (optional: with none, the first ticket `ready_tickets` lists with `work: "plan"`) | Writes the ticket's plan and asks you to approve it, without building anything. It then waits for your answer with `vaquero wait` (or the MCP `wait` tool): on Request changes it revises the plan and asks again; on Approve, or Approve held, it reports and stops. When Vaquero warns that another live [session](/help/agents-and-claims#agent-sessions) shares its branch or worktree, it first asks you in the terminal whether to continue or stop |
 | `audit` | `project`, `kind` (`qa`, `hygiene`, `continuity` or `docs`) | Runs one kind of audit over the project and, once you say yes, files each finding as its own Backlog ticket tagged `audit-KIND`, without fixing anything; the docs audit corrects the documentation itself and files only what it can't fix |
 
 To start one in Claude Code, with Vaquero connected as an MCP server called `vaquero` (see [MCP](/help/mcp#connecting-a-client)), type its slash command, such as `/mcp__vaquero__plan VAQ-12` or `/mcp__vaquero__audit VAQ qa`. Any other MCP client lists them as the server's prompts. Without MCP prompts, print the same text and hand it to the agent:
