@@ -76,7 +76,7 @@ While it runs, `vaquero mcp` is the agent's [session](/help/agents-and-claims#ag
 
 A tool's answer is the same JSON the API gives. Its structured content, for clients that read it, is that JSON too, except that a list arrives as `{"items": [...]}`, because structured content is always an object. A refusal (an unknown ticket, a claim someone else holds, a stale `version`) is a tool error whose text says what went wrong, the same message the API gives.
 
-The server tells clients the working loop: take a ticket from `ready_tickets`, `claim_ticket` it, `heartbeat` while working, record progress with `create_comment` and `update_ticket`, `move_ticket` it when done, and `unclaim_ticket` when stopping. Where the agent workflow is on, it also says to write plans with `save_plan`, to park questions and approvals with `ask_decision`, and to record the owner's answers only as relayed, with their words. Its last sentence names the workflow prompts and their arguments.
+The server tells clients the working loop: take a ticket from `ready_tickets`, `claim_ticket` it, `heartbeat` while working, record progress with `create_comment` and `update_ticket`, `move_ticket` it when done, and `unclaim_ticket` when stopping. Where the agent workflow is on, it also says to write plans with `save_plan`, to park questions and approvals with `ask_decision`, and to record the owner's answers only as relayed, with their words. It tells the agent to call `list_sessions` at the start and, when its own session (marked `current`) has anyone in `shared_with`, to stop and ask you in the terminal whether to continue. Its last sentence names the workflow prompts and their arguments.
 
 ## Prompts
 

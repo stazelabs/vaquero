@@ -464,6 +464,60 @@ func TestSessionTwinsAndCurrent(t *testing.T) {
 	}
 }
 
+// Run Y final review: a claim's answer warns when its session shares the
+// worktree or branch with another live session, after any claim warning;
+// a twin, an unshared session or no session gives none.
+func TestClaimWarnsOfASharedSession(t *testing.T) {
+	e, tok := agentEnv(t)
+	for _, title := range []string{"Second", "Third"} {
+		if r := e.Client().API("POST", "/api/v1/projects/VAQ/tickets", tok, map[string]any{"title": title}); r.Status != 201 {
+			t.Fatalf("%d %s", r.Status, r.Body)
+		}
+	}
+	a := startAs(t, e, tok, "claude", map[string]any{"harness_pid": 61, "worktree": "/src/v", "repo_root": "/src/v", "branch": "main"}).Session
+	startAs(t, e, tok, "claude", map[string]any{"harness_pid": 61, "worktree": "/src/v", "repo_root": "/src/v", "branch": "main"}) // a twin
+	claim := func(agent, key string, h http.Header) api.Ticket {
+		t.Helper()
+		c := e.Client()
+		c.Agent, c.Header = agent, h
+		r := c.API("POST", "/api/v1/tickets/"+key+"/claim", tok, nil)
+		if r.Status != 200 {
+			t.Fatalf("claim: %d %s", r.Status, r.Body)
+		}
+		var out api.Ticket
+		decode(t, r.Body, &out)
+		return out
+	}
+	if got := claim("claude", "VAQ-1", http.Header{"Vaquero-Session": {a.ID}}); got.Warning != "" {
+		t.Fatalf("twin warned: %q", got.Warning)
+	}
+	startAs(t, e, tok, "codex", map[string]any{"harness_pid": 62, "worktree": "/src/v-2", "repo_root": "/src/v", "branch": "main"})
+	startAs(t, e, tok, "codex", map[string]any{"harness_pid": 63, "worktree": "/src/v"})
+	want := "codex also works on branch main in /src/v-2; ask the owner whether to continue. " +
+		"codex-2 also works in /src/v; ask the owner whether to continue."
+	// By ancestry too, as vaquero claim --agent claude sends it.
+	if got := claim("claude", "VAQ-1", http.Header{"Vaquero-Ancestors": {"5,61"}}); got.Warning != want {
+		t.Fatalf("got %q", got.Warning)
+	}
+	// The short answer carries it too.
+	c := e.Client()
+	c.Agent, c.Header = "claude", http.Header{"Vaquero-Session": {a.ID}}
+	r := c.API("POST", "/api/v1/tickets/VAQ-2/claim?view=summary", tok, nil)
+	var brief api.TicketBrief
+	decode(t, r.Body, &brief)
+	if r.Status != 200 || brief.Warning != want {
+		t.Fatalf("summary: %d %s", r.Status, r.Body)
+	}
+	// Only a claim warns: a heartbeat doesn't.
+	r = c.API("POST", "/api/v1/tickets/VAQ-2/heartbeat", tok, nil)
+	if r.Status != 200 || strings.Contains(r.Body, "also works") {
+		t.Fatalf("heartbeat: %d %s", r.Status, r.Body)
+	}
+	if got := claim("codex", "VAQ-3", nil); got.Warning != "" {
+		t.Fatalf("no session warned: %q", got.Warning)
+	}
+}
+
 // Run Y final review: a hook pins its session by the harness's session_id.
 // Once session A recorded "a", a hook naming "b" from under A's harness (a
 // second agent started from A's shell, its own bridge not registered)

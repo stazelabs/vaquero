@@ -243,8 +243,14 @@ func decodeLease(w http.ResponseWriter, r *http.Request) (time.Duration, bool) {
 
 // claimAction is POST /api/v1/tickets/{ticket}/claim, /heartbeat or
 // /unclaim: op runs as the request's actor and the ticket is the answer,
-// short with ?view=summary.
+// short with ?view=summary. A claim's answer also warns when the session
+// it was made in shares its worktree or branch with another live session
+// (sharedWarning).
 func claimAction(d Deps, withLease bool, op func(r *http.Request, by, ticketID string, lease time.Duration) (gen.Ticket, error)) http.HandlerFunc {
+	return claimActionWarning(d, withLease, op, false)
+}
+
+func claimActionWarning(d Deps, withLease bool, op func(r *http.Request, by, ticketID string, lease time.Duration) (gen.Ticket, error), warnShared bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		short, ok := viewParam(w, r)
 		if !ok {
@@ -265,15 +271,70 @@ func claimAction(d Deps, withLease bool, op func(r *http.Request, by, ticketID s
 			apiCoreFail(w, r, d, p, err)
 			return
 		}
-		writeTicketView(w, r, d, nt, p, http.StatusOK, short)
+		more := ""
+		if warnShared {
+			more = sharedWarning(r, d)
+		}
+		writeTicketViewWarning(w, r, d, nt, p, http.StatusOK, short, more)
 	}
 }
 
 // APIClaim is POST /api/v1/tickets/{ticket}/claim {lease_minutes?}.
 func APIClaim(d Deps) http.HandlerFunc {
-	return claimAction(d, true, func(r *http.Request, by, id string, lease time.Duration) (gen.Ticket, error) {
+	return claimActionWarning(d, true, func(r *http.Request, by, id string, lease time.Duration) (gen.Ticket, error) {
 		return d.Core.Claim(r.Context(), by, id, lease)
+	}, true)
+}
+
+// sharedWarning is a claim's warning that its session shares the work: for
+// each other live session in the request's session's worktree, or on its
+// branch of the same repo (its twins left out), "{name} also works on
+// branch {b} in {worktree}; ask the owner whether to continue.", joined
+// with a space. "" outside a session, when none shares, or when a read
+// fails (logged).
+func sharedWarning(r *http.Request, d Deps) string {
+	ctx := r.Context()
+	id := core.OriginFrom(ctx).SessionID
+	if id == "" {
+		return ""
+	}
+	s, err := d.R.GetSession(ctx, id)
+	if err != nil {
+		d.Logger.DebugContext(ctx, "claim session", "err", err)
+		return ""
+	}
+	if s.Worktree == "" && (s.Branch == "" || s.RepoRoot == "") {
+		return ""
+	}
+	rows, err := d.R.ListSharingSessions(ctx, gen.ListSharingSessionsParams{
+		LiveAfter: sessionLiveAfter(d), Worktree: s.Worktree, Branch: s.Branch, RepoRoot: s.RepoRoot,
 	})
+	if err != nil {
+		d.Logger.DebugContext(ctx, "claim shared sessions", "err", err)
+		return ""
+	}
+	var out []string
+	for _, o := range rows {
+		if o.ID == s.ID || s.HarnessPid > 0 && o.HarnessPid == s.HarnessPid {
+			continue
+		}
+		out = append(out, sharedClaimLine(o.Name, o.Branch, o.Worktree))
+	}
+	return strings.Join(out, " ")
+}
+
+// sharedClaimLine says where a sharing session works, for a claim's
+// warning.
+func sharedClaimLine(name, branch, worktree string) string {
+	const ask = "; ask the owner whether to continue."
+	switch {
+	case branch != "" && worktree != "":
+		return name + " also works on branch " + branch + " in " + worktree + ask
+	case branch != "":
+		return name + " also works on branch " + branch + ask
+	default:
+		return name + " also works in " + worktree + ask
+	}
 }
 
 // APIHeartbeat is POST /api/v1/tickets/{ticket}/heartbeat {lease_minutes?}.

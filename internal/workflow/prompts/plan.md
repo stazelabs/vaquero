@@ -15,7 +15,9 @@ Turn {{ticket}} into a plan the owner can approve, grounded in the code, and ask
 
 Everything you record goes into Vaquero through its tools. Anything only the owner can decide is asked as a Vaquero decision, never left in the chat.
 
-On any warning from Vaquero that another live session shares this branch or this worktree (the note at the start of your session, or another session named in shared_with on the session `list_sessions` marks current, your own), stop and ask the owner in the terminal: continue or stop? Ask before you claim, edit files or branch, and wait for the answer. Stop ends this session's work.
+At the start, call `list_sessions` and check shared_with on the row marked current (your own session); if it isn't empty, stop and ask the owner in the terminal: continue or stop?
+
+On any warning from Vaquero that another live session shares this branch or this worktree (the note at the start of your session, shared_with on your own session, or a warning on a claim's answer), stop and ask the owner in the terminal: continue or stop? Ask before you claim, edit files or branch, and wait for the answer. Stop ends this session's work.
 
 ## 1. Read the ticket
 

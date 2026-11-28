@@ -129,7 +129,7 @@ Agents take work from the ready queue and hold it with a claim that expires unle
 | Request | Body or query |
 |---|---|
 | `GET /api/v1/ready` | Ready tickets, urgent first, then high, medium, low and no priority, each in board order: `project=KEY` for one project, `limit=N` (default 50), `work=build` (the default) or `work=plan` (the tickets that need a plan, oldest change first; any other value is `422`). In a project with the agent workflow on, only tickets that pass [readiness](/help/agent-workflow#readiness) |
-| `POST /api/v1/tickets/{ticket}/claim` | `{"lease_minutes"}`, optional: 1 to 120, default 15. Assigns the ticket to you and moves a backlog or todo ticket to the first in-progress status; claiming your own claim again renews it |
+| `POST /api/v1/tickets/{ticket}/claim` | `{"lease_minutes"}`, optional: 1 to 120, default 15. Assigns the ticket to you and moves a backlog or todo ticket to the first in-progress status; claiming your own claim again renews it. When the [session](#agent-sessions) the claim is made in shares its worktree, or its branch of the repository, with another live session, `warning` says so for each: "codex also works on branch main in /src/v; ask the owner whether to continue." |
 | `POST /api/v1/tickets/{ticket}/heartbeat` | `{"lease_minutes"}`, optional: extends your claim from now |
 | `POST /api/v1/tickets/{ticket}/unclaim` | Nothing; gives up your claim, keeping the status and assignee |
 

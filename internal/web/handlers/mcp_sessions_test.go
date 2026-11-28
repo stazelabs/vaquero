@@ -60,6 +60,16 @@ func TestMCPToolsInASession(t *testing.T) {
 		t.Fatalf("%s", text)
 	}
 
+	// Run Y final review: a claim in a session that shares its branch warns.
+	place := map[string]any{"harness_pid": 41, "worktree": "/src/v", "repo_root": "/src/v", "branch": "main"}
+	mine := startAs(t, e, tok, "builder", place).Session
+	startAs(t, e, tok, "codex", map[string]any{"harness_pid": 42, "worktree": "/src/v-2", "repo_root": "/src/v", "branch": "main"})
+	in := mcpConnectInSession(t, e, tok, "builder", mine.ID)
+	res, text = mcpCall(t, in, "claim_ticket", map[string]any{"key": "VAQ-1"})
+	if res.IsError || !strings.Contains(text, "codex also works on branch main in /src/v-2; ask the owner whether to continue.") {
+		t.Fatalf("%s", text)
+	}
+
 	// Another agent's session id attaches nothing, so set_doing is refused.
 	other := mcpConnectInSession(t, e, tok, "codex", s.ID)
 	res, text = mcpCall(t, other, "set_doing", map[string]any{"doing": "x"})

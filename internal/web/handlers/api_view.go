@@ -3,6 +3,7 @@ package handlers
 import (
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/stazelabs/vaquero/internal/api"
 	"github.com/stazelabs/vaquero/internal/core"
@@ -69,13 +70,20 @@ func ticketClaim(r *http.Request, d Deps, t gen.Ticket) (claimant, expires, warn
 // writeTicketView answers a write with t: the short answer when summary,
 // else the whole ticket.
 func writeTicketView(w http.ResponseWriter, r *http.Request, d Deps, t gen.Ticket, p gen.Project, status int, summary bool) {
+	writeTicketViewWarning(w, r, d, t, p, status, summary, "")
+}
+
+// writeTicketViewWarning is writeTicketView with another warning (more,
+// "" for none) after the claim's, joined with a space.
+func writeTicketViewWarning(w http.ResponseWriter, r *http.Request, d Deps, t gen.Ticket, p gen.Project, status int, summary bool, more string) {
+	join := func(a, b string) string { return strings.TrimSpace(a + " " + b) }
 	if !summary {
 		out, err := ticketDTO(r, d, t, p)
 		if err != nil {
 			apiFail(w, r, d, api.Internal(), err)
 			return
 		}
-		out.Warning = claimWarning(r, d, t.ClaimedBy.String, out.ClaimedBy, out.ClaimExpiresAt)
+		out.Warning = join(claimWarning(r, d, t.ClaimedBy.String, out.ClaimedBy, out.ClaimExpiresAt), more)
 		api.WriteJSON(w, status, out)
 		return
 	}
@@ -84,5 +92,6 @@ func writeTicketView(w http.ResponseWriter, r *http.Request, d Deps, t gen.Ticke
 		apiFail(w, r, d, api.Internal(), err)
 		return
 	}
+	b.Warning = join(b.Warning, more)
 	api.WriteJSON(w, status, b)
 }
