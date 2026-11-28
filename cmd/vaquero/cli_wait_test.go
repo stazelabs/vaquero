@@ -2,11 +2,14 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -126,9 +129,7 @@ func TestCLIWaitTimeoutExits4(t *testing.T) {
 // A server that goes away mid-wait (a restart) is retried; the retry's
 // answer ends the wait.
 func TestCLIWaitRetriesAfterARestart(t *testing.T) {
-	old := waitBackoff
-	waitBackoff = []time.Duration{time.Millisecond, time.Millisecond}
-	t.Cleanup(func() { waitBackoff = old })
+	quickRetries(t, 10*time.Second)
 	queries := fakeWait(t, func(n int, w http.ResponseWriter, _ *http.Request) {
 		if n == 0 {
 			// The server dies under the held request.
@@ -148,17 +149,96 @@ func TestCLIWaitRetriesAfterARestart(t *testing.T) {
 
 // A server that stays unreachable exits 1 once the retries run out.
 func TestCLIWaitUnreachableExits1(t *testing.T) {
-	old := waitBackoff
-	waitBackoff = []time.Duration{time.Millisecond}
-	t.Cleanup(func() { waitBackoff = old })
+	quickRetries(t, 50*time.Millisecond)
 	queries := fakeWait(t, func(_ int, w http.ResponseWriter, _ *http.Request) {
 		if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
 			conn.Close()
 		}
 	})
+	start := time.Now()
 	code, _, errOut := cli(t, "wait", waitID)
-	if code != 1 || !strings.Contains(errOut, "can't reach") || len(queries()) != 2 {
+	if code != 1 || !strings.Contains(errOut, "can't reach") || len(queries()) < 2 || time.Since(start) < 50*time.Millisecond {
 		t.Fatalf("%d %q %d", code, errOut, len(queries()))
+	}
+}
+
+// quickRetries shortens the backoff to 1 ms and the reach budget to
+// budget for one test.
+func quickRetries(t *testing.T, budget time.Duration) {
+	t.Helper()
+	oldBackoff, oldBudget, oldRestart := waitBackoff, waitReachBudget, waitRestart
+	waitBackoff, waitReachBudget = []time.Duration{time.Millisecond}, budget
+	t.Cleanup(func() { waitBackoff, waitReachBudget, waitRestart = oldBackoff, oldBudget, oldRestart })
+}
+
+// downUntil is a fake wait server that drops every request while up is
+// false, then answers done.
+func downUntil(t *testing.T, up *atomic.Bool) func() []string {
+	return fakeWait(t, func(_ int, w http.ResponseWriter, _ *http.Request) {
+		if !up.Load() {
+			if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
+				conn.Close()
+			}
+			return
+		}
+		writeWait(w, api.WaitAnswer{Done: true, Decisions: []api.Decision{answered("answered", false)}})
+	})
+}
+
+// A start of the local server that fails (the old one still draining, say)
+// is retried with the backoff; once one works, the wait goes on to its
+// answer.
+func TestCLIWaitRetriesAFailedStart(t *testing.T) {
+	quickRetries(t, 10*time.Second)
+	var up atomic.Bool
+	downUntil(t, &up)
+	var starts atomic.Int32
+	waitRestart = func(context.Context) (string, error) {
+		if starts.Add(1) < 3 {
+			return "", errors.New("vaquero stopped while starting")
+		}
+		up.Store(true)
+		return "vq_new", nil
+	}
+	code, out, errOut := cli(t, "wait", waitID)
+	if code != 0 || !strings.Contains(out, ": Approve by Owner") || starts.Load() != 3 {
+		t.Fatalf("%d %q %q, %d starts", code, out, errOut, starts.Load())
+	}
+}
+
+// A start that always fails exits 1 once the reach budget is spent, with
+// the start's own error.
+func TestCLIWaitGivesUpWhenStartsKeepFailing(t *testing.T) {
+	quickRetries(t, 100*time.Millisecond)
+	var up atomic.Bool
+	downUntil(t, &up)
+	var starts atomic.Int32
+	waitRestart = func(context.Context) (string, error) {
+		starts.Add(1)
+		return "", errors.New("vaquero stopped while starting")
+	}
+	start := time.Now()
+	code, _, errOut := cli(t, "wait", waitID)
+	if code != 1 || !strings.Contains(errOut, "vaquero stopped while starting") || starts.Load() < 2 ||
+		time.Since(start) < 100*time.Millisecond || time.Since(start) > 5*time.Second {
+		t.Fatalf("%d %q, %d starts after %v", code, errOut, starts.Load(), time.Since(start))
+	}
+}
+
+// --timeout ends a request the server still holds, on time: the hold is
+// asked in whole seconds, the client stops at --timeout itself.
+func TestCLIWaitTimeoutCutsTheHold(t *testing.T) {
+	fakeWait(t, func(_ int, w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(5 * time.Second):
+		}
+		writeWait(w, api.WaitAnswer{Decisions: []api.Decision{answered("open", false)}})
+	})
+	start := time.Now()
+	code, _, errOut := cli(t, "wait", waitID, "--timeout", "300ms")
+	if code != 4 || !strings.Contains(errOut, "Still waiting after 300ms.") || time.Since(start) > 900*time.Millisecond {
+		t.Fatalf("%d %q after %v", code, errOut, time.Since(start))
 	}
 }
 
