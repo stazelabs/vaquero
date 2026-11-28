@@ -233,6 +233,8 @@ func TestPlanSteps(t *testing.T) {
 		"VAQ-12", "CLAUDE.md", "tier",
 		// Run Y: it waits for the answer, then goes on (VAQ-231).
 		"`vaquero wait ID --agent NAME` as a background command", "the `wait` tool", "held true", "ask again", "exits 5",
+		// VAQ-236: run state lives in Vaquero, never in the repo.
+		"never write a copy of it, a ledger or scratch notes into the repo or a worktree", "`create_comment`",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the plan prompt lacks %q", want)
