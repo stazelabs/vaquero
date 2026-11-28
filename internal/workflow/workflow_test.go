@@ -232,7 +232,7 @@ func TestPlanSteps(t *testing.T) {
 		"acceptance criteria", "kind question", "kind approval", "subject plan", "never approves",
 		"VAQ-12", "CLAUDE.md", "tier",
 		// Run Y: it waits for the answer, then goes on (VAQ-231).
-		"`vaquero wait ID --agent NAME` as a background command", "the `wait` tool", "held true", "ask again", "exits 5",
+		"`vaquero wait ID --agent NAME` as a background command", "the `wait` tool", "held true", "Approve (held)", "ask again", "exits 5", "Exit 1", "Exit 4",
 		// VAQ-236: run state lives in Vaquero, never in the repo.
 		"never write a copy of it, a ledger or scratch notes into the repo or a worktree", "`create_comment`",
 	} {
@@ -331,7 +331,7 @@ func TestAuditSteps(t *testing.T) {
 		"confirm its host and port are the scratch server's", "only on the scratch data", "`<…>`",
 		"Never edit a source or test file, a doc comment in code included", "Never invent a feature, a ticket key or a date",
 		// Run Y: wait for the answer instead of stopping (VAQ-231).
-		"`vaquero wait ID --agent NAME` as a background command", "the `wait` tool", "report the question's id",
+		"`vaquero wait ID --agent NAME` as a background command", "the `wait` tool", "report the question's id", "exits 1",
 		// Final review: the tracker's CLI fallback, only outside the
 		// scratch env, and no dev build or installed vaquero elsewhere.
 		"only in a shell that has not sourced the qa scratch environment", "`--agent NAME`",

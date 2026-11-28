@@ -86,9 +86,11 @@ Ask with `ask_decision`: kind approval, subject plan, the project, tickets {{tic
 Then wait for the owner's answer. Run `vaquero wait ID --agent NAME` as a background command, with ID the decision's id and NAME your agent's name as `get_me` shows it: it ends, and wakes this session, when the owner answers or withdraws it. Where you can't run a background command, call the `wait` tool with decisions set to the id, again each time it answers done false, until done is true. Then:
 
 - **Approve**: the plan is approved; report, as below.
-- **Approve with held true**: it is on hold until the owner's Go; stop and report that it is held.
+- **Approve (held)**, as `vaquero wait` prints it, or held true from the `wait` tool: it is on hold until the owner's Go; stop and report that it is held.
 - **Request changes**, or an answer in words: read the answer and its note, revise the plan (step 5), save it (step 7), and ask again (this step).
 - **Withdrawn** (`vaquero wait` exits 5): report it and stop.
+- **Exit 1** from `vaquero wait`: the server can't be reached; report the decision's id and stop.
+- **Exit 4** comes only when you gave `--timeout`: the owner hasn't answered yet; wait again later, or report the decision's id and stop.
 
 This prompt never approves, never answers a decision (only the owner does), and never starts the work. Report:
 
