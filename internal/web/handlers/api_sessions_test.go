@@ -11,6 +11,7 @@ import (
 
 	"github.com/stazelabs/vaquero/internal/api"
 	"github.com/stazelabs/vaquero/internal/timefmt"
+	"github.com/stazelabs/vaquero/internal/web/handlers"
 	"github.com/stazelabs/vaquero/internal/web/webtest"
 )
 
@@ -441,6 +442,28 @@ func TestStreamWakesOnSessionChange(t *testing.T) {
 	// And, since the sessions changed too, as a sessions event: a page
 	// with no Now group yet learns a session is live (VAQ-233).
 	waitFor(t, lines, "event: sessions", time.Second)
+}
+
+// VAQ-233: a session that goes quiet writes nothing, so while any session
+// is live the stream sends "sessions" once a minute and pages redraw the
+// quiet state and the ages; with none live it sends no tick.
+func TestStreamTicksWhileSessionsLive(t *testing.T) {
+	handlers.SetStreamSessionsTick(t, 100*time.Millisecond)
+	e, tok := agentEnv(t)
+	lines, _ := openStream(t, e.Server.URL)
+	quiet(t, lines, "event: sessions", 350*time.Millisecond)
+	s := startAs(t, e, tok, "claude", nil).Session
+	waitFor(t, lines, "event: sessions", time.Second)
+	// No change since: the tick alone, again and again.
+	waitFor(t, lines, "event: sessions", time.Second)
+	waitFor(t, lines, "event: sessions", time.Second)
+	if err := e.Deps.Core.EndSession(t.Context(), e.Deps.Actor.ID, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, lines, "event: change", time.Second)
+	// The end's own sessions event, then quiet.
+	waitFor(t, lines, "event: sessions", time.Second)
+	quiet(t, lines, "event: sessions", 350*time.Millisecond)
 }
 
 // Twins (two bridges under one harness) aren't shared with each other,

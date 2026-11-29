@@ -31,6 +31,14 @@ func SetStreamPing(t testing.TB, d time.Duration) {
 	t.Cleanup(func() { streamPing = saved })
 }
 
+// SetStreamSessionsTick shortens the stream's minute tick for a test.
+func SetStreamSessionsTick(t testing.TB, d time.Duration) {
+	t.Helper()
+	saved := streamSessionsTick
+	streamSessionsTick = d
+	t.Cleanup(func() { streamSessionsTick = saved })
+}
+
 // AfterSeqRead runs fn once, right after the first event-sequence read of a
 // test; tests that call it must not run in parallel.
 func AfterSeqRead(t testing.TB, fn func()) {

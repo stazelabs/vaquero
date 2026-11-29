@@ -13,6 +13,11 @@ import (
 // streamPing is how long the stream stays silent before a keep-alive comment.
 var streamPing = 25 * time.Second
 
+// streamSessionsTick is how often the stream sends "event: sessions" while
+// any session is live: a session that goes quiet writes nothing, so without
+// it the quiet state and the ages never redraw.
+var streamSessionsTick = 60 * time.Second
+
 // Stream is GET /events/stream: server-sent events announcing that the
 // tracker changed. Every Deps.StreamPoll it reads the newest event sequence
 // number and, when it rose, sends "event: change" with the sequence as its
@@ -21,7 +26,9 @@ var streamPing = 25 * time.Second
 // doing: SessionsMark moved) sends "event: sessions" without an id (run Y,
 // ruling Y-R4), which only a page showing sessions follows, so the other
 // live parts don't refetch on every agent turn; an event that moved
-// SessionsMark too (a start, an end) sends both. When a new MCP call was logged it
+// SessionsMark too (a start, an end) sends both. While any session is live
+// it also sends "sessions" every streamSessionsTick, so a session gone quiet
+// and the ages redraw though nothing was written. When a new MCP call was logged it
 // sends "event: mcp", which only the MCP activity page follows.
 //
 // A stream starts from the sequence its client last saw: the Last-Event-ID
@@ -74,14 +81,19 @@ func Stream(d Deps) http.HandlerFunc {
 		}
 		tick := time.NewTicker(poll)
 		defer tick.Stop()
+		minute := time.NewTicker(streamSessionsTick)
+		defer minute.Stop()
 		quiet := time.Duration(0)
 		for {
+			due := false
 			select {
 			case <-ctx.Done():
 				return
 			case <-d.Shutdown:
 				return
 			case <-tick.C:
+			case <-minute.C:
+				due = true
 			}
 			seq, err := d.R.MaxEventSeq(ctx)
 			if err != nil {
@@ -95,9 +107,17 @@ func Stream(d Deps) http.HandlerFunc {
 			if err != nil {
 				return
 			}
+			if due {
+				// The minute's tick, only while a session is live.
+				live, err := d.R.CountLiveSessions(ctx)
+				if err != nil {
+					return
+				}
+				due = live > 0
+			}
 			switch {
 			case seq > last:
-				sessions := mark != lastMark
+				sessions := mark != lastMark || due
 				last, lastMark, quiet = seq, mark, 0
 				_, err = fmt.Fprintf(w, "id: %d\nevent: change\ndata: %d\n\n", seq, seq)
 				// An event that also changed the sessions (a start, an
@@ -110,10 +130,11 @@ func Stream(d Deps) http.HandlerFunc {
 					lastCall = call
 					_, err = fmt.Fprint(w, "event: mcp\ndata: 1\n\n")
 				}
-			case mark != lastMark:
+			case mark != lastMark || due:
 				// A session changed without an event (a touch that changed
-				// what it waits on or does): its own event with no id, since
-				// the sequence didn't move.
+				// what it waits on or does), or the minute passed with one
+				// live: its own event with no id, since the sequence didn't
+				// move.
 				lastMark, quiet = mark, 0
 				_, err = fmt.Fprint(w, "event: sessions\ndata: 1\n\n")
 				if err == nil && call > lastCall {

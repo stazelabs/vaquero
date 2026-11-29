@@ -120,6 +120,11 @@ ORDER BY p.key, t.number;
 SELECT CAST(CAST(COUNT(*) AS TEXT) || '|' || COALESCE(MAX(changed_at), '') || '|' || COALESCE(MAX(started_at), '') || '|' || COALESCE(MAX(ended_at), '') AS TEXT) AS mark
 FROM sessions;
 
+-- name: CountLiveSessions :one
+-- The sessions not ended: while there are any, the live stream wakes pages
+-- once a minute so a quiet state and the ages stay current.
+SELECT COUNT(*) FROM sessions WHERE ended_at IS NULL;
+
 -- name: PruneSessions :execrows
 -- Ended sessions past keeping; a claim's session reference is set NULL.
 DELETE FROM sessions WHERE ended_at IS NOT NULL AND ended_at < ?;

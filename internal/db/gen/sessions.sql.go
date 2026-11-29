@@ -11,6 +11,19 @@ import (
 	"strings"
 )
 
+const countLiveSessions = `-- name: CountLiveSessions :one
+SELECT COUNT(*) FROM sessions WHERE ended_at IS NULL
+`
+
+// The sessions not ended: while there are any, the live stream wakes pages
+// once a minute so a quiet state and the ages stay current.
+func (q *Queries) CountLiveSessions(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countLiveSessions)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const endSession = `-- name: EndSession :exec
 UPDATE sessions SET ended_at = ? WHERE id = ? AND ended_at IS NULL
 `
