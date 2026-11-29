@@ -428,6 +428,27 @@ func TestPrunedApprovedHead(t *testing.T) {
 	if n, err := c.FollowRuns(bg); n != 1 || err != nil {
 		t.Fatalf("%d %v", n, err)
 	}
+	// The pruned commit's answer is kept like any other: once one look and
+	// one tick have read it, the next ones run no merge-base for it.
+	c.RunGit = runs.NewGit(c.Git)
+	q := gen.New(c.DB)
+	p, _ := q.GetProject(bg, f.Project.ID)
+	ra, _ := core.ResolveRun(bg, q, f.Project.ID, "run-a")
+	look := func() {
+		t.Helper()
+		if _, err := runs.Load(bg, q, c.RunGit, p, []gen.Run{ra}, true); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := c.FollowRuns(bg); n != 0 || err != nil {
+			t.Fatalf("%d %v", n, err)
+		}
+	}
+	look()
+	rec := gittest.Record(c.Git)
+	look()
+	if n := rec.Count("merge-base"); n != 0 {
+		t.Fatalf("%d merge-base calls for a pruned head already read", n)
+	}
 }
 
 // W-R16, Review focus 3: a release approval names its tag and merged runs

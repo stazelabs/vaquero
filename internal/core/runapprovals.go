@@ -172,10 +172,8 @@ func (c *Core) pinRuns(ctx context.Context, in DecisionInput) (askedRuns, error)
 					return a, invalid("runs", cantRead(err))
 				}
 			}
+			// A pruned approved commit reads not merged.
 			merged, err := c.runGit().IsAncestor(ctx, repo, row.ApprovedHead, mainHead)
-			if errors.Is(err, gitread.ErrNoRev) { // the approved commit was pruned
-				merged, err = false, nil
-			}
 			if err != nil {
 				return a, invalid("runs", cantRead(err))
 			}

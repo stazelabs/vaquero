@@ -233,13 +233,7 @@ func readGit(ctx context.Context, g *Git, p gen.Project, views []View) string {
 	// ancestor is IsAncestor, a commit the repo no longer has (pruned
 	// after a force-push) reading as not there: a fact of that run, not a
 	// problem of the repo.
-	ancestor := func(commit, of string) (bool, error) {
-		in, err := g.IsAncestor(ctx, repo, commit, of)
-		if errors.Is(err, gitread.ErrNoRev) {
-			return false, nil
-		}
-		return in, err
-	}
+	ancestor := func(commit, of string) (bool, error) { return g.IsAncestor(ctx, repo, commit, of) }
 	heads, err := repo.RefTips(ctx, "refs/heads/")
 	if err != nil {
 		return problem(err)

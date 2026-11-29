@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/stazelabs/vaquero/internal/db/gen"
@@ -61,10 +60,8 @@ func (c *Core) FollowRuns(ctx context.Context) (int, error) {
 		in := false
 		err := rh.err
 		if err == nil {
+			// A head pruned after a force-push is never in main.
 			in, err = g.IsAncestor(ctx, rh.repo, cand.Head, rh.main)
-			if errors.Is(err, gitread.ErrNoRev) { // pruned after a force-push: never in main
-				in, err = false, nil
-			}
 		}
 		if err != nil {
 			if ctx.Err() != nil {

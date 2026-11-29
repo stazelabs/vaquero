@@ -2,6 +2,7 @@ package runs
 
 import (
 	"context"
+	"errors"
 	"sync"
 
 	"github.com/stazelabs/vaquero/internal/gitread"
@@ -48,7 +49,10 @@ func (g *Git) Open(ctx context.Context, path, main, remote string) (*gitread.Rep
 
 // IsAncestor is repo.IsAncestor(commit, of), kept per repo: both answers
 // are kept, and past maxPairs a repo's answers are forgotten and read
-// again as needed.
+// again as needed. A commit the repo hasn't got (gitread.ErrNoRev, pruned
+// after a force-push) is not an ancestor, and that answer is kept too:
+// callers pass an `of` they have just read, and a missing commit can't be
+// an ancestor of a present one.
 func (g *Git) IsAncestor(ctx context.Context, repo *gitread.Repo, commit, of string) (bool, error) {
 	key := [2]string{commit, of}
 	g.mu.Lock()
@@ -58,6 +62,9 @@ func (g *Git) IsAncestor(ctx context.Context, repo *gitread.Repo, commit, of str
 		return in, nil
 	}
 	in, err := repo.IsAncestor(ctx, commit, of)
+	if errors.Is(err, gitread.ErrNoRev) {
+		in, err = false, nil
+	}
 	if err != nil {
 		return false, err
 	}
