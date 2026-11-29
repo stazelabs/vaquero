@@ -521,3 +521,63 @@ func TestReadinessRenameToControlCharacters(t *testing.T) {
 		files(t, got, "docs/a.md changed")
 	}
 }
+
+// VAQ-241: files that can't be checked outrank a hold. A held approval
+// whose repo setting changed, or whose git is missing, reads "Can't check
+// its files", not on hold, and names no decision to Go.
+func TestHeldWithUncheckedFilesOwn(t *testing.T) {
+	w, _ := gitWorld(t)
+	tk := w.ticket(core.TicketInput{Title: "Build"})
+	w.ref(tk, "docs/a.md")
+	id := w.hold(tk)
+	w.expectHold(tk, id, "")
+
+	keep := w.files
+	w.files = nil
+	got := w.check(tk)
+	expect(t, got, readiness.Unchecked(readiness.WhyNoGit))
+	if got.Action != "" || got.DecisionID != "" {
+		t.Fatalf("no git: action %q decision %q, want neither", got.Action, got.DecisionID)
+	}
+	w.files = keep
+	w.expectHold(tk, id, "")
+
+	clone := gittest.Repo(t)
+	clone.WriteCommit("docs/a.md", "# A\n", "a")
+	w.p = w.repo(w.p, clone)
+	got = w.check(tk)
+	expect(t, got, readiness.Unchecked(readiness.WhyRepoChanged))
+	if got.Action != readiness.ActionAskAgain || got.Epic != "" || got.DecisionID != "" {
+		t.Fatalf("repo changed: %+v, want ask again here", got)
+	}
+}
+
+// The same for an epic's held approval, read by its child: the epic is
+// named only for the repo change, whose fix is asking again on it.
+func TestHeldWithUncheckedFilesEpic(t *testing.T) {
+	w, _ := gitWorld(t)
+	e := w.ticket(core.TicketInput{Title: "Epic"})
+	w.plan(e, "1. Child.", 0)
+	w.ref(e, "docs/a.md")
+	c := w.ticket(core.TicketInput{Title: "Child", ParentID: e.ID})
+	id := w.hold(e)
+	w.expectHold(c, id, w.key(e))
+
+	keep := w.files
+	w.files = nil
+	got := w.check(c)
+	expect(t, got, readiness.Unchecked(readiness.WhyNoGit))
+	if got.Action != "" || got.DecisionID != "" {
+		t.Fatalf("no git: action %q decision %q, want neither", got.Action, got.DecisionID)
+	}
+	w.files = keep
+
+	clone := gittest.Repo(t)
+	clone.WriteCommit("docs/a.md", "# A\n", "a")
+	w.p = w.repo(w.p, clone)
+	got = w.check(c)
+	expect(t, got, readiness.Unchecked(readiness.WhyRepoChanged))
+	if got.Action != readiness.ActionAskAgain || got.Epic != w.key(e) || got.DecisionID != "" {
+		t.Fatalf("repo changed: %+v, want ask again on %s", got, w.key(e))
+	}
+}
