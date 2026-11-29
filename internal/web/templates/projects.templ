@@ -475,6 +475,7 @@ templ ProjectNewPage(f ProjectForm) {
 // ProjectSettingsPage edits a project, its statuses and milestones.
 templ ProjectSettingsPage(v SettingsView) {
 	@Shell(v.Project.Name + " settings") {
+		@projectMark(v.Project.Key)
 		<p class="flex items-center gap-2 font-mono text-sm text-muted">
 			@ProjectIcon(IconOf(v.Project), "sm")
 			<a href={ templ.SafeURL("/p/" + v.Project.Key) } class="hover:text-accent">{ v.Project.Key }</a>

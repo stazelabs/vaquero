@@ -42,6 +42,7 @@ type FileSince struct {
 // FilePage shows one repo file.
 templ FilePage(v FileView) {
 	@Shell(v.Path + " · " + v.Project.Key) {
+		@projectMark(v.Project.Key)
 		<p data-breadcrumb class="flex items-center gap-2 font-mono text-sm text-muted">
 			@ProjectIcon(IconOf(v.Project), "sm")
 			<span><a href={ templ.SafeURL("/p/" + v.Project.Key) } class="hover:text-accent">{ v.Project.Key }</a> / files</span>

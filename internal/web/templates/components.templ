@@ -139,3 +139,9 @@ templ firstSteps(icon, text, href, label string) {
 		@connectAgent()
 	</div>
 }
+
+// projectMark is the hidden marker app.js reads to know which project a page
+// belongs to (the g and c shortcuts), for pages drawn without projectBar.
+templ projectMark(key string) {
+	<span hidden data-project={ key }></span>
+}

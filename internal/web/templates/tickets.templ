@@ -169,6 +169,7 @@ type ReadinessView struct {
 templ TicketFormPage(f TicketForm) {
 	{{ setPlaceProject(ctx, f.Project.Key) }}
 	@Shell("New ticket") {
+		@projectMark(f.Project.Key)
 		<p data-breadcrumb class="flex items-center gap-2 font-mono text-sm text-muted">
 			@ProjectIcon(IconOf(f.Project), "sm")
 			<a href={ templ.SafeURL("/p/" + f.Project.Key) } class="hover:text-accent">{ f.Project.Key }</a>
