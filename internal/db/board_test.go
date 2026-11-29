@@ -24,7 +24,7 @@ type world struct {
 	st    map[string]gen.Status // by name
 }
 
-func newWorld(t *testing.T) world {
+func newWorld(t testing.TB) world {
 	t.Helper()
 	d := dbtest.New(t)
 	c := core.New(d.W, func() time.Time { return time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC) })
@@ -44,7 +44,7 @@ func newWorld(t *testing.T) world {
 	return w
 }
 
-func (w world) ticket(t *testing.T, in core.TicketInput) gen.Ticket {
+func (w world) ticket(t testing.TB, in core.TicketInput) gen.Ticket {
 	t.Helper()
 	tk, err := w.c.CreateTicket(ctx, w.owner.ID, w.p.ID, in)
 	if err != nil {
