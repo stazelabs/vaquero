@@ -266,6 +266,53 @@ window.vqDragging = false;
   });
 })();
 
+// A target replaced while its request was on its way (the final review's
+// I1). htmx resolves hx-target when a request is sent, and swaps the
+// answer into that element even when a live refresh has replaced it since
+// (a chip saved while the head refreshes, Edit plan while #plan does, two
+// Commits loads at once): the answer would be lost, or the swap would
+// throw. htmx sends beforeSwap to the target itself, and a detached one
+// doesn't bubble to the page, so each target gets a listener when its
+// first request is sent. Its answer goes to the live element with the
+// same id, sent through the page's beforeSwap listeners again (so a live
+// refresh still asks the busy rule there, and the strip keeps its cells);
+// any other answer waits while the owner is at work in the live copy
+// (window.vqEditing), and that part refreshes later. With no live copy
+// nothing is swapped. Decision cards keep their own rule (below).
+(function () {
+  function guard(ev) {
+    var old = ev.currentTarget;
+    var d = ev.detail || {};
+    if (ev.target !== old || old.isConnected || !d.shouldSwap) {
+      return;
+    }
+    var live = old.id ? document.getElementById(old.id) : null;
+    if (!live) {
+      d.shouldSwap = false;
+      return;
+    }
+    var trig = d.requestConfig && d.requestConfig.triggeringEvent;
+    if (!(trig && trig.type === "vq:change") && window.vqEditing(live)) {
+      d.shouldSwap = false;
+      if (live.hasAttribute("data-live")) {
+        live.dataset.vqDeferred = "1";
+      }
+      return;
+    }
+    d.target = live;
+    d.elt = live;
+    live.dispatchEvent(new CustomEvent("htmx:beforeSwap", { bubbles: true, cancelable: true, detail: d }));
+  }
+  document.addEventListener("htmx:beforeRequest", function (ev) {
+    var t = ev.detail && ev.detail.target;
+    if (!t || !t.id || t.vqGuarded || (t.closest && t.closest("[data-decision]"))) {
+      return;
+    }
+    t.vqGuarded = true;
+    t.addEventListener("htmx:beforeSwap", guard);
+  }, true);
+})();
+
 // Live updates. One EventSource per tab (not per page part) listens to
 // /events/stream; on "change" every [data-live] element gets a vq:change
 // event, which its hx-trigger turns into a refresh. The stream opens from

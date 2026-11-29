@@ -24,8 +24,13 @@ func TestE2EPlanAndReferencesWritten(t *testing.T) {
 	p.click(`[data-plan-edit]`)
 	p.until(`document.activeElement && document.activeElement.matches("#plan [data-plan-form] textarea")`)
 	p.typeInto(`#plan textarea`, "Step one.")
+	n := p.srv.requests("GET /t/PLN-1")
 	p.click(`[data-plan-form] button[type="submit"]`)
 	p.until(`!document.querySelector("[data-plan-form]") && document.getElementById("plan").textContent.includes("Step one.") && document.getElementById("tab-plan").textContent.includes("rev 1")`)
+	// The save's own event refreshes the live parts through the stream;
+	// Edit plan is clicked once that has landed.
+	p.srv.waitRequests(t, "GET /t/PLN-1", n)
+	p.until(`!document.querySelector("[data-live].htmx-request")`)
 
 	// A live refresh doesn't close an editor with nothing typed yet.
 	p.click(`[data-plan-edit]`)
@@ -33,8 +38,9 @@ func TestE2EPlanAndReferencesWritten(t *testing.T) {
 	if _, err := env.Deps.Core.SavePlan(context.Background(), env.Deps.Actor.ID, tk.ID, "Step one, by an agent.", 1); err != nil {
 		t.Fatal(err)
 	}
-	// The stream tells the page; the open editor stays as it is.
-	p.until(`!!document.querySelector("[data-plan-form]")`)
+	// The stream tells the page; the open editor is busy, so #plan is
+	// flagged to refresh later and stays as it is.
+	p.until(`document.getElementById("plan").hasAttribute("data-vq-deferred") && !!document.querySelector("[data-plan-form]")`)
 
 	// The save from revision 1 is refused and keeps the typed text.
 	p.typeInto(`#plan textarea`, " Then two.")

@@ -382,6 +382,19 @@ func (r *recorder) requests(methodPath string) int {
 	return r.count[methodPath]
 }
 
+// waitRequests waits (10 s at most) until more than n method+path requests
+// have arrived: a refresh the page sends of itself, such as the stream's.
+func (r *recorder) waitRequests(t *testing.T, methodPath string, n int) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for r.requests(methodPath) <= n {
+		if time.Now().After(deadline) {
+			t.Fatalf("waiting for a request past %d of %s", n, methodPath)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // failWhen makes matching requests answer 500 (nil stops it).
 func (r *recorder) failWhen(f func(*http.Request) bool) { r.fail.Store(f) }
 
