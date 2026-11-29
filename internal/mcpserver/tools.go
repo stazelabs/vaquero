@@ -376,7 +376,7 @@ func addTools(s *mcp.Server, c *caller) {
 			return post("/projects/"+url.PathEscape(in.Project)+"/runs", b)
 		})
 	add(s, c, "update_run", "Change a run", false,
-		"Add tickets to a run, remove them, or change its branch. Refused once the run is merged, and while a merge approval on it is open. There is no tool to remove a run.",
+		"Add tickets to a run, remove them, or change its branch. Refused once the run is merged, while a merge approval on it is open, and while an Approve on it waits for the merge. There is no tool to remove a run.",
 		func(in updateRunArgs) request {
 			b := map[string]any{}
 			if in.Add != nil {
