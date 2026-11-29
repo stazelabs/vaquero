@@ -215,3 +215,38 @@ func ticketID(t *testing.T, e *env, n int64) string {
 	}
 	return tk.ID
 }
+
+// VAQ-242: a todo whose plan approval was answered Approve and held waits
+// on Focus with the hold's reason, never in Next.
+func TestFocusWaitingOnHold(t *testing.T) {
+	e := newEnv(t)
+	on := true
+	p, err := e.c.UpdateProject(ctx, e.owner.ID, e.p.ID, core.ProjectPatch{Workflow: &on})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.p = p
+	tk := e.ticket(t, core.TicketInput{Title: "held"}) // VAQ-1
+	d, err := e.c.AskDecision(ctx, e.owner.ID, core.DecisionInput{
+		ProjectID: e.p.ID, TicketIDs: []string{tk.ID}, Kind: core.DecisionApproval, Subject: "plan", Question: "Approve the plan?",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.c.AnswerDecision(ctx, e.owner.ID, d.ID, core.Answer{Option: core.ApproveLabel, Hold: true}); err != nil {
+		t.Fatal(err)
+	}
+	fo := e.focus(t, any_())
+	if got := reasonOf(fo, "VAQ-1"); got != readiness.OnHold {
+		t.Fatalf("held: reason %q, want %q", got, readiness.OnHold)
+	}
+	if got := keys(fo.Next); len(got) != 0 {
+		t.Fatalf("next %v, want none while held", got)
+	}
+	if _, err := e.c.GoDecision(ctx, e.owner.ID, d.ID, core.Answer{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := keys(e.focus(t, any_()).Next); !slices.Equal(got, []string{"VAQ-1"}) {
+		t.Fatalf("next after Go %v, want VAQ-1", got)
+	}
+}
