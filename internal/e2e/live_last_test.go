@@ -1,0 +1,58 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"context"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stazelabs/vaquero/internal/core"
+	"github.com/stazelabs/vaquero/internal/web/webtest"
+)
+
+// A session's last line is its newest event drawn by the server. The
+// commit app.js fetched and cached for it never covers a newer event: a
+// change that lands after the fetch shows at once (round 2).
+func TestE2ELiveLastShowsNewEvent(t *testing.T) {
+	env := webtest.New(t)
+	ctx := context.Background()
+	var secs atomic.Int64
+	clock := func() time.Time { return webtest.Start.Add(time.Duration(secs.Load()) * time.Second) }
+	env.Deps.Now, env.Deps.Core.Now = clock, clock
+	env.Rebuild()
+	f := newProject(t, env, "VAQ")
+	one, two := f.ticket("First", ""), f.ticket("Second", "")
+	agent, err := env.Deps.Core.EnsureAgent(ctx, env.Deps.Actor.ID, "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secs.Add(1)
+	s, err := env.Deps.Core.StartSession(ctx, agent.ID, core.SessionInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	branch := "feature"
+	secs.Add(1)
+	if _, err := env.Deps.Core.TouchSession(ctx, env.Deps.Actor.ID, s.Session.ID, core.SessionState{Branch: &branch}); err != nil {
+		t.Fatal(err)
+	}
+	as := core.WithOrigin(ctx, core.Origin{SessionID: s.Session.ID})
+	secs.Add(1)
+	if _, err := env.Deps.Core.Claim(as, agent.ID, one.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	rec := record(t, env)
+	pg := open(t, env, 640, 900)
+	pg.goTo("/live")
+	last := `document.querySelector("[data-live-working] [data-now-last]").textContent`
+	pg.until(last + `.includes("VAQ-1")`)
+	rec.waitRequests(t, "GET /p/VAQ/now/"+s.Session.ID+"/last", 0)
+
+	secs.Add(1)
+	if _, err := env.Deps.Core.Claim(as, agent.ID, two.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	pg.until(last + `.includes("VAQ-2")`)
+}

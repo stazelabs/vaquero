@@ -713,27 +713,36 @@ window.vqFocusTarget = function (card) {
 };
 
 // A Working now block's last line (Focus and Live): the server draws the
-// session's newest event inline, so a refresh never blanks it. A session on
-// a branch may have a newer commit, which only GET data-now-url answers
-// (it runs git): each address is asked at most every 30 s, the answer is
-// kept, and put back at once into every block a refresh replaced.
+// session's newest event inline (data-now-at, its time), so a refresh never
+// blanks it. A session on a branch may have a newer commit, which only GET
+// data-now-url answers (it runs git; the answer marks a commit with
+// data-now-commit, its time): each address is asked at most every 30 s, the
+// answer is kept, and put into a block a refresh replaced only while the
+// commit is newer than the block's own event, so a new event shows at once.
 (function () {
   var cache = {};
   var pending = {};
   var ttl = 30000;
-  function put(url, html) {
+  function apply(el, c) {
+    if (c && c.commit > Number(el.dataset.nowAt || 0)) {
+      el.innerHTML = c.html;
+    }
+  }
+  function put(url, c) {
     document.querySelectorAll("[data-now-url]").forEach(function (el) {
       if (el.dataset.nowUrl === url) {
-        el.innerHTML = html;
+        apply(el, c);
       }
     });
   }
   function fill() {
+    var live = {};
     document.querySelectorAll("[data-now-url]").forEach(function (el) {
       var url = el.dataset.nowUrl;
+      live[url] = true;
       var c = cache[url];
       if (c) {
-        el.innerHTML = c.html;
+        apply(el, c);
         if (Date.now() - c.at < ttl) {
           return;
         }
@@ -747,12 +756,18 @@ window.vqFocusTarget = function (card) {
       }).then(function (html) {
         delete pending[url];
         if (html !== null) {
-          cache[url] = { html: html, at: Date.now() };
-          put(url, html);
+          var m = /data-now-commit="(\d+)"/.exec(html);
+          cache[url] = { html: html, at: Date.now(), commit: m ? Number(m[1]) : 0 };
+          put(url, cache[url]);
         }
       }, function () {
         delete pending[url];
       });
+    });
+    Object.keys(cache).forEach(function (url) {
+      if (!live[url]) {
+        delete cache[url];
+      }
     });
   }
   fill();

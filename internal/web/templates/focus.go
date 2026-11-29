@@ -1,6 +1,7 @@
 package templates
 
 import (
+	"strconv"
 	"strings"
 	"time"
 
@@ -86,6 +87,15 @@ func sessionDetail(s board.NowSession, now time.Time) string {
 		parts = append(parts, "quiet for "+timefmt.Short(now.Sub(s.ActiveAt)))
 	}
 	return strings.Join(parts, " · ")
+}
+
+// nowEventAt is a last line's event time in Unix seconds, "0" for none: a
+// fetched commit is shown over the line only when it is newer.
+func nowEventAt(ev *board.NowEvent) string {
+	if ev == nil {
+		return "0"
+	}
+	return strconv.FormatInt(ev.At.Unix(), 10)
 }
 
 // sessionQuiet is "quiet for 34m" for a quiet session, else "".

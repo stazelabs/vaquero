@@ -304,6 +304,7 @@ templ sessionBlock(key string, s board.NowSession, now time.Time, wide bool) {
 		// across refreshes, so git never runs on a page render.
 		<div
 			data-now-last
+			data-now-at={ nowEventAt(s.Last) }
 			if key != "" && s.Branch != "" {
 				data-now-url={ "/p/" + url.PathEscape(key) + "/now/" + s.ID + "/last" }
 			}
@@ -327,6 +328,7 @@ templ waitAge(s board.NowSession, now time.Time) {
 // Nothing when it has neither.
 templ NowLast(ev *board.NowEvent, c *NowCommit, now time.Time) {
 	if c != nil && (ev == nil || c.At.After(ev.At)) {
+		<span hidden data-now-commit={ itoa(c.At.Unix()) }></span>
 		<span class="shrink-0">last:</span>
 		<span class="min-w-0 truncate text-ink/80">commit "{ c.Subject }"</span>
 		<span class="shrink-0">{ timefmt.Short(now.Sub(c.At)) + " ago" }</span>
