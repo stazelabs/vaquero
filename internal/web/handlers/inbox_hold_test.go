@@ -282,3 +282,50 @@ func TestInboxHeldAfterWorkflowOff(t *testing.T) {
 		t.Fatalf("Go moved it to %s with the workflow off", s)
 	}
 }
+
+// VAQ-244: a child's page shows its epic's held plan approval with Go,
+// found through readiness's DecisionID; Go there returns to the child.
+func TestTicketPageEpicHeldCard(t *testing.T) {
+	e := webtest.New(t)
+	p := project(t, e)
+	workflowOn(t, e)
+	epic := ticket(t, e, p, core.TicketInput{Title: "Epic"})             // VAQ-1
+	ticket(t, e, p, core.TicketInput{Title: "Child", ParentID: epic.ID}) // VAQ-2
+	savePlan(t, e, epic.ID, "1. Child.", 0)
+	ap := planApproval(t, e, agent(t, e).ID, p, epic.ID)
+	if _, err := e.Deps.Core.AnswerDecision(bg, e.Deps.Actor.ID, ap.ID, core.Answer{Option: "Approve", Hold: true}); err != nil {
+		t.Fatal(err)
+	}
+	c := e.Client()
+	page := c.Get("/t/VAQ-2").Body
+	contains(t, page, "Approved, on hold. Press Go.")
+	card := inboxCard(t, page, ap.ID)
+	contains(t, card, "Go: build it", `action="/inbox/`+ap.ID+`/go"`, `name="back" value="/t/VAQ-2"`)
+	r := c.Post("/inbox/"+ap.ID+"/go", url.Values{"back": {"/t/VAQ-2"}})
+	if r.Status != http.StatusSeeOther || r.Location != "/t/VAQ-2" {
+		t.Fatalf("%d %q", r.Status, r.Location)
+	}
+	lacks(t, c.Follow(r).Body, `id="decision-`+ap.ID+`"`, "on hold")
+}
+
+// VAQ-244: hold with an empty value holds a written answer: the text is
+// the answer and the step waits for Go.
+func TestFreeTextAnswerHeld(t *testing.T) {
+	e := webtest.New(t)
+	p := project(t, e)
+	workflowOn(t, e)
+	tk := ticket(t, e, p, core.TicketInput{Title: "Ask it", StatusID: statusIn(t, e, p, "Backlog")})
+	q := ask(t, e, agent(t, e).ID, core.DecisionInput{ProjectID: p.ID, TicketIDs: []string{tk.ID}, Kind: core.DecisionQuestion,
+		Question: "What name?"})
+	c := e.Client()
+	if r := c.PostHX("/inbox/"+q.ID+"/answer", url.Values{"hold": {""}, "text": {"Call it Rio"}}); strings.TrimSpace(r.Body) != "" {
+		t.Fatalf("%d %q", r.Status, r.Body)
+	}
+	if n := dbCount(t, e, `SELECT count(*) FROM decisions WHERE id = ? AND state = 'answered' AND held = 1 AND answer = 'Call it Rio'`, q.ID); n != 1 {
+		t.Fatal("the written answer wasn't held")
+	}
+	if s := statusOf(t, e, tk.ID); s != "Backlog" {
+		t.Fatalf("a held answer moved it to %s", s)
+	}
+	contains(t, inboxCard(t, inboxGroup(c.Get("/inbox").Body, "held"), q.ID), "Call it Rio", "Go: move to Todo")
+}

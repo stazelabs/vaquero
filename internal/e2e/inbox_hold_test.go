@@ -143,3 +143,42 @@ func TestInboxMoveOnAndHold(t *testing.T) {
 		}
 	}
 }
+
+// VAQ-244: Go on the ticket page's held card resumes the approval, and the
+// card leaves without a reload.
+func TestE2ETicketPageGo(t *testing.T) {
+	env := webtest.New(t)
+	ctx := context.Background()
+	c := env.Deps.Core
+	owner := env.Deps.Actor.ID
+	f := newProject(t, env, "APP")
+	if _, err := c.UpdateProject(ctx, owner, f.project.ID, core.ProjectPatch{Workflow: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	tk := f.ticket("Build it", "")
+	if _, err := c.SavePlan(ctx, owner, tk.ID, "The plan.", 0); err != nil {
+		t.Fatal(err)
+	}
+	ap, err := c.AskDecision(ctx, owner, core.DecisionInput{ProjectID: f.project.ID, TicketIDs: []string{tk.ID},
+		Kind: core.DecisionApproval, Subject: "plan", Question: "Approve the plan?"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.AnswerDecision(ctx, owner, ap.ID, core.Answer{Option: core.ApproveLabel, Hold: true}); err != nil {
+		t.Fatal(err)
+	}
+	p := open(t, env, 1280, 900)
+	p.goTo("/t/APP-1")
+	card := `[data-ticket-decisions] ` + cardSel(ap.ID)
+	p.until(`!!document.querySelector(` + js(card) + `)`)
+	eval[bool](p, `window.vqSamePage = true`)
+	p.click(card + ` form[action="/inbox/` + ap.ID + `/go"] button`)
+	p.until(`!document.querySelector(` + js(card) + `)`)
+	if !eval[bool](p, `window.vqSamePage === true`) {
+		t.Fatal("the page reloaded")
+	}
+	if d := decision(t, env, ap.ID); d.Held != 0 || d.State != "answered" {
+		t.Fatalf("after Go: held %d state %s", d.Held, d.State)
+	}
+	p.until(`!document.body.textContent.includes("Approved, on hold. Press Go.")`)
+}
