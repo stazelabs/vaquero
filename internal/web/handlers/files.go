@@ -3,9 +3,11 @@ package handlers
 import (
 	"context"
 	"net/http"
+	"strconv"
 
 	"github.com/stazelabs/vaquero/internal/db/gen"
 	"github.com/stazelabs/vaquero/internal/markdown"
+	"github.com/stazelabs/vaquero/internal/readiness"
 	"github.com/stazelabs/vaquero/internal/timefmt"
 	"github.com/stazelabs/vaquero/internal/units"
 	"github.com/stazelabs/vaquero/internal/web/templates"
@@ -80,14 +82,16 @@ func commitsView(d Deps, p gen.Project, key string) templates.CommitsView {
 }
 
 // TicketCommits is GET /t/{ticket}/commits, the ticket page's Commits
-// section, read once the page has loaded so git never slows the page.
+// section, read once the page has loaded so git never slows the page. It
+// also answers the strip's git cells out of band (ruling V-R16), from the
+// same reads.
 func TicketCommits(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		t, p, ok := ticketFromURL(w, r, d)
 		if !ok {
 			return
 		}
-		v, err := loadCommits(r.Context(), d, t, p)
+		v, git, err := loadCommits(r.Context(), d, t, p)
 		switch {
 		case err == nil:
 		case r.Context().Err() != nil:
@@ -100,25 +104,36 @@ func TicketCommits(d Deps) http.HandlerFunc {
 			d.Logger.ErrorContext(r.Context(), "ticket commits", "err", err)
 			v.Problem = "Can't read the commits now."
 		}
-		renderPart(w, r, d, http.StatusOK, templates.CommitsSection(v))
+		strip, err := commitsStrip(r, d, t, p, v.Key, git)
+		if err != nil || strip == nil {
+			if err != nil && r.Context().Err() == nil {
+				d.Logger.ErrorContext(r.Context(), "ticket strip", "err", err)
+			}
+			renderPart(w, r, d, http.StatusOK, templates.CommitsSection(v))
+			return
+		}
+		renderPart(w, r, d, http.StatusOK, templates.CommitsAnswer(v, *strip))
 	}
 }
 
-func loadCommits(ctx context.Context, d Deps, t gen.Ticket, p gen.Project) (templates.CommitsView, error) {
+// loadCommits is the Commits section's view and the strip's git cells,
+// both from one set of reads. The cells are nil when the commits couldn't
+// be read.
+func loadCommits(ctx context.Context, d Deps, t gen.Ticket, p gen.Project) (templates.CommitsView, *templates.StripGit, error) {
 	key := ticketKey(p, t.Number)
 	v := commitsView(d, p, key)
 	v.Lazy = false
 	if v.Problem != "" {
-		return v, nil
+		return v, nil, nil
 	}
 	repo, f := openRepo(ctx, d, p)
 	if f != nil {
 		v.Problem = f.Message
-		return v, nil
+		return v, nil, nil
 	}
 	tc, err := ticketCommits(ctx, d, repo, t, p)
 	if err != nil {
-		return v, err
+		return v, nil, err
 	}
 	now := d.Now()
 	for _, c := range tc.Commits {
@@ -129,5 +144,77 @@ func loadCommits(ctx context.Context, d Deps, t gen.Ticket, p gen.Project) (temp
 	for _, f := range tc.Diffstat.Files {
 		v.Files = append(v.Files, templates.CommitFile{Path: f, URL: fileURL(p.Key, f, "")})
 	}
-	return v, nil
+	g := &templates.StripGit{
+		Commits:  templates.StripCell{Value: "none yet", Href: "#commits", Stage: "open"},
+		Merged:   templates.StripCell{Value: "not yet", Href: "#commits", Stage: "open"},
+		Released: templates.StripCell{Value: "—", Href: "#commits", Stage: "open"},
+	}
+	if n := len(tc.Commits); n > 0 {
+		word := strconv.Itoa(n) + " commits"
+		if n == 1 {
+			word = "1 commit"
+		}
+		g.Commits = templates.StripCell{Value: word + " · +" + strconv.Itoa(v.Added) + " −" + strconv.Itoa(v.Removed), Href: "#commits", Stage: "done"}
+		g.Merged = templates.StripCell{Value: "main ✓", Href: "#commits", Stage: "done"}
+		if repo.Remote != "" {
+			on, known, err := repo.OnRemoteMain(ctx, tc.Commits[0].Hash)
+			if err != nil {
+				return v, nil, err
+			}
+			switch {
+			case !known:
+				g.Merged.Value, g.Merged.Stage = "main ✓ · unknown until fetched", "open"
+			case on:
+				g.Merged.Value = "main ✓ · " + repo.Remote + " ✓"
+			default:
+				g.Merged.Value, g.Merged.Stage = "main ✓ · "+repo.Remote+" not yet", "open"
+			}
+		}
+	}
+	if tc.Released != "" {
+		g.Released = templates.StripCell{Value: tc.Released, Href: "#commits", Stage: "done"}
+	}
+	return v, g, nil
+}
+
+// commitsStrip is the strip with its git cells filled from the Commits
+// request, "—" when the commits couldn't be read; nil when the page has
+// no strip.
+func commitsStrip(r *http.Request, d Deps, t gen.Ticket, p gen.Project, key string, g *templates.StripGit) (*templates.StripView, error) {
+	ctx := r.Context()
+	var refs []gen.TicketRef
+	var planRev int64
+	var rv *templates.ReadinessView
+	var rd *readiness.Readiness
+	if p.Workflow == 1 {
+		var err error
+		if refs, err = d.R.ListTicketRefs(ctx, t.ID); err != nil {
+			return nil, err
+		}
+		plans, err := d.R.ListPlanRevisionsForTickets(ctx, []string{t.ID})
+		if err != nil {
+			return nil, err
+		}
+		if len(plans) > 0 {
+			planRev = plans[0].Revision
+		}
+		status, err := d.R.GetStatus(ctx, t.StatusID)
+		if err != nil {
+			return nil, err
+		}
+		if rv, _, rd, err = ticketReadiness(r, d, t, p, status, key); err != nil {
+			return nil, err
+		}
+	}
+	s, err := stripFor(r, d, t, p, key, refs, planRev, rv, rd)
+	if err != nil || s == nil {
+		return s, err
+	}
+	if g == nil {
+		dash := templates.StripCell{Value: "—", Href: "#commits", Stage: "open"}
+		g = &templates.StripGit{Commits: dash, Merged: dash, Released: dash}
+	}
+	s.Git, s.Cells = true, g
+	s.Resolve()
+	return s, nil
 }

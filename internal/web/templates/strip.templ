@@ -1,0 +1,136 @@
+package templates
+
+// StripCell is one cell of the lifecycle strip (VAQ-174): a short value,
+// the place it links to and its Stage: done, current or later ("open"
+// before Resolve says which).
+type StripCell struct {
+	Value, Href, Stage string
+}
+
+// StripGit is the strip's git cells once the commits are read.
+type StripGit struct {
+	Commits, Merged, Released StripCell
+}
+
+// StripView is the strip under the field bar. Spec and Plan are nil when
+// the ticket has none to show (the workflow off shows only the git cells);
+// Git says the git cells are drawn, as "…" until Cells fills them.
+type StripView struct {
+	Spec, Plan *StripCell
+	Git        bool
+	Cells      *StripGit
+	Key        string
+	// Readiness is the Plan cell's block (Ask, Ask again); GoID the held
+	// approval the cell offers Go on.
+	Readiness *ReadinessView
+	GoID      string
+}
+
+// Resolve gives each filled cell its stage: done ones stay, the first open
+// one is the current stage and the rest come later.
+func (s *StripView) Resolve() {
+	cells := []*StripCell{s.Spec, s.Plan}
+	if s.Cells != nil {
+		cells = append(cells, &s.Cells.Commits, &s.Cells.Merged, &s.Cells.Released)
+	}
+	current := false
+	for _, c := range cells {
+		if c == nil || c.Stage == "done" {
+			continue
+		}
+		if !current {
+			c.Stage, current = "current", true
+		} else {
+			c.Stage = "later"
+		}
+	}
+}
+
+func stripCellClass(stage string) string {
+	base := "min-w-0 grow basis-36 rounded-sm px-2 py-1 "
+	switch stage {
+	case "done":
+		return base + "text-ok"
+	case "current":
+		return base + "bg-paper-alt text-ink"
+	}
+	return base + "text-muted"
+}
+
+// ticketStrip is the lifecycle strip, inside #ticket-head (ruling V-R13):
+// it refreshes with the head. The git cells are #strip-git, filled by the
+// Commits request.
+templ ticketStrip(s StripView) {
+	<div id="ticket-strip" data-strip class="mt-3 text-sm">
+		<dl class="flex flex-wrap gap-1">
+			if s.Spec != nil {
+				@stripCell("spec", "Spec", *s.Spec)
+			}
+			if s.Plan != nil {
+				<div data-strip-cell="plan" data-stage={ s.Plan.Stage } class={ stripCellClass(s.Plan.Stage) }>
+					<dt class={ fieldLabel }>Plan</dt>
+					<dd>
+						<a href={ templ.SafeURL(s.Plan.Href) } class="font-medium hover:underline">{ s.Plan.Value }</a>
+						if s.GoID != "" {
+							<form method="post" action={ templ.SafeURL("/inbox/" + s.GoID + "/go") } class="mt-1">
+								<input type="hidden" name="back" value={ "/t/" + s.Key }/>
+								<button type="submit" class={ btnSecondary }>Go</button>
+							</form>
+						}
+						if s.Readiness != nil {
+							<div class="mt-1 text-ink">
+								@readinessBlock(s.Key, s.Readiness)
+							</div>
+						}
+					</dd>
+				</div>
+			}
+			if s.Git {
+				@StripGitCells(s, false)
+			}
+		</dl>
+	</div>
+}
+
+// StripGitCells is #strip-git: Commits, Merged and Released, "…" until the
+// Commits request fills them. oob draws it as an out-of-band swap, beside
+// the Commits section.
+templ StripGitCells(s StripView, oob bool) {
+	<div
+		id="strip-git"
+		class="contents"
+		if oob {
+			hx-swap-oob="true"
+		}
+	>
+		if s.Cells == nil {
+			@stripCell("commits", "Commits", StripCell{Value: "…", Href: "#commits", Stage: "later"})
+			@stripCell("merged", "Merged", StripCell{Value: "…", Href: "#commits", Stage: "later"})
+			@stripCell("released", "Released", StripCell{Value: "…", Href: "#commits", Stage: "later"})
+		} else {
+			@stripCell("commits", "Commits", s.Cells.Commits)
+			@stripCell("merged", "Merged", s.Cells.Merged)
+			@stripCell("released", "Released", s.Cells.Released)
+		}
+	</div>
+}
+
+templ stripCell(name, label string, c StripCell) {
+	<div data-strip-cell={ name } data-stage={ c.Stage } class={ stripCellClass(c.Stage) }>
+		<dt class={ fieldLabel }>{ label }</dt>
+		<dd class="truncate">
+			if c.Href != "" {
+				<a href={ templ.SafeURL(c.Href) } class="font-medium hover:underline">{ c.Value }</a>
+			} else {
+				<span class="font-medium">{ c.Value }</span>
+			}
+		</dd>
+	</div>
+}
+
+// CommitsAnswer is GET /t/{ticket}/commits: the Commits section, and the
+// strip's git cells out of band (ruling V-R16), so git runs once.
+templ CommitsAnswer(v CommitsView, s StripView) {
+	@CommitsSection(v)
+	@StripGitCells(s, true)
+}

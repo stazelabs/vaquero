@@ -39,6 +39,8 @@ The project's Docs page, `/p/{key}/docs` (Docs in the sidebar and the top bar, o
 
 A ticket's page lists its commits under Commits: the commits on the main branch whose message names the ticket in parentheses, `(VAQ-12)` but not `(VAQ-123)`, newest first, at most 50, with the lines they added and removed, the files they touched, and the first release tag that contains them. A ticket moved from another project keeps the commits made under its old key. The list is read after the page loads, so a slow repository never holds the page up.
 
+The same reads fill the [lifecycle strip](/help/projects-and-tickets#the-ticket-page) under the ticket's field bar. Its Merged cell is "main ✓" whenever a commit mentions the ticket, since the commits are read from main, then whether the newest of them is on the remote's main branch as of the last fetch: "main ✓ · origin ✓" or "main ✓ · origin not yet". Until Vaquero has fetched the remote, the remote part reads "unknown until fetched"; a repository with no remote reads just "main ✓". The check is `git merge-base --is-ancestor` against `refs/remotes/{remote}/{main}`, a read like the rest.
+
 From the command line, `vaquero file KEY PATH --at REV` prints a file and `vaquero commits TICKET` lists the commits. Agents read files with the `read_file` [tool](/help/mcp). The [API](/help/api) has `GET /api/v1/projects/{key}/files/{path}`, `GET /api/v1/tickets/{ticket}/commits` and `GET /api/v1/projects/{key}/repo/status`, which compares the main branch and the local branches with the remote's as of the last fetch, without contacting it.
 
 ## Fetching

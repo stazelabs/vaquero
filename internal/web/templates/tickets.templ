@@ -95,6 +95,8 @@ type TicketView struct {
 	// project's workflow is on and the ticket a todo or has an open plan
 	// approval.
 	Readiness *ReadinessView
+	// Strip is the lifecycle strip under the field bar; nil for none.
+	Strip *StripView
 	// Decisions are the open decisions naming the ticket, as the inbox's
 	// cards, answered in place (VAQ-172).
 	Decisions []DecisionCardView
@@ -272,12 +274,10 @@ templ TicketHead(v TicketView, oob bool) {
 			</div>
 		</div>
 		@fieldBar(v)
-		// The lifecycle strip (VAQ-174, Task 6) goes here, under the field
-		// bar: #ticket-strip, holding #readiness in its Plan cell.
-		if v.Readiness != nil {
-			<div class="mt-3 text-sm">
-				@readinessBlock(v.Key, v.Readiness)
-			</div>
+		// The lifecycle strip (VAQ-174) under the field bar: #readiness is
+		// in its Plan cell.
+		if v.Strip != nil {
+			@ticketStrip(*v.Strip)
 		}
 		@WorkThisRow(v.Key, v.Work)
 	</div>
@@ -1050,11 +1050,6 @@ templ ticketDecisions(v TicketView) {
 // a reload.
 templ readinessBlock(key string, r *ReadinessView) {
 	<div data-readiness id="readiness">
-		if r.Todo {
-			<p class={ labelClass }>Readiness</p>
-		} else {
-			<p class={ labelClass }>Plan approval</p>
-		}
 		if r.Ready {
 			<p class="flex items-center gap-1.5 text-ink">
 				<span class="text-accent">

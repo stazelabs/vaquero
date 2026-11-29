@@ -599,6 +599,31 @@ func (g *Repo) Merged(ctx context.Context, branch string) (bool, error) {
 	return false, err
 }
 
+// OnRemoteMain reports whether commit is on the remote's main branch, as of
+// the last fetch (the remote-tracking ref refs/remotes/{remote}/{main}).
+// known is false when the repo has no remote or no such ref (never fetched).
+func (g *Repo) OnRemoteMain(ctx context.Context, commit string) (on, known bool, err error) {
+	if !ValidRev(commit) {
+		return false, false, ErrInvalid
+	}
+	if g.Remote == "" {
+		return false, false, nil
+	}
+	ref := "refs/remotes/" + g.Remote + "/" + g.Main
+	there, err := g.refExists(ctx, ref)
+	if err != nil || !there {
+		return false, false, err
+	}
+	_, err = g.git(ctx, "merge-base", "--is-ancestor", commit, ref)
+	switch {
+	case err == nil:
+		return true, true, nil
+	case exitCode(err) == 1:
+		return false, true, nil
+	}
+	return false, false, err
+}
+
 // TagExists reports whether the repo has the tag locally.
 func (g *Repo) TagExists(ctx context.Context, tag string) (bool, error) {
 	if !ValidRev(tag) {

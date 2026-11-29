@@ -350,6 +350,13 @@ func ticketView(r *http.Request, d Deps, t gen.Ticket, p gen.Project) (templates
 	if v.Readiness, asked, rd, err = ticketReadiness(r, d, t, p, v.Status, v.Key); err != nil {
 		return v, err
 	}
+	var planRev int64
+	if v.Plan != nil {
+		planRev = v.Plan.Revision
+	}
+	if v.Strip, err = stripFor(r, d, t, p, v.Key, refs, planRev, v.Readiness, rd); err != nil {
+		return v, err
+	}
 	if v.Work, err = ticketWork(r, d, t, p, v.Key, rd, now); err != nil {
 		return v, err
 	}

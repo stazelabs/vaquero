@@ -1,0 +1,208 @@
+package handlers_test
+
+import (
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/stazelabs/vaquero/internal/core"
+	"github.com/stazelabs/vaquero/internal/gitread/gittest"
+	"github.com/stazelabs/vaquero/internal/web/webtest"
+)
+
+// stripOf is the lifecycle strip's markup in a page, through its list's end.
+func stripOf(t *testing.T, page string) string {
+	t.Helper()
+	i := strings.Index(page, `id="ticket-strip"`)
+	if i < 0 {
+		t.Fatal("no strip in the page")
+	}
+	j := strings.Index(page[i:], "</dl>")
+	if j < 0 {
+		t.Fatal("strip never ends")
+	}
+	return page[i : i+j]
+}
+
+// remoteWorld is apiWorld with a repo cloned from a bare remote, its
+// README pushed; VAQ-1 is the ticket the commits mention.
+func remoteWorld(t *testing.T) (*webtest.Env, *webtest.Client, *gittest.R) {
+	t.Helper()
+	e, c, _ := apiWorld(t)
+	bare := gittest.Bare(t)
+	seed := gittest.Clone(t, bare)
+	seed.WriteCommit("README.md", "# Readme\n", "first")
+	seed.Git("push", "-q", "origin", "main")
+	repo := gittest.Clone(t, bare)
+	setRepo(t, e, repo.Dir)
+	return e, c, repo
+}
+
+func TestStripCells(t *testing.T) {
+	_, c, repo := remoteWorld(t)
+	repo.WriteCommit("a.txt", "1\n", "one (VAQ-1)")
+	repo.Git("push", "-q", "origin", "main")
+	repo.WriteCommit("b.txt", "2\n", "two (VAQ-1)")
+	repo.Tag("v0.2.0")
+
+	// The page draws the git cells as placeholders; the fragment fills them.
+	page := c.Get("/t/VAQ-1").Body
+	contains(t, page, `id="strip-git"`, "…")
+	lacks(t, page, "v0.2.0", "2 commits")
+
+	frag := c.Get("/t/VAQ-1/commits").Body
+	contains(t, frag, "2 commits", "main ✓ · origin not yet", "v0.2.0", `href="#commits"`)
+
+	repo.Git("push", "-q", "origin", "main")
+	contains(t, c.Get("/t/VAQ-1/commits").Body, "main ✓ · origin ✓")
+
+	// No commits: none yet, not yet, a dash.
+	frag = c.Get("/t/VAQ-2/commits").Body
+	contains(t, frag, "none yet", "not yet", "—")
+}
+
+func TestStripNeverFetched(t *testing.T) {
+	e, c, _ := apiWorld(t)
+	bare := gittest.Bare(t)
+	repo := gittest.Repo(t)
+	repo.WriteCommit("README.md", "# Readme\n", "first (VAQ-1)")
+	repo.Git("remote", "add", "origin", bare.Dir)
+	setRepo(t, e, repo.Dir)
+	contains(t, c.Get("/t/VAQ-1/commits").Body, "main ✓ · unknown until fetched")
+}
+
+func TestStripNoRemote(t *testing.T) {
+	e, c, _ := apiWorld(t)
+	repo := gittest.Repo(t)
+	repo.WriteCommit("README.md", "# Readme\n", "first (VAQ-1)")
+	setRepo(t, e, repo.Dir)
+	frag := c.Get("/t/VAQ-1/commits").Body
+	contains(t, frag, "1 commit", "main ✓")
+	lacks(t, frag, "unknown until fetched", "origin")
+}
+
+func TestStripWorkflowOffNoRepo(t *testing.T) {
+	_, c, _ := apiWorld(t)
+	lacks(t, c.Get("/t/VAQ-1").Body, "ticket-strip", "strip-git", "data-strip")
+}
+
+func TestStripWorkflowOffRepo(t *testing.T) {
+	_, c, _, repo := gitWorld(t)
+	repo.WriteCommit("a.txt", "1\n", "one (VAQ-1)")
+	page := c.Get("/t/VAQ-1").Body
+	contains(t, page, `id="ticket-strip"`, `id="strip-git"`)
+	lacks(t, page, `data-strip-cell="plan"`, `data-strip-cell="spec"`)
+}
+
+func TestStripPlanCell(t *testing.T) {
+	// None: no plan, with the readiness reason.
+	e, c, _ := approvalWorld(t)
+	s := stripOf(t, c.Get("/t/VAQ-1").Body)
+	contains(t, s, `data-strip-cell="plan"`, "No plan", "Ask for plan approval.", `action="/t/VAQ-1/approval/ask"`)
+
+	// Not approved.
+	tk, _, _ := e.Deps.Core.ResolveTicket(bg, e.Deps.R, core.TicketKey{Project: "VAQ", Number: 1})
+	savePlan(t, e, tk.ID, "The plan.", 0)
+	s = stripOf(t, c.Get("/t/VAQ-1").Body)
+	contains(t, s, "rev 1 · not approved", `href="#plan"`, "Ask for plan approval.")
+
+	// Approved.
+	approvePlan(t, e, tk.ID)
+	s = stripOf(t, c.Get("/t/VAQ-1").Body)
+	contains(t, s, "rev 1 · approved", "Ready")
+	lacks(t, s, "on hold")
+}
+
+func TestStripPlanCellHeld(t *testing.T) {
+	e := webtest.New(t)
+	p := project(t, e)
+	workflowOn(t, e)
+	tk := ticket(t, e, p, core.TicketInput{Title: "Build it"})
+	savePlan(t, e, tk.ID, "The plan.", 0)
+	ap := planApproval(t, e, agent(t, e).ID, p, tk.ID)
+	if _, err := e.Deps.Core.AnswerDecision(bg, e.Deps.Actor.ID, ap.ID, core.Answer{Option: "Approve", Hold: true}); err != nil {
+		t.Fatal(err)
+	}
+	c := e.Client()
+	s := stripOf(t, c.Get("/t/VAQ-1").Body)
+	contains(t, s, "rev 1 · approved, on hold", `action="/inbox/`+ap.ID+`/go"`, `name="back" value="/t/VAQ-1"`)
+	r := c.Post("/inbox/"+ap.ID+"/go", url.Values{"back": {"/t/VAQ-1"}})
+	s = stripOf(t, c.Follow(r).Body)
+	contains(t, s, "rev 1 · approved")
+	lacks(t, s, "on hold")
+}
+
+func TestStripPlanCellCovered(t *testing.T) {
+	e, c, epic := approvalWorld(t)
+	p := mustProject(t, e)
+	ticket(t, e, p, core.TicketInput{Title: "Child", ParentID: epic.ID, Tier: "light"})
+	savePlan(t, e, epic.ID, "One.", 0)
+	savePlan(t, e, epic.ID, "Two.", 1)
+	approvePlan(t, e, epic.ID)
+
+	s := stripOf(t, c.Get("/t/VAQ-2").Body)
+	contains(t, s, "VAQ-1 rev 2 · approved", `href="/t/VAQ-1#plan"`)
+
+	title := "Epic, edited"
+	if _, err := e.Deps.Core.PatchTicket(bg, e.Deps.Actor.ID, epic.ID, core.TicketPatch{Title: &title}, 0); err != nil {
+		t.Fatal(err)
+	}
+	s = stripOf(t, c.Get("/t/VAQ-2").Body)
+	contains(t, s, "VAQ-1 rev 2 · not approved", "Its epic changed since approval", "Ask again")
+}
+
+func TestStripPlanCellCantCheckFiles(t *testing.T) {
+	e, c, _, _, _ := pinnedWorld(t)
+	workflowOn(t, e)
+	e.Deps.Git, e.Deps.Core.Git = nil, nil
+	e.Rebuild()
+	s := stripOf(t, c.Get("/t/VAQ-4").Body)
+	contains(t, s, "not approved", "Can&#39;t check its files: git isn&#39;t installed.")
+}
+
+func TestStripSpecCell(t *testing.T) {
+	e, c, _, _ := gitWorld(t)
+	workflowOn(t, e)
+	tk, _, _ := e.Deps.Core.ResolveTicket(bg, e.Deps.R, core.TicketKey{Project: "VAQ", Number: 1})
+	add := func(kind, target string) {
+		t.Helper()
+		if _, err := e.Deps.Core.AddRef(bg, e.Deps.Actor.ID, tk.ID, core.RefInput{Kind: kind, Target: target}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lacks(t, c.Get("/t/VAQ-1").Body, `data-strip-cell="spec"`)
+	add("plan", "docs/plan.md")
+	add("other", "docs/other.md")
+	lacks(t, c.Get("/t/VAQ-1").Body, `data-strip-cell="spec"`)
+	add("spec", "docs/a.md")
+	s := stripOf(t, c.Get("/t/VAQ-1").Body)
+	contains(t, s, `data-strip-cell="spec"`, "docs/a.md", `href="/p/VAQ/files/docs/a.md`)
+	lacks(t, s, "+1")
+	add("design", "docs/b.md")
+	contains(t, stripOf(t, c.Get("/t/VAQ-1").Body), "docs/a.md", "+1")
+}
+
+func TestTicketPageRunsNoGit(t *testing.T) {
+	e, c, _, repo := gitWorld(t)
+	repo.WriteCommit("a.txt", "1\n", "one (VAQ-1)")
+	rec := gittest.Record(e.Deps.Git)
+	if r := c.Get("/t/VAQ-1"); r.Status != 200 {
+		t.Fatalf("%d", r.Status)
+	}
+	if n := len(rec.Calls()); n != 0 {
+		t.Fatalf("the page ran %d git commands: %v", n, rec.Calls())
+	}
+	if r := c.Get("/t/VAQ-1/commits"); r.Status != 200 {
+		t.Fatalf("%d", r.Status)
+	}
+	if len(rec.Calls()) == 0 {
+		t.Fatal("the fragment ran no git")
+	}
+}
+
+func TestCommitsAnswersStripOOB(t *testing.T) {
+	_, c, _, repo := gitWorld(t)
+	repo.WriteCommit("a.txt", "1\n", "one (VAQ-1)")
+	frag := c.Get("/t/VAQ-1/commits").Body
+	contains(t, frag, `id="strip-git"`, `hx-swap-oob="true"`, `id="commits"`)
+}
