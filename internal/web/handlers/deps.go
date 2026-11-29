@@ -94,6 +94,9 @@ type Deps struct {
 	// Commits keeps the ticket page's commits answers while main stays
 	// put (NewCommitsCache, ruling V-R38); nil keeps none.
 	Commits *CommitsCache
+	// GitLinks keeps the git-links route's answers while main stays put
+	// (NewGitLinksCache, VAQ-226); nil keeps none.
+	GitLinks *GitLinksCache
 	// RunGit reads runs' state over Git, keeping its ancestry answers; the
 	// same value as Core.RunGit. Nil makes one over Git each time.
 	RunGit *runs.Git

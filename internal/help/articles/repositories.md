@@ -53,6 +53,8 @@ Three more views read the repository, each only from a local clone and never fet
 
 They are linked from a ticket's lifecycle strip (Merged opens the newest commit, Released the release), from each row of its Commits section, which also lists the ticket's branches (named after its key, or its unmerged run's), and from a run's branch name. A name the repository doesn't have is a page that says so; a hash or name git could misread is refused before git runs.
 
+A ticket page's text names these too. After the page loads, the page asks `/p/{key}/git-links` once for every path, commit, branch and tag it names, and links the ones the repository has, so a name git doesn't know stays plain text. The answer is never kept by the browser, and the page itself runs no git.
+
 ## Fetching
 
 Fetching is off by default (fetch every 0 minutes) and is the only thing in Vaquero that contacts a remote. Everything else reads the repository as it is on disk, so the status and the readiness checks are as fresh as the last fetch.

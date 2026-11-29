@@ -2224,3 +2224,76 @@ document.addEventListener("change", function (ev) {
     card.focus({ preventScroll: true });
   }
 })();
+
+// Git names link after the page loads (VAQ-226, AA-R4). The ticket page
+// draws each path, commit, branch and tag it finds as a span[data-git]; the
+// root's data-git-links names the route that says which the repo has. One
+// request per load and swap asks for every span not asked yet (the likely
+// names first, at most 200: a bare one-word branch candidate comes last;
+// a span asked and still waiting is not asked again, so the settles of
+// other swaps cost nothing), and each answered key becomes an
+// <a> around the span's own child nodes. The href comes from the answer and
+// only when it is a page of this app (one leading /); nothing is parsed as
+// HTML.
+(function () {
+  var MAX = 200;
+  function rank(kind, ref) {
+    if (kind !== "branch") { return 0; }
+    return /[\/\-0-9]/.test(ref) ? 1 : 2;
+  }
+  function safeHref(h) {
+    return typeof h === "string" && /^\/(?!\/)/.test(h) && !/[\\\u0000-\u001f\u007f-\u009f]/.test(h);
+  }
+  function resolveGitLinks() {
+    var root = document.querySelector("[data-git-links]");
+    if (!root || !window.fetch) { return; }
+    var url = root.getAttribute("data-git-links");
+    var spans = Array.prototype.slice.call(root.querySelectorAll("span[data-git]:not([data-git-done]):not([data-git-asked])"));
+    if (!url || spans.length === 0) { return; }
+    var order = spans.map(function (el, i) {
+      var kind = el.getAttribute("data-git");
+      var ref = el.getAttribute("data-git-ref") || "";
+      return { el: el, i: i, key: kind + ":" + ref, r: rank(kind, ref) };
+    });
+    order.sort(function (a, b) { return a.r - b.r || a.i - b.i; });
+    var keys = [];
+    var seen = {};
+    var asked = [];
+    order.forEach(function (o) {
+      if (!seen[o.key]) {
+        if (keys.length >= MAX) { return; }
+        seen[o.key] = true;
+        keys.push(o.key);
+      }
+      asked.push(o);
+    });
+    var params = new URLSearchParams();
+    keys.forEach(function (k) { params.append("q", k); });
+    asked.forEach(function (o) { o.el.setAttribute("data-git-asked", ""); });
+    fetch(url + "?" + params.toString(), { credentials: "same-origin" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (answer) {
+        var links = answer && answer.links;
+        asked.forEach(function (o) {
+          var el = o.el;
+          if (!el.isConnected) { return; }
+          var hit = links && Object.prototype.hasOwnProperty.call(links, o.key) ? links[o.key] : null;
+          if (hit && safeHref(hit.href)) {
+            var a = document.createElement("a");
+            a.setAttribute("href", hit.href);
+            if (typeof hit.title === "string") { a.setAttribute("title", hit.title); }
+            while (el.firstChild) { a.appendChild(el.firstChild); }
+            el.replaceWith(a);
+          } else {
+            el.setAttribute("data-git-done", "");
+          }
+        });
+      })
+      .catch(function () {
+        asked.forEach(function (o) { o.el.removeAttribute("data-git-asked"); });
+      });
+  }
+  document.addEventListener("DOMContentLoaded", resolveGitLinks);
+  if (document.readyState !== "loading") { resolveGitLinks(); }
+  document.addEventListener("htmx:afterSettle", resolveGitLinks);
+})();

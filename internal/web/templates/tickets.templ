@@ -135,6 +135,9 @@ type TicketView struct {
 	// description editor still at that version to the head's, so the
 	// page's own change never makes it stale. 0 otherwise.
 	SavedFrom int64
+	// GitLinks says the page draws git names as spans and names the route
+	// that resolves them (VAQ-226, AA-R4).
+	GitLinks bool
 }
 
 // FieldChoices are the field bar's menu choices.
@@ -213,14 +216,20 @@ templ TicketPage(v TicketView) {
 	{{ setPlaceProject(ctx, v.Project.Key) }}
 	@Shell(v.Key + " " + v.Ticket.Title) {
 		<span hidden data-project={ v.Project.Key }></span>
-		@TicketHead(v, false)
-		@ticketDoc(v)
-		if v.Project.Workflow == 1 {
-			<div class="mt-8">
-				@ticketDecisions(v)
-			</div>
-		}
-		@ticketTalk(v)
+		<div
+			if v.GitLinks {
+				data-git-links={ "/p/" + v.Project.Key + "/git-links" }
+			}
+		>
+			@TicketHead(v, false)
+			@ticketDoc(v)
+			if v.Project.Workflow == 1 {
+				<div class="mt-8">
+					@ticketDecisions(v)
+				</div>
+			}
+			@ticketTalk(v)
+		</div>
 	}
 }
 

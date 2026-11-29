@@ -94,6 +94,8 @@ Every link is marked so search engines don't follow it, and a link that would ru
 
 On a ticket's page, a ticket key (VAQ-12), a project key and a decision id written in a description, a comment, a plan, a work log entry or a decision's question become links where Vaquero finds what they name. A key a ticket had before it moved links to the ticket under its key now, and the text stays as you typed it. A name that finds nothing stays plain text, and so does anything in a code block or a code span. The text you saved isn't changed: the API and agents read it as written.
 
+When the project has a repository, repo paths (`docs/spec.md`, with `#heading` for a section), commit hashes of 7 or more characters, branch names and release tags link a moment after the page loads, only where git finds them: a path on the main branch opens the file view, a commit its commit view, a tag its release view and a local branch its branch view. A code span links when it holds exactly one such name. Without a repository, or without git, they stay plain text.
+
 In the history, a person's or agent's name links to Activity filtered to them, and the keys in each line link too.
 
 ## Images and attachments

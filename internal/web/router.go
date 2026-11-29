@@ -128,6 +128,7 @@ func NewRouter(d handlers.Deps) http.Handler {
 			r.Get("/runs/{name}", handlers.RunPage(d))
 			r.Get("/runs/{name}/git", handlers.RunGit(d))
 			r.Get("/docs", handlers.Docs(d))
+			r.Get("/git-links", handlers.GitLinks(d))
 			r.Get("/live", handlers.ProjectLive(d))
 			r.Get("/live/fragment", handlers.ProjectLiveFragment(d))
 			r.Get("/activity", handlers.ProjectActivity(d))

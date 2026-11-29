@@ -238,7 +238,8 @@ func ticketView(r *http.Request, d Deps, t gen.Ticket, p gen.Project) (templates
 	ctx := r.Context()
 	now := d.Now()
 	v := templates.TicketView{Project: p, Ticket: t, Key: ticketKey(p, t.Number), LinkKind: "blocks"}
-	lk := newLinkSet(d, false)
+	v.GitLinks = gitSpans(d, p)
+	lk := newLinkSet(d, v.GitLinks)
 	lk.md(t.Body, &v.Body)
 	switch r.URL.Query().Get("edit") {
 	case "title":
@@ -595,12 +596,12 @@ func commentRows(ctx context.Context, d Deps, ticketID, editing string, now time
 
 // commentRow is the one comment id of the ticket's thread, ok false when
 // it isn't there (deleted, or another ticket's).
-func commentRow(ctx context.Context, d Deps, ticketID, id string, editing bool, now time.Time) (templates.CommentRow, bool, error) {
+func commentRow(ctx context.Context, d Deps, git bool, ticketID, id string, editing bool, now time.Time) (templates.CommentRow, bool, error) {
 	edit := ""
 	if editing {
 		edit = id
 	}
-	lk := newLinkSet(d, false)
+	lk := newLinkSet(d, git)
 	rows, err := commentRows(ctx, d, ticketID, edit, now, lk)
 	if err != nil {
 		return templates.CommentRow{}, false, err
@@ -627,7 +628,7 @@ func CommentEditForm(d Deps) http.HandlerFunc {
 		}
 		key := ticketKey(p, t.Number)
 		hx := r.Header.Get("HX-Request") == "true"
-		c, found, err := commentRow(r.Context(), d, t.ID, chi.URLParam(r, "id"), true, d.Now())
+		c, found, err := commentRow(r.Context(), d, gitSpans(d, p), t.ID, chi.URLParam(r, "id"), true, d.Now())
 		switch {
 		case err != nil:
 			serverError(w, r, d, err)
@@ -669,11 +670,11 @@ func commentAction(d Deps, okMsg string, answer bool, fn func(r *http.Request, c
 		var inv *core.Invalid
 		switch {
 		case err == nil && hx:
-			commentPart(w, r, d, t.ID, key, id, false, "")
+			commentPart(w, r, d, gitSpans(d, p), t.ID, key, id, false, "")
 		case err == nil:
 			redirectWithFlash(w, r, flash.Success, okMsg, to)
 		case errors.As(err, &inv) && hx:
-			commentPart(w, r, d, t.ID, key, id, true, inv.Error())
+			commentPart(w, r, d, gitSpans(d, p), t.ID, key, id, true, inv.Error())
 		case errors.As(err, &inv):
 			redirectWithFlash(w, r, flash.Error, inv.Error(), to+"?edit="+id)
 		default:
@@ -684,8 +685,8 @@ func commentAction(d Deps, okMsg string, answer bool, fn func(r *http.Request, c
 
 // commentPart answers one comment in place: as it is now, or (refused,
 // with msg) its form again holding what was typed.
-func commentPart(w http.ResponseWriter, r *http.Request, d Deps, ticketID, key, id string, editing bool, msg string) {
-	row, found, err := commentRow(r.Context(), d, ticketID, id, editing, d.Now())
+func commentPart(w http.ResponseWriter, r *http.Request, d Deps, git bool, ticketID, key, id string, editing bool, msg string) {
+	row, found, err := commentRow(r.Context(), d, git, ticketID, id, editing, d.Now())
 	if err == nil && !found {
 		err = errors.New("comment " + id + " gone after its edit")
 	}
@@ -913,3 +914,8 @@ func LinkTargets(d Deps) http.HandlerFunc {
 		render(w, r, d, http.StatusOK, templates.LinkTargetOptions(opts))
 	}
 }
+
+// gitSpans is whether the ticket page draws git names as spans for the
+// route after it to resolve (AA-R4): the project has a repo path and git
+// can be used. It runs no git.
+func gitSpans(d Deps, p gen.Project) bool { return p.RepoPath != "" && gitMissing(d) == "" }
