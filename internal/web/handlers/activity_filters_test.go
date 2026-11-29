@@ -3,6 +3,7 @@ package handlers_test
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -175,6 +176,52 @@ func TestActivityPaging(t *testing.T) {
 	back := c.Get(seqOf(p3, "newer")).Body
 	if rowCount(back) != 100 {
 		t.Fatalf("newer from page 3: %d rows", rowCount(back))
+	}
+	// No overlap and no skip: the three pages together are every event
+	// once (the fixed clock gives every event the same instant, so every
+	// boundary is a tie in at), and newer from page 3 is page 2.
+	keepRE := regexp.MustCompile(`data-keep="e(\d+)"`)
+	seqs := func(body string) []string {
+		var out []string
+		for _, m := range keepRE.FindAllStringSubmatch(body, -1) {
+			out = append(out, m[1])
+		}
+		return out
+	}
+	seen := map[string]bool{}
+	for _, body := range []string{p1, p2, p3} {
+		for _, s := range seqs(body) {
+			if seen[s] {
+				t.Fatalf("seq %s is on two pages", s)
+			}
+			seen[s] = true
+		}
+	}
+	total, err := e.Deps.R.MaxEventSeq(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if int64(len(seen)) != total {
+		t.Fatalf("%d events on the pages, %d in the history", len(seen), total)
+	}
+	if got, want := strings.Join(seqs(back), ","), strings.Join(seqs(p2), ","); got != want {
+		t.Fatalf("newer from page 3 isn't page 2")
+	}
+	// Forward through oldest first reaches every event once, too.
+	forward := map[string]bool{}
+	next := "/activity?order=oldest"
+	for pages := 0; next != "" && pages < 5; pages++ {
+		body := c.Get(next).Body
+		for _, s := range seqs(body) {
+			if forward[s] {
+				t.Fatalf("seq %s twice going forward", s)
+			}
+			forward[s] = true
+		}
+		next = seqOf(body, "newer")
+	}
+	if len(forward) != len(seen) {
+		t.Fatalf("forward saw %d events, back %d", len(forward), len(seen))
 	}
 	// Oldest first reverses the order.
 	o1 := c.Get("/activity?order=oldest").Body
