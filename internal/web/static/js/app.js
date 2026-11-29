@@ -386,6 +386,11 @@ window.vqDragging = false;
     if (confirm && confirm.open) {
       return true;
     }
+    // Quick create's dialog holds the live parts under it as well (VAQ-177).
+    var create = document.getElementById("vq-create");
+    if (create && create.open) {
+      return true;
+    }
     if (pointerIn === el) {
       return true;
     }
@@ -474,6 +479,10 @@ window.vqDragging = false;
   var confirmDialog = document.getElementById("vq-confirm");
   if (confirmDialog) {
     confirmDialog.addEventListener("close", recheckSoon);
+  }
+  var createDialog = document.getElementById("vq-create");
+  if (createDialog) {
+    createDialog.addEventListener("close", recheckSoon);
   }
   // A write answered in place (a decision card) asks for a refresh with
   // HX-Trigger-After-Settle vq:refresh on the body, once its card has
@@ -938,7 +947,11 @@ window.vqFocusTarget = function (card) {
         setTimeout(function () { pendingG = false; }, 1500);
         break;
       case "c":
-        window.location.href = p ? "/p/" + p + "/new" : "/projects/new";
+        // Quick create over this page (VAQ-177); with no project to create
+        // in there is no dialog, and c goes to the new-project form.
+        if (!window.vqQuickCreate || !window.vqQuickCreate({ project: p })) {
+          window.location.href = p ? "/p/" + p + "/new" : "/projects/new";
+        }
         break;
       case "/":
         focusSearch();
@@ -2550,4 +2563,151 @@ document.addEventListener("change", function (ev) {
   document.addEventListener("htmx:afterSettle", reapply);
   document.addEventListener("DOMContentLoaded", render);
   if (document.readyState !== "loading") { render(); }
+})();
+
+// Quick create (VAQ-177, AB-R2): c, or the top bar's New ticket, opens
+// #vq-create over the page. The project is the page's, else the last one
+// used, else the first. Enter in the title creates the ticket and the
+// dialog closes; the toast names it and links Open. More fields fetches the
+// new-ticket form's other fields and again, keeping the description,
+// priority, tags and parent, when the project changes.
+(function () {
+  var KEY = "vq:create-project";
+  function dlg() { return document.getElementById("vq-create"); }
+  function form() { return document.getElementById("vq-create-form"); }
+  function pick() { var f = form(); return f ? f.querySelector("[name=project]") : null; }
+  function field(name) { var f = form(); return f ? f.querySelector("[name=" + name + "]") : null; }
+  function remembered() {
+    try { return window.localStorage.getItem(KEY) || ""; } catch (e) { return ""; }
+  }
+  function remember(key) {
+    try { window.localStorage.setItem(KEY, key); } catch (e) { /* no storage: fine */ }
+  }
+  function hasProject(key) {
+    var s = pick();
+    return !!key && !!s && Array.prototype.some.call(s.options, function (o) { return o.value === key; });
+  }
+  function more() {
+    var flag = field("more");
+    return !!flag && flag.value === "1";
+  }
+  function fullLink() {
+    var f = form();
+    var a = f && f.querySelector("[data-create-full]");
+    var s = pick();
+    if (!a || !s) { return; }
+    var title = field("title");
+    var href = "/p/" + encodeURIComponent(s.value) + "/new";
+    if (title && title.value) {
+      href += "?title=" + encodeURIComponent(title.value);
+    }
+    a.setAttribute("href", href);
+  }
+  function setMore(on, keep) {
+    var f = form();
+    var box = document.getElementById("vq-create-fields");
+    var btn = f && f.querySelector("[data-create-more]");
+    var flag = field("more");
+    if (!f || !box || !btn || !flag) { return; }
+    flag.value = on ? "1" : "";
+    btn.setAttribute("aria-expanded", on ? "true" : "false");
+    btn.textContent = on ? "Fewer fields" : "More fields";
+    if (!on) {
+      box.innerHTML = "";
+      return;
+    }
+    var q = new URLSearchParams();
+    ["body", "priority", "tags", "parent"].forEach(function (n) {
+      var el = keep ? f.querySelector("[name=" + n + "]") : null;
+      if (el && el.value) { q.set(n, el.value); }
+    });
+    var url = "/p/" + encodeURIComponent(pick().value) + "/new/fields" + (q.toString() ? "?" + q.toString() : "");
+    window.htmx.ajax("GET", url, { target: "#vq-create-fields", swap: "innerHTML" });
+  }
+  function reset() {
+    var f = form();
+    if (!f) { return; }
+    f.reset();
+    f.querySelectorAll("[role=alert]").forEach(function (a) { a.remove(); });
+    f.querySelectorAll("[aria-invalid]").forEach(function (a) { a.removeAttribute("aria-invalid"); });
+    setMore(false);
+  }
+  // vqQuickCreate opens the dialog; false when the page has none (no
+  // project to create in).
+  window.vqQuickCreate = function (opts) {
+    var d = dlg();
+    if (!d || !form()) {
+      return false;
+    }
+    opts = opts || {};
+    if (!d.open) {
+      reset();
+      var key = [opts.project, remembered()].find(hasProject);
+      if (key) { pick().value = key; }
+      if (opts.title) { field("title").value = opts.title; }
+      fullLink();
+      d.showModal();
+    }
+    var t = field("title");
+    if (t) { t.focus(); }
+    return true;
+  };
+  document.addEventListener("click", function (ev) {
+    var a = ev.target.closest ? ev.target.closest("a[data-quick-create]") : null;
+    if (!a || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) { return; }
+    var m = /^\/p\/([^/]+)\/new/.exec(a.getAttribute("href") || "");
+    if (window.vqQuickCreate({ project: m ? decodeURIComponent(m[1]) : "" })) {
+      ev.preventDefault();
+    }
+  });
+  document.addEventListener("click", function (ev) {
+    var d = dlg();
+    if (d && d.open && ev.target === d) {
+      var r = d.getBoundingClientRect();
+      if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) {
+        d.close();
+      }
+    }
+    var btn = ev.target.closest ? ev.target.closest("[data-create-more]") : null;
+    if (btn) {
+      setMore(!more(), true);
+    }
+  });
+  document.addEventListener("change", function (ev) {
+    if (ev.target.matches && ev.target.matches("#vq-create-form [name=project]")) {
+      fullLink();
+      if (more()) { setMore(true, true); }
+    }
+  });
+  document.addEventListener("input", function (ev) {
+    if (ev.target.matches && ev.target.matches("#vq-create-form [name=title]")) { fullLink(); }
+  });
+  // A refusal comes back as 422 and replaces the form; it is swapped in,
+  // and the first refused field takes focus.
+  document.body.addEventListener("htmx:beforeSwap", function (ev) {
+    var cfg = ev.detail && ev.detail.requestConfig;
+    if (cfg && cfg.verb === "post" && cfg.path === "/tickets/new" && ev.detail.xhr.status === 422) {
+      ev.detail.shouldSwap = true;
+      ev.detail.isError = false;
+    }
+  });
+  document.addEventListener("htmx:afterSettle", function (ev) {
+    var cfg = ev.detail && ev.detail.requestConfig;
+    if (cfg && cfg.verb === "post" && cfg.path === "/tickets/new") {
+      var bad = document.querySelector("#vq-create-form [aria-invalid=true]");
+      if (bad) { bad.focus(); }
+      fullLink();
+    }
+  });
+  document.body.addEventListener("vq:created", function (ev) {
+    var d = ev.detail || {};
+    var s = pick();
+    if (s) { remember(s.value); }
+    var c = dlg();
+    if (c && c.open) { c.close(); }
+    reset();
+    if (d.message && window.vqToast) {
+      window.vqToast(d.message, true, d.href, "Open");
+    }
+  });
 })();

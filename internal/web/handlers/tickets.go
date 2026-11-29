@@ -173,7 +173,8 @@ func TicketNew(d Deps) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		f := templates.TicketForm{Project: p, Priority: "0", Parent: r.URL.Query().Get("parent")}
+		f := templates.TicketForm{Project: p, Priority: "0", Parent: r.URL.Query().Get("parent"),
+			Title: units.Clip(r.URL.Query().Get("title"), 200)}
 		if k, ok := core.ParseTicketKey(f.Parent); ok {
 			f.Parent = k.String()
 		}

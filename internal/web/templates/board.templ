@@ -68,7 +68,7 @@ templ projectBar(p gen.Project, view string, f board.Filter) {
 			<span class="max-lg:sr-only">Settings</span>
 		</a>
 		if !p.ArchivedAt.Valid {
-			<a href={ templ.SafeURL("/p/" + p.Key + "/new") } class={ barAction + " ml-1" }>
+			<a href={ templ.SafeURL("/p/" + p.Key + "/new") } data-quick-create class={ barAction + " ml-1" }>
 				@IconClass("plus", "h-3.5 w-3.5")
 				<span class="max-sm:sr-only">New ticket</span>
 			</a>

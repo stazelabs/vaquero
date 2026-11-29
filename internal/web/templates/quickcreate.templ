@@ -1,0 +1,78 @@
+package templates
+
+import "context"
+
+// QuickCreateView is the quick-create form: the project's key, the typed
+// title, and, once More fields is open, the other fields as the new-ticket
+// form holds them. Errors are core's refusals, by field name.
+type QuickCreateView struct {
+	Project string
+	Title   string
+	More    bool
+	Fields  TicketForm
+	Errors  map[string]string
+}
+
+// quickProjects are the projects quick create offers, the sidebar's: those
+// not archived.
+func quickProjects(ctx context.Context) []Option {
+	var out []Option
+	for _, p := range NavOf(ctx).Projects {
+		out = append(out, Option{Value: p.Key, Label: p.Key + " · " + p.Name})
+	}
+	return out
+}
+
+// quickCreate is the dialog c opens over any page (VAQ-177, AB-R2). It is
+// drawn only when there is a project to create in; app.js opens it, so
+// without JavaScript the New ticket link is the form page.
+templ quickCreate() {
+	if ps := NavOf(ctx).Projects; len(ps) > 0 {
+		<dialog id="vq-create" aria-labelledby="vq-create-title" class="m-auto w-full max-w-lg rounded-md border border-line bg-paper p-5 text-ink backdrop:bg-scrim/40">
+			<h2 id="vq-create-title" class="text-base font-semibold">New ticket</h2>
+			@QuickCreateForm(QuickCreateView{Project: ps[0].Key})
+		</dialog>
+	}
+}
+
+// QuickCreateForm is the part a refusal draws again, with the typed text
+// and core's messages.
+templ QuickCreateForm(v QuickCreateView) {
+	<form id="vq-create-form" method="post" action="/tickets/new" hx-post="/tickets/new" hx-target="this" hx-swap="outerHTML" hx-disinherit="*" class="mt-4 space-y-4">
+		@Select(SelectProps{Name: "project", ID: "qc-project", Label: "Project", Selected: v.Project, Options: quickProjects(ctx), Error: v.Errors["project"]})
+		@TextInput(InputProps{Name: "title", ID: "qc-title", Label: "Title", Value: v.Title, Error: v.Errors["title"], Attrs: templ.Attributes{"data-create-title": true}})
+		<input type="hidden" name="more" value={ moreValue(v.More) } data-create-more-flag/>
+		<div id="vq-create-fields" class="space-y-4">
+			if v.More {
+				@QuickFields(v.Fields)
+			}
+		</div>
+		<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+			<button type="submit" class={ btnPrimary }>Create ticket</button>
+			<button type="button" data-create-more aria-expanded={ moreValue(v.More) == "1" } class={ btnSecondary }>
+				if v.More {
+					Fewer fields
+				} else {
+					More fields
+				}
+			</button>
+			<a href={ templ.SafeURL("/p/" + v.Project + "/new") } data-create-full class={ btnLink }>Full form →</a>
+		</div>
+		<p class="text-xs text-muted">Enter creates it</p>
+	</form>
+}
+
+func moreValue(more bool) string {
+	if more {
+		return "1"
+	}
+	return ""
+}
+
+// QuickFields are quick create's More fields: the new-ticket form's fields
+// without the title, the same components the form page draws, under ids of
+// their own so the page's form and this one never share one.
+templ QuickFields(f TicketForm) {
+	@descriptionField(f, "qc-", 4)
+	@sideFields(f, "qc-")
+}

@@ -86,6 +86,7 @@ templ ShellWith(title string, bar templ.Component) {
 			</div>
 			@shortcutsDialog()
 			@confirmDialog()
+			@quickCreate()
 			// The error toast's markup, inert until app.js clones it to report
 			// a failure it sees itself (an upload, a board drop).
 			<template id="vq-toast-template">

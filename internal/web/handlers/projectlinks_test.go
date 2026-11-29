@@ -101,6 +101,10 @@ func TestProjectLinkSettings(t *testing.T) {
 	c := e.Client()
 	page := c.Get("/p/VAQ/settings/links").Body
 	contains(t, page, `id="links"`, "No links yet.", `value="OTH"`, `value="APP"`, "Add link")
+	// The quick-create dialog after the page lists every project.
+	if i := strings.Index(page, `id="vq-create"`); i >= 0 {
+		page = page[:i]
+	}
 	if strings.Contains(page, `<option value="VAQ"`) {
 		t.Fatal("the project is offered as its own link")
 	}

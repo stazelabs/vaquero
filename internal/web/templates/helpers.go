@@ -171,8 +171,17 @@ type Option struct{ Value, Label string }
 // SelectProps configures Select.
 type SelectProps struct {
 	Name, Label, Selected, Error string
-	Options                      []Option
-	Disabled                     bool
+	// ID overrides the element id, "f-" + Name.
+	ID       string
+	Options  []Option
+	Disabled bool
+}
+
+func (p SelectProps) id() string {
+	if p.ID != "" {
+		return p.ID
+	}
+	return "f-" + p.Name
 }
 
 func toastClass(k flash.Kind) string {
@@ -186,7 +195,7 @@ func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 // shortcuts are the keyboard shortcuts app.js handles, as the dialog lists them.
 var shortcuts = [][2]string{
-	{"c", "New ticket"},
+	{"c", "New ticket (quick create)"},
 	{"/", "Search"},
 	{"⌘K / Ctrl+K", "Search, even while typing"},
 	{"g i", "Inbox"},

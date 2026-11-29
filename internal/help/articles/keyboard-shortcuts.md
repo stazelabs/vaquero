@@ -8,7 +8,7 @@ order: 5
 
 | Key | What it does |
 |---|---|
-| `c` | New ticket in the project you are looking at; elsewhere, new project |
+| `c` | New ticket (quick create) over the page you are on, in the project you are looking at or the one you used last; with no project, new project |
 | `/` | Search |
 | `⌘K / Ctrl+K` | Search, even while you type in a field |
 | `g i` | Inbox |

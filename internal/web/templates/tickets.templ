@@ -169,6 +169,28 @@ type ReadinessView struct {
 	GoID   string // the held approval to press Go on, "" for none
 }
 
+// descriptionField is the new-ticket form's description box, the one
+// component the page and quick create (and later its editor) reach it by.
+// pfx is the id prefix, so two forms on a page never share an id.
+templ descriptionField(f TicketForm, pfx string, rows int) {
+	@TextArea(InputProps{Name: "body", ID: pfx + "body", Label: "Description", Value: f.Body, Rows: rows, Placeholder: "Markdown works here.", Error: f.Errors["body"], Markdown: true})
+}
+
+// sideFields are the new-ticket form's other fields, shared by the form
+// page and quick create's More fields.
+templ sideFields(f TicketForm, pfx string) {
+	@Select(SelectProps{Name: "status", ID: pfx + "status", Label: "Status", Selected: f.StatusID, Options: f.Statuses, Error: f.Errors["status"]})
+	@Select(SelectProps{Name: "priority", ID: pfx + "priority", Label: "Priority", Selected: f.Priority, Options: PriorityOptions(), Error: f.Errors["priority"]})
+	@Select(SelectProps{Name: "assignee", ID: pfx + "assignee", Label: "Assignee", Selected: f.AssigneeID, Options: f.Assignees, Error: f.Errors["assignee"]})
+	@Select(SelectProps{Name: "milestone", ID: pfx + "milestone", Label: "Milestone", Selected: f.MilestoneID, Options: f.Milestones, Error: f.Errors["milestone"]})
+	@TextInput(InputProps{Name: "parent", ID: pfx + "parent", Label: "Parent ticket", Value: f.Parent, Placeholder: f.Project.Key + "-12", Error: f.Errors["parent"]})
+	@TextInput(InputProps{Name: "tags", ID: pfx + "tags", Label: "Tags", Value: f.Tags, Placeholder: "ui, bug", Error: f.Errors["tags"]})
+	if f.Project.Workflow == 1 {
+		@Select(SelectProps{Name: "tier", ID: pfx + "tier", Label: "Tier", Selected: f.Tier, Options: TierOptions(), Error: f.Errors["tier"]})
+		@TextInput(InputProps{Name: "model", ID: pfx + "model", Label: "Model", Value: f.Model, Placeholder: "From the tier map", Error: f.Errors["model"]})
+	}
+}
+
 // TicketFormPage is the form for a new ticket.
 templ TicketFormPage(f TicketForm) {
 	{{ setPlaceProject(ctx, f.Project.Key) }}
@@ -185,20 +207,11 @@ templ TicketFormPage(f TicketForm) {
 		<form method="post" action={ templ.SafeURL("/p/" + f.Project.Key + "/tickets") } class="mt-6 grid gap-6 lg:grid-cols-3">
 			<div class="space-y-4 lg:col-span-2">
 				@TextInput(InputProps{Name: "title", Label: "Title", Value: f.Title, Required: true, Error: f.Errors["title"]})
-				@TextArea(InputProps{Name: "body", Label: "Description", Value: f.Body, Rows: 12, Placeholder: "Markdown works here.", Error: f.Errors["body"], Markdown: true})
+				@descriptionField(f, "f-", 12)
 				<p class="text-sm text-muted">Attach files after creating the ticket.</p>
 			</div>
 			<div class="space-y-4">
-				@Select(SelectProps{Name: "status", Label: "Status", Selected: f.StatusID, Options: f.Statuses, Error: f.Errors["status"]})
-				@Select(SelectProps{Name: "priority", Label: "Priority", Selected: f.Priority, Options: PriorityOptions(), Error: f.Errors["priority"]})
-				@Select(SelectProps{Name: "assignee", Label: "Assignee", Selected: f.AssigneeID, Options: f.Assignees, Error: f.Errors["assignee"]})
-				@Select(SelectProps{Name: "milestone", Label: "Milestone", Selected: f.MilestoneID, Options: f.Milestones, Error: f.Errors["milestone"]})
-				@TextInput(InputProps{Name: "parent", Label: "Parent ticket", Value: f.Parent, Placeholder: f.Project.Key + "-12", Error: f.Errors["parent"]})
-				@TextInput(InputProps{Name: "tags", Label: "Tags", Value: f.Tags, Placeholder: "ui, bug", Error: f.Errors["tags"]})
-				if f.Project.Workflow == 1 {
-					@Select(SelectProps{Name: "tier", Label: "Tier", Selected: f.Tier, Options: TierOptions(), Error: f.Errors["tier"]})
-					@TextInput(InputProps{Name: "model", Label: "Model", Value: f.Model, Placeholder: "From the tier map", Error: f.Errors["model"]})
-				}
+				@sideFields(f, "f-")
 			</div>
 			<div class="flex items-center gap-4 lg:col-span-3">
 				<button type="submit" class={ btnPrimary }>Create ticket</button>

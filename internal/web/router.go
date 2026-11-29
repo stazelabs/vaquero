@@ -103,6 +103,7 @@ func NewRouter(d handlers.Deps) http.Handler {
 		r.Post("/inbox/{id}/withdraw", handlers.InboxWithdraw(d))
 		r.Post("/inbox/{id}/go", handlers.InboxGo(d))
 		r.Post("/tickets/bulk", handlers.TicketsBulk(d))
+		r.Post("/tickets/new", handlers.QuickCreate(d))
 		r.Get("/my", handlers.MyWork(d))
 		r.Get("/list", handlers.AllListView(d))
 		r.With(fs).Post("/views", handlers.ViewCreate(d))
@@ -173,6 +174,7 @@ func NewRouter(d handlers.Deps) http.Handler {
 			r.Get("/releases/*", handlers.ReleaseView(d))
 			r.Get("/file-changes/*", handlers.FileChanges(d))
 			r.Get("/new", handlers.TicketNew(d))
+			r.Get("/new/fields", handlers.QuickFields(d))
 			r.With(fs).Post("/tickets", handlers.TicketCreate(d))
 		})
 		r.Route("/t/{ticket}", func(r chi.Router) {

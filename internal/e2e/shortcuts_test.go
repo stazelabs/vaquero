@@ -43,17 +43,6 @@ func (p *page) lastKeyHandled(key string) bool {
 	})()`, js(key), js(key)))
 }
 
-func TestShortcutCNewTicketOrProject(t *testing.T) {
-	env, _ := shortcutsFixture(t)
-	p := open(t, env, 1280, 800)
-
-	p.goTo("/p/WEB")
-	p.reloaded(func() { p.key("c") }, `location.pathname === "/p/WEB/new"`)
-
-	p.goTo("/activity")
-	p.reloaded(func() { p.key("c") }, `location.pathname === "/projects/new"`)
-}
-
 func TestShortcutSlashFocusesSearch(t *testing.T) {
 	env, _ := shortcutsFixture(t)
 	p := open(t, env, 1280, 800)

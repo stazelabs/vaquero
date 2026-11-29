@@ -69,15 +69,15 @@ templ markdownHelp() {
 templ Select(p SelectProps) {
 	<div>
 		if p.Label != "" {
-			<label for={ "f-" + p.Name } class={ labelClass }>{ p.Label }</label>
+			<label for={ p.id() } class={ labelClass }>{ p.Label }</label>
 		}
 		<select
-			id={ "f-" + p.Name }
+			id={ p.id() }
 			name={ p.Name }
 			disabled?={ p.Disabled }
 			if p.Error != "" {
 				aria-invalid="true"
-				aria-describedby={ "f-" + p.Name + "-error" }
+				aria-describedby={ p.id() + "-error" }
 			}
 			class={ fieldClass }
 		>
@@ -85,7 +85,7 @@ templ Select(p SelectProps) {
 				<option value={ o.Value } selected?={ o.Value == p.Selected }>{ o.Label }</option>
 			}
 		</select>
-		@FieldError("f-"+p.Name+"-error", p.Error)
+		@FieldError(p.id()+"-error", p.Error)
 	</div>
 }
 

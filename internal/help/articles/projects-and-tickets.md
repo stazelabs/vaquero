@@ -55,6 +55,12 @@ A ticket has a title (up to 200 characters), a description in markdown, a status
 
 Every change is recorded in the ticket's history and on the Activity page, with one exception: reordering a card within its column shows only in the ticket's history. Renaming, merging or deleting a tag is one line on the Activity page and one in the history of each ticket it changed (a tag change from an older Vaquero that didn't record its tickets shows on the Activity page only).
 
+## Creating a ticket
+
+Press `c` on any page, or choose New ticket in a project's top bar, and a small window opens over the page. It asks for a title and a project: the project you are looking at, else the one you used last. Press Enter, or choose Create ticket, and the ticket is made. The window closes, you stay where you are, and a notice names the ticket ("Ticket VAQ-12 created.") with an Open link.
+
+More fields adds the description, status, priority, assignee, milestone, tags and parent (and tier and model when the [agent workflow](/help/agent-workflow) is on). Changing the project there fetches that project's statuses and milestones and keeps what you typed in the description, priority, tags and parent. If a field is refused, the window stays open with the reason under it and nothing you typed is lost. Full form → opens the whole new-ticket page for the project, with the title filled in. With no project to create in, `c` goes to the new-project form instead.
+
 ## The ticket page
 
 A ticket's page is one document, the full width of the window.
