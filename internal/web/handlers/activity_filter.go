@@ -36,6 +36,20 @@ type eventsResolved struct {
 	Problems []eventsProblem
 }
 
+// splitKinds is the kind parameter's values, each a group or a comma
+// separated list of them, as one list.
+func splitKinds(values []string) []string {
+	var out []string
+	for _, v := range values {
+		for s := range strings.SplitSeq(v, ",") {
+			if s = strings.TrimSpace(s); s != "" {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
+}
+
 // resolveEvents checks each filter against the data. Values it can't use
 // are problems, one per field; a read that fails is err.
 func resolveEvents(ctx context.Context, d Deps, a eventsAsked) (res eventsResolved, err error) {

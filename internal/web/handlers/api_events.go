@@ -1,14 +1,15 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/stazelabs/vaquero/internal/api"
 	"github.com/stazelabs/vaquero/internal/core"
 	appdb "github.com/stazelabs/vaquero/internal/db"
+	"github.com/stazelabs/vaquero/internal/db/gen"
 	"github.com/stazelabs/vaquero/internal/timefmt"
 	"github.com/stazelabs/vaquero/internal/web/templates"
 )
@@ -28,13 +29,7 @@ func apiEventsFiltered(w http.ResponseWriter, r *http.Request, d Deps, newestSeq
 	ctx := r.Context()
 	q := r.URL.Query()
 	a := eventsAsked{Project: q.Get("project"), Who: q.Get("who"), Ticket: q.Get("ticket"), From: q.Get("from"), To: q.Get("to")}
-	for _, k := range q["kind"] {
-		for s := range strings.SplitSeq(k, ",") {
-			if s = strings.TrimSpace(s); s != "" {
-				a.Kinds = append(a.Kinds, s)
-			}
-		}
-	}
+	a.Kinds = splitKinds(q["kind"])
 	res, err := resolveEvents(ctx, d, a)
 	if err != nil {
 		apiFail(w, r, d, api.Internal(), err)
@@ -94,6 +89,25 @@ func apiEventsFiltered(w http.ResponseWriter, r *http.Request, d Deps, newestSeq
 	if newest {
 		slices.Reverse(rows)
 	}
+	list := make([]gen.ListEventsAfterRow, len(rows))
+	for i, e := range rows {
+		list[i] = gen.ListEventsAfterRow(e.ListEventsRow)
+	}
+	out, err := apiEventList(ctx, d, list)
+	if err != nil {
+		apiFail(w, r, d, api.Internal(), err)
+		return
+	}
+	w.Header().Set("Vaquero-Seq", strconv.FormatInt(newestSeq, 10))
+	if more {
+		w.Header().Set("Vaquero-More", "true")
+	}
+	api.WriteJSON(w, http.StatusOK, out)
+}
+
+// apiEventList is the API's answer for a list of events, old path and
+// filtered path alike: each event's sentence, payload and meta.
+func apiEventList(ctx context.Context, d Deps, rows []gen.ListEventsAfterRow) ([]api.Event, error) {
 	views := make([]templates.EventView, len(rows))
 	for i, e := range rows {
 		views[i] = templates.EventView{Actor: e.ActorName, Kind: e.Kind, ProjectKey: e.ProjectKey, TicketTitle: e.TicketTitle,
@@ -103,8 +117,7 @@ func apiEventsFiltered(w http.ResponseWriter, r *http.Request, d Deps, newestSeq
 		}
 	}
 	if err := resolveLinkTargets(ctx, d, views); err != nil {
-		apiFail(w, r, d, api.Internal(), err)
-		return
+		return nil, err
 	}
 	out := make([]api.Event, len(rows))
 	for i, e := range rows {
@@ -116,9 +129,5 @@ func apiEventsFiltered(w http.ResponseWriter, r *http.Request, d Deps, newestSeq
 		out[i] = api.Event{Seq: e.Seq, At: at, Actor: e.ActorName, Kind: e.Kind, Project: e.ProjectKey,
 			Ticket: ev.TicketKey, Text: templates.EventSentence(ev), Payload: apiPayload(ev.Payload), Meta: eventMeta(e.Meta)}
 	}
-	w.Header().Set("Vaquero-Seq", strconv.FormatInt(newestSeq, 10))
-	if more {
-		w.Header().Set("Vaquero-More", "true")
-	}
-	api.WriteJSON(w, http.StatusOK, out)
+	return out, nil
 }

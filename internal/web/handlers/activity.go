@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/board"
+	"github.com/stazelabs/vaquero/internal/core"
 	appdb "github.com/stazelabs/vaquero/internal/db"
 	"github.com/stazelabs/vaquero/internal/db/gen"
 	"github.com/stazelabs/vaquero/internal/timefmt"
@@ -59,13 +59,7 @@ func activityAsked(r *http.Request, p *gen.Project) (eventsAsked, url.Values) {
 	q := r.URL.Query()
 	a := eventsAsked{Project: strings.TrimSpace(q.Get("project")), Who: strings.TrimSpace(q.Get("who")),
 		Ticket: strings.TrimSpace(q.Get("ticket")), From: strings.TrimSpace(q.Get("from")), To: strings.TrimSpace(q.Get("to"))}
-	for _, k := range q["kind"] {
-		for s := range strings.SplitSeq(k, ",") {
-			if s = strings.TrimSpace(s); s != "" {
-				a.Kinds = append(a.Kinds, s)
-			}
-		}
-	}
+	a.Kinds = splitKinds(q["kind"])
 	if p != nil {
 		a.Project = p.Key
 	}

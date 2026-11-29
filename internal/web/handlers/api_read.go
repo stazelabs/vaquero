@@ -23,7 +23,6 @@ import (
 	"github.com/stazelabs/vaquero/internal/timefmt"
 	"github.com/stazelabs/vaquero/internal/units"
 	"github.com/stazelabs/vaquero/internal/web/middleware"
-	"github.com/stazelabs/vaquero/internal/web/templates"
 )
 
 // maxAPIList bounds a list answer.
@@ -534,27 +533,10 @@ func APIEvents(d Deps) http.HandlerFunc {
 			apiFail(w, r, d, api.Internal(), err)
 			return
 		}
-		views := make([]templates.EventView, len(rows))
-		for i, e := range rows {
-			views[i] = templates.EventView{Actor: e.ActorName, Kind: e.Kind, ProjectKey: e.ProjectKey, TicketTitle: e.TicketTitle,
-				Payload: templates.ParsePayload(e.Payload)}
-			if e.TicketNumber > 0 {
-				views[i].TicketKey = core.TicketKey{Project: e.TicketProjectKey, Number: e.TicketNumber}.String()
-			}
-		}
-		if err := resolveLinkTargets(r.Context(), d, views); err != nil {
+		out, err := apiEventList(r.Context(), d, rows)
+		if err != nil {
 			apiFail(w, r, d, api.Internal(), err)
 			return
-		}
-		out := make([]api.Event, len(rows))
-		for i, e := range rows {
-			ev := views[i]
-			at := e.At
-			if parsed, err := timefmt.Parse(e.At); err == nil {
-				at = timefmt.Format(parsed)
-			}
-			out[i] = api.Event{Seq: e.Seq, At: at, Actor: e.ActorName, Kind: e.Kind, Project: e.ProjectKey,
-				Ticket: ev.TicketKey, Text: templates.EventSentence(ev), Payload: apiPayload(ev.Payload), Meta: eventMeta(e.Meta)}
 		}
 		w.Header().Set("Vaquero-Seq", strconv.FormatInt(newestSeq, 10))
 		api.WriteJSON(w, http.StatusOK, out)
