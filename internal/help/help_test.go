@@ -181,6 +181,28 @@ func TestWorkflowPromptsDocumented(t *testing.T) {
 
 // VAQ-60: local mode trusts every program on the machine, so the articles
 // say it is for a personal machine and a shared one needs hosted mode.
+// W-R33, W-R35: the runs article quotes the refusal of an approved run and
+// says every way the run is released.
+func TestRunsArticleSaysHowAHeldRunIsReleased(t *testing.T) {
+	a, ok := Get("runs")
+	if !ok {
+		t.Fatal("no runs article")
+	}
+	for _, want := range []string{
+		"run-w's merge is approved; it can't change until the merge is in main.",
+		"held or not",
+		"when the merge reaches main",
+		"answered Request changes",
+		"force-pushed past it",
+		"deleted",
+		"Without git or a repository",
+	} {
+		if !strings.Contains(a.Markdown, want) {
+			t.Errorf("the runs article doesn't say %q", want)
+		}
+	}
+}
+
 func TestLocalModeTrustIsDocumented(t *testing.T) {
 	for _, slug := range []string{"api-tokens", "welcome"} {
 		a, ok := Get(slug)
