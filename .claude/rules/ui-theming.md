@@ -26,7 +26,7 @@ CLAUDE.md "Hard invariants" is the authority. Tokens live in internal/web/static
 
 ## Sizes
 
-- Use the tokens, never ad hoc sizes (`TestNoAdHocSizes`): type `text-xs` 12 px, `text-sm` 13 px, `text-base` 15 px, `text-lg` 18 px; heights `h-nav` 26 px (sidebar rows), `h-row` 28 px (ticket rows, `rowClass`), `h-chip` 24 px (chips and small buttons, `chipClass`), `h-bar` 38 px (top bar); radius `rounded-sm` 4 px, `rounded-md` 6 px for dialogs and tiles. Surfaces are separated by `line` hairlines, not shadows. Tickets are listed as rows, not cards, except on the board.
+- Use the tokens, never ad hoc sizes (`TestNoAdHocSizes`): type `text-xs` 12 px, `text-sm` 13 px, `text-base` 15 px, `text-lg` 18 px; heights `h-nav` 26 px (sidebar rows), `h-row` 28 px (ticket rows, `rowClass`), `h-chip` 24 px (chips and small buttons, `chipClass`), `h-bar` 38 px (top bar); radius `rounded-sm` 4 px, `rounded-md` 6 px for dialogs and tiles. Surfaces are separated by `line` hairlines, not shadows (`TestNoShadowsOrBigRadii`, VAQ-218: no shadow, no radius over `rounded-md`, no type over `text-lg`, in the templates, their Go files and app.js; the sidebar's inset current mark is the one exception). Tickets are listed as rows, not cards, except on the board.
 
 ## Scripts and styles
 
