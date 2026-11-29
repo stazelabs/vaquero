@@ -43,14 +43,14 @@ func (p *page) lastKeyHandled(key string) bool {
 	})()`, js(key), js(key)))
 }
 
-func TestShortcutSlashFocusesSearch(t *testing.T) {
+func TestShortcutSlashOpensPalette(t *testing.T) {
 	env, _ := shortcutsFixture(t)
 	p := open(t, env, 1280, 800)
 	p.goTo("/p/WEB")
 	p.key("/")
-	p.until(`document.activeElement && document.activeElement.id === "vq-search"`)
-	if v := eval[string](p, `document.getElementById("vq-search").value`); v != "" {
-		t.Fatalf("the / was typed into the search box: %q", v)
+	p.until(paletteOpen + ` && document.activeElement.id === "vq-palette-input"`)
+	if v := eval[string](p, `document.getElementById("vq-palette-input").value`); v != "" {
+		t.Fatalf("the / was typed into the palette: %q", v)
 	}
 }
 
@@ -129,10 +129,10 @@ func TestShortcutEnterLeftToFocusedButtons(t *testing.T) {
 func TestShortcutsIgnoredWhileTyping(t *testing.T) {
 	env, _ := shortcutsFixture(t)
 	p := open(t, env, 1280, 800)
-	p.goTo("/p/WEB")
+	p.goTo("/p/WEB/new")
 	p.recordKeys()
-	p.typeInto("#vq-search", "cgbj?")
-	if v := eval[string](p, `document.getElementById("vq-search").value`); v != "cgbj?" {
+	p.typeInto(`input[name="title"]`, "cgbj?")
+	if v := eval[string](p, `document.querySelector('input[name="title"]').value`); v != "cgbj?" {
 		t.Fatalf("search box = %q, want every key typed", v)
 	}
 	for _, k := range []string{"c", "g", "b", "j", "?"} {

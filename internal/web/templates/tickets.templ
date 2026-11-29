@@ -269,6 +269,7 @@ templ TicketHead(v TicketView, oob bool) {
 		hx-disinherit="*"
 		data-live
 		data-live-sessions
+		data-ticket={ v.Key }
 	>
 		<p data-breadcrumb class="flex items-center gap-2 font-mono text-sm text-muted">
 			@ProjectIcon(IconOf(v.Project), "sm")

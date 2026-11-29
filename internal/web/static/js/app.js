@@ -391,6 +391,10 @@ window.vqDragging = false;
     if (create && create.open) {
       return true;
     }
+    var pal = document.getElementById("vq-palette");
+    if (pal && pal.open) {
+      return true; // the command palette holds the live parts too (VAQ-177)
+    }
     if (pointerIn === el) {
       return true;
     }
@@ -483,6 +487,10 @@ window.vqDragging = false;
   var createDialog = document.getElementById("vq-create");
   if (createDialog) {
     createDialog.addEventListener("close", recheckSoon);
+  }
+  var paletteDialog = document.getElementById("vq-palette");
+  if (paletteDialog) {
+    paletteDialog.addEventListener("close", recheckSoon);
   }
   // A write answered in place (a decision card) asks for a refresh with
   // HX-Trigger-After-Settle vq:refresh on the body, once its card has
@@ -871,21 +879,13 @@ window.vqFocusTarget = function (card) {
     list[next].scrollIntoView({ block: "nearest", inline: "nearest" });
   }
   var pendingG = false;
-  function focusSearch() {
-    var box = document.getElementById("vq-search");
-    if (!box) {
-      return;
-    }
-    if (!box.checkVisibility || !box.checkVisibility()) {
-      document.dispatchEvent(new CustomEvent("vq:sidebar-open"));
-    }
-    box.focus();
-  }
   document.addEventListener("keydown", function (ev) {
     if ((ev.metaKey || ev.ctrlKey) && !ev.altKey && !ev.shiftKey && (ev.key === "k" || ev.key === "K")) {
-      if (!document.querySelector("dialog[open]")) {
-        ev.preventDefault();
-        focusSearch();
+      // Cmd or Ctrl+K opens the command palette from anywhere, a field
+      // included (VAQ-177, AB-R1); another dialog open keeps its own.
+      ev.preventDefault();
+      if (window.vqPalette) {
+        window.vqPalette.open("");
       }
       return;
     }
@@ -954,7 +954,10 @@ window.vqFocusTarget = function (card) {
         }
         break;
       case "/":
-        focusSearch();
+        if (!window.vqPalette) {
+          return;
+        }
+        window.vqPalette.open("");
         break;
       case "j":
         focusCard(1);
@@ -2502,6 +2505,7 @@ document.addEventListener("change", function (ev) {
   };
   // vqBulkClear empties the selection. With guard it does so only when
   // nothing else is open for Escape to close.
+  window.vqBulkCount = function () { return selected.size; };
   window.vqBulkClear = function (guard) {
     var form = bar();
     if (!form || (selected.size === 0 && !note)) {
@@ -2747,4 +2751,191 @@ document.addEventListener("change", function (ev) {
       window.vqToast(d.message, true, d.href, "Open");
     }
   });
+})();
+
+// The command palette (VAQ-177, AB-R1 and AB-R3): Cmd or Ctrl+K and / open
+// #vq-palette; the sidebar's search box opens it carrying its text. The
+// rows come from GET /palette as the text changes (80 ms after the last
+// key, an earlier request aborted). Arrow keys move aria-activedescendant,
+// Enter runs the row, Escape closes and focus goes back. A row is a link, or
+// a button that opens a field menu (the bulk bar's with a selection, else the
+// ticket page's), quick create or Save view; nothing here writes.
+(function () {
+  var dlg = document.getElementById("vq-palette");
+  var input = document.getElementById("vq-palette-input");
+  var list = document.getElementById("vq-palette-list");
+  if (!dlg || !input || !list) {
+    return;
+  }
+  var timer = 0;
+  var ctl = null;
+  var opener = null;
+  var active = -1;
+  var waiting = false; // Enter pressed before the rows arrived
+  var closedAt = 0; // the browser puts focus back on the box as it closes: that is not a reason to open
+  function rows() { return Array.prototype.slice.call(list.querySelectorAll('[role="option"]')); }
+  function mark(i) {
+    var r = rows();
+    if (!r.length) {
+      active = -1;
+      input.removeAttribute("aria-activedescendant");
+      return;
+    }
+    active = (i + r.length) % r.length;
+    r.forEach(function (el, n) { el.setAttribute("aria-selected", n === active ? "true" : "false"); });
+    input.setAttribute("aria-activedescendant", r[active].id);
+    r[active].scrollIntoView({ block: "nearest" });
+  }
+  function params() {
+    var q = new URLSearchParams();
+    q.set("q", input.value);
+    var p = document.querySelector("[data-project]");
+    if (p) { q.set("project", p.getAttribute("data-project")); }
+    var t = document.querySelector("#ticket-head[data-ticket]");
+    if (t) { q.set("ticket", t.getAttribute("data-ticket")); }
+    if (document.getElementById("list")) {
+      q.set("list", "1");
+      var n = window.vqBulkCount ? window.vqBulkCount() : 0;
+      if (n > 0) { q.set("selected", String(n)); }
+    }
+    return q.toString();
+  }
+  function load() {
+    timer = 0;
+    if (ctl) { ctl.abort(); }
+    ctl = new AbortController();
+    var mine = ctl;
+    fetch("/palette?" + params(), { signal: mine.signal }).then(function (res) {
+      return res.ok ? res.text() : Promise.reject(new Error("palette " + res.status));
+    }).then(function (html) {
+      if (ctl !== mine) { return; }
+      ctl = null;
+      list.innerHTML = html;
+      mark(0);
+      if (waiting) {
+        waiting = false;
+        run();
+      }
+    }).catch(function () { /* aborted or offline: the rows stay as they were */ });
+  }
+  function open(text) {
+    if (dlg.open) {
+      input.focus();
+      return true;
+    }
+    if (document.querySelector("dialog[open]")) {
+      return false;
+    }
+    var a = document.activeElement;
+    opener = a && a !== document.body ? a : null;
+    input.value = text || "";
+    list.innerHTML = "";
+    dlg.showModal();
+    input.focus();
+    load();
+    return true;
+  }
+  window.vqPalette = { open: open };
+  function run() {
+    var r = rows()[active];
+    var el = r ? r.querySelector("a, button") : null;
+    if (!el) { return; }
+    if (el.tagName === "A") {
+      window.location.href = el.getAttribute("href");
+      return;
+    }
+    el.click();
+  }
+  function shut() {
+    closedAt = Date.now();
+    dlg.close();
+  }
+  function finish(fn) {
+    shut(); // the close handler puts focus back first
+    // After this click has reached the document, whose handlers close a
+    // menu clicked outside of: the one fn opens would shut at once.
+    setTimeout(fn, 0);
+  }
+  input.addEventListener("input", function () {
+    clearTimeout(timer);
+    timer = setTimeout(load, 80);
+  });
+  input.addEventListener("keydown", function (ev) {
+    if (ev.key === "ArrowDown") {
+      ev.preventDefault();
+      mark(active + 1);
+    } else if (ev.key === "Enter") {
+      ev.preventDefault();
+      if (timer || ctl) {
+        // The rows for what was just typed haven't come: run the first when they do.
+        if (timer) { clearTimeout(timer); load(); }
+        waiting = true;
+      } else {
+        run();
+      }
+    } else if (ev.key === "ArrowUp") {
+      ev.preventDefault();
+      mark(active - 1);
+    }
+  });
+  list.addEventListener("click", function (ev) {
+    var b = ev.target.closest ? ev.target.closest("button") : null;
+    if (!b) { return; }
+    var key = b.getAttribute("data-palette-field");
+    var pe = document.querySelector("[data-project]");
+    var project = pe ? pe.getAttribute("data-project") : "";
+    if (key) {
+      finish(function () { if (!(window.vqOpenBulk && window.vqOpenBulk(key))) { window.vqOpenField(key); } });
+    } else if (b.hasAttribute("data-palette-create")) {
+      finish(function () { window.vqQuickCreate({ project: project }); });
+    } else if (b.hasAttribute("data-palette-save-view")) {
+      finish(function () {
+        var d = document.querySelector('details[data-menu="save-view"]');
+        if (d) {
+          d.open = true;
+          var f = d.querySelector("[data-menu-focus]");
+          if (f) { f.focus(); }
+        }
+      });
+    }
+  });
+  list.addEventListener("pointermove", function (ev) {
+    var li = ev.target.closest ? ev.target.closest('[role="option"]') : null;
+    var i = li ? rows().indexOf(li) : -1;
+    if (i >= 0 && i !== active) { mark(i); }
+  });
+  dlg.addEventListener("click", function (ev) {
+    if (ev.target === dlg) {
+      var r = dlg.getBoundingClientRect();
+      if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) {
+        shut();
+      }
+    }
+  });
+  dlg.addEventListener("cancel", function () { closedAt = Date.now(); });
+  dlg.addEventListener("close", function () {
+    clearTimeout(timer);
+    timer = 0;
+    waiting = false;
+    if (ctl) { ctl.abort(); ctl = null; }
+    if (opener && opener.isConnected) {
+      opener.focus({ preventScroll: true });
+    }
+    opener = null;
+  });
+  // The sidebar's search box opens the palette, carrying its text; without
+  // JavaScript it is the search form.
+  function fromBox(ev) {
+    var box = ev.target.closest ? ev.target.closest("[data-palette-open]") : null;
+    if (!box || dlg.open || Date.now() - closedAt < 300) {
+      return;
+    }
+    var text = box.value;
+    box.value = "";
+    open(text);
+    opener = box;
+  }
+  document.addEventListener("focusin", fromBox);
+  document.addEventListener("click", fromBox);
+  document.addEventListener("input", fromBox);
 })();

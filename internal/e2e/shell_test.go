@@ -199,13 +199,13 @@ func TestShell(t *testing.T) {
 		pg := open(t, env, 1280, 800)
 		pg.goTo("/p/WEB")
 		pg.keyWith(kb.ModifierMeta, "k")
-		pg.until(`document.activeElement && document.activeElement.id === "vq-search"`)
+		pg.until(paletteOpen + ` && document.activeElement.id === "vq-palette-input"`)
 		// Ctrl+K works from inside another field, and types nothing there.
 		pg.goTo("/p/WEB/new")
 		pg.do(focus(`input[name="title"]`))
 		pg.keyWith(kb.ModifierCtrl, "k")
-		pg.until(`document.activeElement && document.activeElement.id === "vq-search"`)
-		if v := eval[string](pg, `document.querySelector('input[name="title"]').value + document.getElementById("vq-search").value`); v != "" {
+		pg.until(paletteOpen + ` && document.activeElement.id === "vq-palette-input"`)
+		if v := eval[string](pg, `document.querySelector('input[name="title"]').value + document.getElementById("vq-palette-input").value`); v != "" {
 			t.Fatalf("Ctrl+K typed %q", v)
 		}
 		// g i opens the inbox (Task 4 builds the page; the address is enough).
@@ -268,15 +268,12 @@ func phoneDrawer(t *testing.T, env *webtest.Env, scheme string) {
 	pg.until(closed)
 	wide("closed again")
 
-	// A search sent from the drawer closes it on its way (held back here).
+	// The drawer's search box opens the command palette (VAQ-177); Escape
+	// closes it and gives focus back to the box without opening it again.
 	pg.click(menu)
 	pg.until(opened)
-	eval[bool](pg, `(window.addEventListener("submit", function (ev) { ev.preventDefault(); }), true)`)
 	pg.do(focus("#vq-search"))
-	pg.key("card")
-	pg.key(enter)
-	pg.until(closed)
-	if got := pg.path(); got != "/p/WEB/board" {
-		t.Fatalf("path %s; the held-back search navigated", got)
-	}
+	pg.until(paletteOpen)
+	pg.key(escape)
+	pg.until(paletteShut + ` && document.activeElement.id === "vq-search"`)
 }

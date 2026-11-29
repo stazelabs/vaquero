@@ -115,6 +115,7 @@ func NewRouter(d handlers.Deps) http.Handler {
 		r.Get("/activity", handlers.Activity(d))
 		r.Get("/activity/new", handlers.ActivityNew(d))
 		r.Get("/search", handlers.Search(d))
+		r.Get("/palette", handlers.Palette(d))
 		r.Get("/about/licenses", handlers.Licenses(d))
 		r.Get("/help", handlers.HelpIndex(d))
 		r.Get("/help/{slug}", handlers.HelpArticle(d))

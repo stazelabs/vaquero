@@ -196,8 +196,8 @@ func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 // shortcuts are the keyboard shortcuts app.js handles, as the dialog lists them.
 var shortcuts = [][2]string{
 	{"c", "New ticket (quick create)"},
-	{"/", "Search"},
-	{"⌘K / Ctrl+K", "Search, even while typing"},
+	{"/", "Command palette"},
+	{"⌘K / Ctrl+K", "Command palette, even while typing"},
 	{"g i", "Inbox"},
 	{"g f", "Focus"},
 	{"g b", "Board"},

@@ -6,7 +6,7 @@ order: 4
 ---
 ## Searching
 
-Type in the search box at the top of any page (press `/` to jump to it) and press Enter. Vaquero looks through every ticket's title and description and every comment, in all projects, and shows the best matches first. Under each result is a line from its description, or from a comment, with the matching words highlighted; a ticket found by its title alone shows the start of its description.
+Press `/` or `⌘K` (`Ctrl+K`) for the command palette, type, and pick Search for what you typed, the last row; or click the search box in the sidebar, which opens the palette too, and press Enter on that row. The palette also jumps straight to the first few matching tickets, projects, views and pages (see [Keyboard shortcuts](/help/keyboard-shortcuts#command-palette-and-quick-create)). Without JavaScript the sidebar box is a plain search form. The search page looks through every ticket's title and description and every comment, in all projects, and shows the best matches first. Under each result is a line from its description, or from a comment, with the matching words highlighted; a ticket found by its title alone shows the start of its description.
 
 The page shows the best 50. When more tickets match, it says so ("Showing 50 of 73 matching tickets"): add words to narrow the search.
 

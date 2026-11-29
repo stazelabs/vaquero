@@ -1,0 +1,89 @@
+package templates
+
+// PaletteOption is one row of the command palette (VAQ-177, AB-R3). Exactly
+// one of Href (a local path the server built), Field (the key of a field
+// menu to open: s p a m l) or Action (create, save-view) is set.
+type PaletteOption struct {
+	Group, Label, Hint, Key, Href, Field, Action string
+}
+
+// PaletteGroup is a heading and its rows; Start is the index of the first,
+// so every row has a unique id.
+type PaletteGroup struct {
+	Name    string
+	Start   int
+	Options []PaletteOption
+}
+
+// PaletteView is the palette's answer for the text typed.
+type PaletteView struct {
+	Q      string
+	Groups []PaletteGroup
+}
+
+// palette is the dialog ⌘K and / open over any page (VAQ-177). app.js
+// fetches /palette into the list as the text changes. Without JavaScript the
+// sidebar's search box is the search form.
+templ palette() {
+	<dialog id="vq-palette" aria-label="Command palette" class="mx-auto mt-16 mb-auto w-full max-w-xl rounded-md border border-line bg-paper p-0 text-ink backdrop:bg-scrim/40">
+		<div class="border-b border-line p-2">
+			<label for="vq-palette-input" class="sr-only">Jump to a ticket, project or page, or run an action</label>
+			<input
+				id="vq-palette-input"
+				type="text"
+				role="combobox"
+				aria-expanded="true"
+				aria-controls="vq-palette-list"
+				aria-autocomplete="list"
+				autocomplete="off"
+				spellcheck="false"
+				placeholder="Jump to a ticket, project or page, or run an action"
+				class={ inputBase + " h-row" }
+			/>
+		</div>
+		<ul id="vq-palette-list" role="listbox" aria-label="Results" class="max-h-80 overflow-y-auto p-1"></ul>
+	</dialog>
+}
+
+// PaletteOptions are the rows inside the list.
+templ PaletteOptions(v PaletteView) {
+	if len(v.Groups) == 0 {
+		<li role="presentation" class="px-2 py-2 text-sm text-muted">Nothing matches.</li>
+	}
+	for _, g := range v.Groups {
+		if g.Name != "" {
+			<li role="presentation" class="px-2 pt-2 pb-1 text-xs font-semibold tracking-wider text-muted uppercase">{ g.Name }</li>
+		}
+		for i, o := range g.Options {
+			<li role="option" id={ "vq-palette-" + itoa(int64(g.Start+i)) } aria-selected="false" class="rounded-sm text-sm aria-selected:bg-paper-alt aria-selected:text-accent">
+				if o.Href != "" {
+					<a href={ templ.SafeURL(o.Href) } class="flex h-row items-center gap-2 rounded-sm px-2 text-ink hover:text-accent">
+						@paletteRow(o)
+					</a>
+				} else if o.Field != "" {
+					<button type="button" data-palette-field={ o.Field } class="flex h-row w-full items-center gap-2 rounded-sm px-2 text-left text-ink hover:text-accent">
+						@paletteRow(o)
+					</button>
+				} else if o.Action == "create" {
+					<button type="button" data-palette-create class="flex h-row w-full items-center gap-2 rounded-sm px-2 text-left text-ink hover:text-accent">
+						@paletteRow(o)
+					</button>
+				} else {
+					<button type="button" data-palette-save-view class="flex h-row w-full items-center gap-2 rounded-sm px-2 text-left text-ink hover:text-accent">
+						@paletteRow(o)
+					</button>
+				}
+			</li>
+		}
+	}
+}
+
+templ paletteRow(o PaletteOption) {
+	<span class="min-w-0 flex-1 truncate">{ o.Label }</span>
+	if o.Hint != "" {
+		<span class="shrink-0 font-mono text-xs text-muted">{ o.Hint }</span>
+	}
+	if o.Key != "" {
+		<kbd class="shrink-0 rounded-sm border border-line px-1 font-mono text-xs text-muted">{ o.Key }</kbd>
+	}
+}
