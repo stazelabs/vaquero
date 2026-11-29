@@ -166,6 +166,13 @@ func TestLiveWorking(t *testing.T) {
 	}
 	e.now = n.Add(-58 * time.Minute)
 	claim(codex.ID, again.ID, 2*time.Hour, bg)
+	// lapsedA lapses a second time within the hour: one row, the newer.
+	e.now = n.Add(-57 * time.Minute)
+	claim(codex.ID, lapsedA.ID, time.Minute, bg)
+	e.now = n.Add(-56 * time.Minute)
+	if _, err := e.c.ExpireClaims(ctx); err != nil {
+		t.Fatal(err)
+	}
 
 	e.now = n.Add(-40 * time.Minute)
 	quiet := e.session(t, "claude-2", core.SessionInput{})
@@ -223,8 +230,8 @@ func TestLiveWorking(t *testing.T) {
 	if len(keys) != 2 {
 		t.Errorf("loose claims %v", keys)
 	}
-	if len(l.Lapses) != 1 || l.Lapses[0].Key != "VAQ-2" || l.Lapses[0].Agent != "codex" || !l.Lapses[0].At.Equal(n.Add(-59*time.Minute)) {
-		t.Errorf("lapses %+v, want only the 59-minute one", l.Lapses)
+	if len(l.Lapses) != 1 || l.Lapses[0].Key != "VAQ-2" || l.Lapses[0].Agent != "codex" || !l.Lapses[0].At.Equal(n.Add(-56*time.Minute)) {
+		t.Errorf("lapses %+v, want one row for VAQ-2, the newer lapse", l.Lapses)
 	}
 }
 

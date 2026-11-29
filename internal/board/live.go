@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -203,5 +204,12 @@ func LoadLive(ctx context.Context, q *gen.Queries, files readiness.Files, now ti
 		l.Lapses = append(l.Lapses, LiveLapse{Agent: p.AgentName, Key: p.ProjectKey + "-" + strconv.FormatInt(p.Number, 10), At: at})
 	}
 	sort.SliceStable(l.Lapses, func(i, j int) bool { return l.Lapses[i].At.After(l.Lapses[j].At) })
+	// A ticket that lapsed twice in the window is one row, its newest lapse.
+	seen := map[string]bool{}
+	l.Lapses = slices.DeleteFunc(l.Lapses, func(p LiveLapse) bool {
+		dup := seen[p.Key]
+		seen[p.Key] = true
+		return dup
+	})
 	return l, nil
 }
