@@ -4,7 +4,7 @@ This file tells Vaquero's workflow prompts how this repository is built, branche
 
 - Gate: one fenced code block holding the one command that must pass before a merge. Prose after the block is notes, quoted to whoever runs the gate.
 - Branches: the branch pattern for a ticket and for an epic built as a run. `{key}` is the project key in lower case, `{number}` the ticket's number, `{slug}` a few lower-case words of its title joined by hyphens, and `{run}` the run's name. A ticket's pattern needs `{number}`.
-- Commits: the subject line, with `{Area}`, `{summary}` and `{ticket}`; it must hold `({ticket})`, because Vaquero finds a ticket's commits by its key in parentheses. Any further list item is a trailer, written into every commit as it stands.
+- Commits: the subject line, with `{Area}`, `{summary}` and `{ticket}`; it must hold `({ticket})`, because Vaquero finds a ticket's commits by its key in parentheses. Any further list item is a trailer, written as Name: value, which goes into every commit as it stands.
 - Merge: one word, merge (a merge commit, never fast-forwarded) or fast-forward (only when main can fast-forward). Squash and rebase aren't offered: Vaquero records a run's merge only when its approved head reaches main.
 - Hard stops: the actions that wait for your yes, in your words, or the word none. Anything destructive, and changing a document the work answers to, always wait, so they aren't listed here.
 - Audits: how often each audit is due, every so many merged runs or so many days, whichever comes first; each is a whole number from 0 to 1000, and 0 turns that part off.

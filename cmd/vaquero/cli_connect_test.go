@@ -468,6 +468,19 @@ func TestCLIConnectSettingsFile(t *testing.T) {
 	}
 	assertNoFile(t, filepath.Join(root, ".vaquero"))
 
+	// A .vaquero that isn't a folder is refused before anything is
+	// written.
+	if err := os.Symlink(filepath.Join(root, "nowhere"), filepath.Join(root, ".vaquero")); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errOut := cli(t, "connect"); code != 1 || strings.TrimSpace(errOut) != ".vaquero isn't a folder; fix it or move it aside." {
+		t.Fatalf("%d %q", code, errOut)
+	}
+	assertNoFile(t, filepath.Join(root, ".mcp.json"))
+	if err := os.Remove(filepath.Join(root, ".vaquero")); err != nil {
+		t.Fatal(err)
+	}
+
 	for _, body := range []string{"", "## Gate\n\nmine\n"} {
 		putFile(t, sets, body)
 		if err := os.Chmod(sets, 0o600); err != nil {

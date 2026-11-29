@@ -127,7 +127,7 @@ Fill it in and commit it. Every prompt reads it from main, through Vaquero (as `
 |---|---|
 | Gate | One fenced code block with the one command that must pass before a merge. Prose after it is notes, quoted to whoever runs the gate |
 | Branches | Two list items, `- Ticket:` and `- Epic:`, each a pattern in backticks. `{key}` is the project key in lower case, `{number}` the ticket's number, `{slug}` a few words of its title joined by hyphens, and `{run}` the run's name. A ticket's pattern needs `{number}` |
-| Commits | `- Subject:` with `{Area}`, `{summary}` and `{ticket}`. It must hold `({ticket})`, because a ticket's commits are found by its key in parentheses. Further list items are trailers, written as they stand |
+| Commits | `- Subject:` with `{Area}`, `{summary}` and `{ticket}`. It must hold `({ticket})`, because a ticket's commits are found by its key in parentheses. Further list items are trailers, each `Name: value`, written as they stand |
 | Merge | One word: `merge` (a merge commit) or `fast-forward`. Squash and rebase are refused: Vaquero records a run's merge only when its approved head reaches main |
 | Hard stops | A list of actions, in your words, that wait for your yes, or the word `none`. Anything destructive, and changing a document the work answers to, always wait, so they aren't listed |
 | Audits | A table with the header `\| Audit \| Merged runs \| Days \|` and a row for each kind, `qa`, `hygiene`, `continuity` and `docs`: an audit is due every so many merged runs or days, whichever comes first. Each is a whole number from 0 to 1000; 0 turns that part off, and both 0 turns the kind off |

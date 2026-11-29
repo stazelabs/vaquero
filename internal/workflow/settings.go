@@ -24,6 +24,9 @@ import (
 //go:embed settings.md
 var settingsTemplate string
 
+// templateHolders are the template's placeholders.
+var templateHolders = unfilledRE.FindAllString(settingsTemplate, -1)
+
 // SettingsTemplate is the workflow settings template, as written:
 // `vaquero workflow settings` prints it and `vaquero connect` writes it
 // when a repository has none.
@@ -77,8 +80,11 @@ const Unfilled = "missing or unfilled"
 
 var (
 	// unfilledRE is a template placeholder: <, a lower-case letter, then
-	// words with at least one space, then >.
+	// words with at least one space, then >. A section is unfilled only
+	// while it holds one of the template's own (templateHolders), so a
+	// filled-in `<script nonce>` reads as written.
 	unfilledRE    = regexp.MustCompile(`<[a-z][^<>\n]* [^<>\n]*>`)
+	trailerRE     = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]*: \S`)
 	braceRE       = regexp.MustCompile(`\{[^{}]*\}`)
 	branchCharsRE = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
 	separatorRE   = regexp.MustCompile(`^:?-+:?$`)
@@ -103,7 +109,7 @@ func ParseSettings(src string) (Settings, []SettingsProblem) {
 	}
 	src = strings.ReplaceAll(src, "\r\n", "\n")
 	raw := strings.Split(src, "\n")
-	if len(raw) > MaxSettingsLines {
+	if strings.Count(strings.TrimSuffix(src, "\n"), "\n") >= MaxSettingsLines {
 		return Settings{}, []SettingsProblem{{Say: "the file has more than 2,000 lines"}}
 	}
 	sections := map[string]*settingsSection{}
@@ -171,7 +177,9 @@ func ParseSettings(src string) (Settings, []SettingsProblem) {
 			fail(n, say)
 			continue
 		}
-		if len(saying(sec.body)) == 0 || slices.ContainsFunc(sec.body, func(l line) bool { return unfilledRE.MatchString(l.text) }) {
+		if len(saying(sec.body)) == 0 || slices.ContainsFunc(sec.body, func(l line) bool {
+			return slices.ContainsFunc(templateHolders, func(h string) bool { return strings.Contains(l.text, h) })
+		}) {
 			fail(sec.head, Unfilled)
 			continue
 		}
@@ -212,7 +220,7 @@ func isFence(text string) bool {
 func plainProblem(sec *settingsSection) (int, string) {
 	for _, l := range sec.body {
 		if strings.ContainsFunc(l.text, func(r rune) bool {
-			return r != '\t' && (unicode.IsControl(r) || r == ' ' || r == ' ')
+			return r != '\t' && (unicode.IsControl(r) || r == '\u2028' || r == '\u2029')
 		}) {
 			return l.n, "a line holds a control character"
 		}
@@ -386,7 +394,8 @@ func checkPattern(name, v string, holders, need []string) string {
 		}
 	}
 	if rest := braceRE.ReplaceAllString(v, "x"); !branchCharsRE.MatchString(rest) || strings.ContainsAny(rest, "{}") ||
-		strings.HasPrefix(rest, "-") || strings.HasPrefix(rest, "/") || strings.Contains(rest, "..") {
+		strings.HasPrefix(rest, "-") || strings.HasPrefix(rest, "/") || strings.Contains(rest, "..") ||
+		strings.Contains(rest, "//") || strings.HasSuffix(rest, "/") || strings.HasSuffix(rest, ".") || strings.HasSuffix(rest, ".lock") {
 		return what + " holds a character a branch name can't: use letters, digits, ., _, / and -"
 	}
 	if !slices.ContainsFunc(need, func(h string) bool { return strings.Contains(v, h) }) {
@@ -408,6 +417,9 @@ func parseCommits(sec *settingsSection, s *Settings) (int, string) {
 		}
 		k, v := field(it)
 		if !strings.EqualFold(k, "Subject") {
+			if !trailerRE.MatchString(unticked(it)) {
+				return l.n, quoted(it) + " isn't a trailer; write each as Name: value"
+			}
 			trailers = append(trailers, unticked(it))
 			continue
 		}
@@ -511,7 +523,7 @@ func parseAudits(sec *settingsSection, s *Settings) (int, string) {
 	if h := cells(head.text); !slices.EqualFunc(h, auditHeader, strings.EqualFold) {
 		return head.n, "the table's header isn't " + auditHeaderWords
 	}
-	if start+1 >= len(c) || slices.ContainsFunc(cells(c[start+1].text), func(x string) bool { return !separatorRE.MatchString(x) }) {
+	if start+1 >= len(c) || len(cells(c[start+1].text)) != 3 || slices.ContainsFunc(cells(c[start+1].text), func(x string) bool { return !separatorRE.MatchString(x) }) {
 		return head.n, "the table has no line of dashes under its header"
 	}
 	out := map[string]Cadence{}

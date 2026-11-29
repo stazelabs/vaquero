@@ -8,7 +8,7 @@ Vaquero's own workflow settings, read by the workflow prompts from main. The rul
 make gen && make fmt && make vet && make lint && VQ_GIT_REQUIRE=1 make test
 ```
 
-A change to a page, a template, CSS or app.js also runs `VQ_E2E_REQUIRE_CHROME=1 make e2e`, which fails when Chrome is missing instead of skipping. Before a release, run `make ci`, which adds the coverage floors. The generated files are committed: after `make gen`, the tree must have no diff it didn't make.
+Run it before every commit that touches Go, SQL, templ or CSS, not only before the merge. A change to a page, a template, CSS or app.js also runs `VQ_E2E_REQUIRE_CHROME=1 make e2e` before its last commit, which fails when Chrome is missing instead of skipping. Before a release, run `make ci`, which adds the coverage floors. The generated files are committed: `make gen` must leave `git diff --exit-code` clean.
 
 ## Branches
 

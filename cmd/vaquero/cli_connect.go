@@ -360,6 +360,14 @@ func planSettingsFile(root string, shown func(string) string) (connectFile, erro
 	f := connectFile{Path: rel, shown: shown(rel), mode: 0o644}
 	switch _, err := os.Lstat(filepath.Join(root, rel)); {
 	case errors.Is(err, os.ErrNotExist):
+		// Its folder must be missing or a directory, so the write can't
+		// fail after the other files were written.
+		dir := filepath.Join(root, filepath.Dir(rel))
+		if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+			if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+				return f, message(shown(filepath.Dir(rel)) + " isn't a folder; fix it or move it aside.")
+			}
+		}
 		f.Changed, f.Change, f.body = true, "the workflow settings template", []byte(workflow.SettingsTemplate())
 	case err != nil:
 		return f, err

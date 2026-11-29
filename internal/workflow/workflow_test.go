@@ -973,6 +973,11 @@ func TestParseSettings(t *testing.T) {
 		{"unknown item", "Branches", "- Ticket: `{key}-{number}`\n- Epic: `{run}`\n- Hotfix: `x`", "Hotfix isn't an item here; use Ticket and Epic"},
 		{"no ticket in subject", "Commits", "- Subject: `{Area}: {summary}`", "the subject needs ({ticket}), so a ticket's commits can be found by its key"},
 		{"unknown in subject", "Commits", "- Subject: `{area}: {summary} ({ticket})`", "{area} isn't a placeholder of the subject; use {Area}, {summary} and {ticket}"},
+		{"prose trailer", "Commits", "- Subject: `{Area}: {summary} ({ticket})`\n- Keep subjects short", "Keep subjects short isn't a trailer; write each as Name: value"},
+		{"trailing slash", "Branches", "- Ticket: `{key}-{number}/`\n- Epic: `{run}`", "the Ticket pattern holds a character a branch name can't: use letters, digits, ., _, / and -"},
+		{"lock suffix", "Branches", "- Ticket: `{key}-{number}.lock`\n- Epic: `{run}`", "the Ticket pattern holds a character a branch name can't: use letters, digits, ., _, / and -"},
+		{"double slash", "Branches", "- Ticket: `{key}//{number}`\n- Epic: `{run}`", "the Ticket pattern holds a character a branch name can't: use letters, digits, ., _, / and -"},
+		{"short separator", "Audits", "| Audit | Merged runs | Days |\n|---|---|\n| qa | 3 | 7 |", "the table has no line of dashes under its header"},
 		{"no subject", "Commits", "- Signed-off-by: A Person", "there is no Subject item"},
 		{"squash", "Merge", "squash", "squash isn't allowed: Vaquero records a run's merge only when its approved head reaches main; use merge or fast-forward"},
 		{"rebase", "Merge", "rebase", "rebase isn't allowed: Vaquero records a run's merge only when its approved head reaches main; use merge or fast-forward"},
@@ -1036,6 +1041,19 @@ func TestParseSettings(t *testing.T) {
 	if len(problems) != 1 || problems[0].Section != "" || problems[0].Say != "the file is over 64 KiB" {
 		t.Errorf("large: %+v", problems)
 	}
+	// A tag-like text that isn't the template's own placeholder is a value.
+	if s, problems = ParseSettings(section(t, validSettings, "Hard stops", "- Changing the `<script nonce>` handling")); len(problems) != 0 || s.HardStops[0] != "Changing the `<script nonce>` handling" {
+		t.Errorf("tag: %+v %+v", s, problems)
+	}
+	// Exactly MaxSettingsLines lines, the last ending in a newline, is
+	// within bounds.
+	padded := validSettings + strings.Repeat("\n", MaxSettingsLines-strings.Count(validSettings, "\n"))
+	if strings.Count(padded, "\n") != MaxSettingsLines {
+		t.Fatal("padding")
+	}
+	if _, problems = ParseSettings(padded); len(problems) != 0 {
+		t.Errorf("2,000 lines: %+v", problems)
+	}
 	_, problems = ParseSettings(strings.Repeat("\n", MaxSettingsLines+1))
 	if len(problems) != 1 || problems[0].Say != "the file has more than 2,000 lines" {
 		t.Errorf("long: %+v", problems)
@@ -1096,6 +1114,14 @@ func TestVaqueroWorkflowSettings(t *testing.T) {
 		s.TicketBranch != "{key}-{number}-{slug}" || s.EpicBranch != "{run}" || s.CommitSubject != "{Area}: {summary} ({ticket})" ||
 		len(s.HardStops) < 4 || s.Audits["qa"] != (Cadence{3, 7}) || s.Audits["docs"] != (Cadence{5, 14}) {
 		t.Errorf("%+v", s)
+	}
+	// CLAUDE.md's timing: the gate before every commit touching Go, SQL,
+	// templ or CSS, and e2e for a page, template, CSS or app.js change.
+	for _, want := range []string{"before every commit that touches Go, SQL, templ or CSS",
+		"a page, a template, CSS or app.js also runs `VQ_E2E_REQUIRE_CHROME=1 make e2e`"} {
+		if !strings.Contains(s.GateNotes, want) {
+			t.Errorf("notes lack %q: %q", want, s.GateNotes)
+		}
 	}
 	if !strings.Contains(s.GateNotes, "VQ_E2E_REQUIRE_CHROME=1 make e2e") || !strings.Contains(s.GateNotes, "make ci") {
 		t.Errorf("notes: %q", s.GateNotes)
