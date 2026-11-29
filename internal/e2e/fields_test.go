@@ -173,7 +173,6 @@ func TestE2ETicketFieldsLive(t *testing.T) {
 	if got := f.now(tk.ID); got.Version != before.Version {
 		t.Fatal("a stale description was saved")
 	}
-	eval[bool](p, `(document.getElementById("vq-toast").remove(), true)`)
 	p.click(`[data-desc-form] button[type="submit"]`)
 	p.until(`!document.querySelector("#ticket-desc textarea") && document.getElementById("ticket-desc").textContent.includes("My draft")`)
 	if got := f.now(tk.ID); !strings.HasSuffix(got.Body, " My draft") {
