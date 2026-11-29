@@ -143,3 +143,13 @@ SELECT rr.run_id, rr.head, d.id AS decision_id, d.tag,
 FROM release_runs rr JOIN decisions d ON d.id = rr.decision_id
 WHERE rr.run_id IN (sqlc.slice('ids')) AND d.state = 'answered'
 ORDER BY rr.run_id, d.answered_at, d.id;
+
+-- name: ListRunModels :many
+-- The models each given run's tickets' events report (meta.model), since
+-- the run was made (W-R8).
+SELECT DISTINCT rt.run_id, rt.ticket_id, CAST(json_extract(e.meta, '$.model') AS TEXT) AS model
+FROM run_tickets rt
+JOIN runs r ON r.id = rt.run_id
+JOIN events e ON e.ticket_id = rt.ticket_id AND e.at >= r.created_at
+WHERE rt.run_id IN (sqlc.slice('ids')) AND json_extract(e.meta, '$.model') <> ''
+ORDER BY rt.run_id, rt.ticket_id, model;

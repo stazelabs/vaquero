@@ -28,6 +28,7 @@ import (
 	"github.com/stazelabs/vaquero/internal/db/dbtest"
 	"github.com/stazelabs/vaquero/internal/gitread"
 	"github.com/stazelabs/vaquero/internal/readiness"
+	"github.com/stazelabs/vaquero/internal/runs"
 	"github.com/stazelabs/vaquero/internal/web"
 	"github.com/stazelabs/vaquero/internal/web/handlers"
 )
@@ -109,6 +110,7 @@ func New(t testing.TB, opts ...func(*config.Config)) *Env {
 	c := core.New(d.W, now)
 	c.BlobStore = "sqlite"
 	c.Git = gitread.New()
+	c.RunGit = runs.NewGit(c.Git)
 	owner, err := c.EnsureOwner(context.Background())
 	if err != nil {
 		t.Fatalf("webtest: owner: %v", err)
@@ -127,6 +129,7 @@ func New(t testing.TB, opts ...func(*config.Config)) *Env {
 		Git:        c.Git,
 		Files:      readiness.NewFiles(c.Git),
 		Commits:    handlers.NewCommitsCache(),
+		RunGit:     c.RunGit,
 	}
 	e := &Env{DB: d, Deps: deps, t: t, shutdown: shutdown}
 	e.serve()

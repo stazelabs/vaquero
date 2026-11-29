@@ -16,6 +16,7 @@ import (
 	"github.com/stazelabs/vaquero/internal/db/gen"
 	"github.com/stazelabs/vaquero/internal/gitread"
 	"github.com/stazelabs/vaquero/internal/readiness"
+	"github.com/stazelabs/vaquero/internal/runs"
 	"github.com/stazelabs/vaquero/internal/web/middleware"
 )
 
@@ -57,6 +58,9 @@ type Deps struct {
 	// Commits keeps the ticket page's commits answers while main stays
 	// put (NewCommitsCache, ruling V-R38); nil keeps none.
 	Commits *CommitsCache
+	// RunGit reads runs' state over Git, keeping its ancestry answers; the
+	// same value as Core.RunGit. Nil makes one over Git each time.
+	RunGit *runs.Git
 
 	// Shutdown closes when the server starts shutting down, ending open
 	// live-update streams. StreamPoll is how often a stream checks for
@@ -68,6 +72,14 @@ type Deps struct {
 // MCPCallLog records an MCP tool call (mcpserver.CallLog).
 type MCPCallLog interface {
 	RecordMCPCall(ctx context.Context, arg gen.RecordMCPCallParams) error
+}
+
+// runGit is the runs reader.
+func (d Deps) runGit() *runs.Git {
+	if d.RunGit != nil {
+		return d.RunGit
+	}
+	return runs.NewGit(d.Git)
 }
 
 // files is the readiness file checker: none without git (pins are then

@@ -25,6 +25,8 @@ type decisionRequest struct {
 	Project        string               `json:"project"`
 	Tickets        []string             `json:"tickets"`
 	Run            string               `json:"run"`
+	Runs           []string             `json:"runs"`
+	Tag            string               `json:"tag"`
 	Kind           string               `json:"kind"`
 	Subject        string               `json:"subject"`
 	Question       string               `json:"question"`
@@ -89,7 +91,7 @@ func APIDecisionCreate(d Deps) http.HandlerFunc {
 			opts[i] = core.Option{Label: o.Label, Tradeoff: o.Tradeoff}
 		}
 		di := core.DecisionInput{
-			ProjectID: p.ID, TicketIDs: ids, RunID: in.Run, Kind: strings.TrimSpace(in.Kind), Subject: in.Subject,
+			ProjectID: p.ID, TicketIDs: ids, RunID: in.Run, Runs: in.Runs, Tag: in.Tag, Kind: strings.TrimSpace(in.Kind), Subject: in.Subject,
 			Question: in.Question, Options: opts, Recommended: in.Recommended, Recommendation: in.Recommendation, Why: in.Why,
 		}
 		by := apiActor(r).ID
@@ -397,7 +399,7 @@ func decisionDTOs(ctx context.Context, d Deps, decs []gen.Decision) ([]api.Decis
 		return out, nil
 	}
 	ids := make([]string, len(decs))
-	var projectIDs, actorIDs, planApprovals []string
+	var projectIDs, actorIDs, planApprovals, releases []string
 	for i, dec := range decs {
 		ids[i] = dec.ID
 		projectIDs = append(projectIDs, dec.ProjectID)
@@ -409,6 +411,9 @@ func decisionDTOs(ctx context.Context, d Deps, decs []gen.Decision) ([]api.Decis
 		}
 		if dec.Kind == core.DecisionApproval && dec.Subject == "plan" {
 			planApprovals = append(planApprovals, dec.ID)
+		}
+		if dec.Kind == core.DecisionApproval && dec.Subject == "release" {
+			releases = append(releases, dec.ID)
 		}
 	}
 	projectRows, err := d.R.ListProjectKeysByIDs(ctx, distinct(projectIDs))
@@ -454,6 +459,17 @@ func decisionDTOs(ctx context.Context, d Deps, decs []gen.Decision) ([]api.Decis
 	if err != nil {
 		return nil, err
 	}
+	// A release approval's runs, in one more read, only when the page has one.
+	covered := map[string][]string{}
+	if len(releases) > 0 {
+		rows, err := d.R.ListReleaseRuns(ctx, releases)
+		if err != nil {
+			return nil, err
+		}
+		for _, rr := range rows {
+			covered[rr.DecisionID] = append(covered[rr.DecisionID], rr.Name)
+		}
+	}
 	for _, dec := range decs {
 		key, ok := projectKeys[dec.ProjectID]
 		if !ok {
@@ -472,6 +488,7 @@ func decisionDTOs(ctx context.Context, d Deps, decs []gen.Decision) ([]api.Decis
 		o := api.Decision{
 			ID: dec.ID, Project: key, Tickets: []string{}, Run: dec.RunID.String, Kind: dec.Kind, Subject: dec.Subject,
 			Question: dec.Question, Options: []api.DecisionOption{}, Recommended: dec.Recommended, Recommendation: dec.Recommendation, Why: dec.Why,
+			Head: dec.Head, Tag: dec.Tag,
 			State: dec.State, Answer: dec.Answer, Note: dec.AnswerNote, AnsweredAt: dec.AnsweredAt.String,
 			Words: dec.RelayedWords, AskedAt: dec.AskedAt, Held: dec.Held == 1,
 		}
@@ -504,6 +521,7 @@ func decisionDTOs(ctx context.Context, d Deps, decs []gen.Decision) ([]api.Decis
 				o.Answered = "relayed"
 			}
 		}
+		o.Runs = covered[dec.ID]
 		o.Tickets = append(o.Tickets, keys[dec.ID]...)
 		o.Approvals = approvals[dec.ID]
 		if dec.Kind == core.DecisionApproval && dec.Subject == "plan" {

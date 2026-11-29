@@ -145,7 +145,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) (err err
 	}
 	shutdown := make(chan struct{})
 	d := handlers.Deps{Cfg: cfg, DB: w, R: gen.New(r), RDB: r, Core: c, Actor: owner, Logger: logger, Now: time.Now, Shutdown: shutdown, Touch: gen.New(w), MCPCalls: gen.New(w),
-		Blobs: store, Instance: instance, Git: c.Git, Files: readiness.NewFiles(c.Git), Commits: handlers.NewCommitsCache(),
+		Blobs: store, Instance: instance, Git: c.Git, Files: readiness.NewFiles(c.Git), Commits: handlers.NewCommitsCache(), RunGit: c.RunGit,
 		BackupDir:       filepath.Join(cfg.DataDir, "backups"),
 		Started:         time.Now(),
 		BrewService:     underBrewService(cfg.DataDir),

@@ -416,6 +416,9 @@ func printTicket(w io.Writer, t apiTicket) {
 	if len(t.FormerKeys) > 0 {
 		fmt.Fprintf(w, "Formerly %s\n", strings.Join(t.FormerKeys, ", "))
 	}
+	if t.Run != "" {
+		fmt.Fprintf(w, "Run: %s\n", t.Run)
+	}
 	switch {
 	case t.Tier != "" && t.Model != "":
 		fmt.Fprintf(w, "Tier: %s · Model: %s\n", t.Tier, t.Model)

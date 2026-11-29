@@ -171,9 +171,31 @@ type (
 		Recommended    string           `json:"recommended,omitempty" jsonschema:"The label of the option you recommend; it must be one of the options."`
 		Recommendation string           `json:"recommendation,omitempty" jsonschema:"Why you recommend it."`
 		Why            string           `json:"why,omitempty" jsonschema:"Why the decision matters."`
-		Run            string           `json:"run,omitempty" jsonschema:"The run it was made in."`
+		Run            string           `json:"run,omitempty" jsonschema:"The run it was made in. A merge approval needs it: Vaquero pins the run's branch head."`
+		Runs           []string         `json:"runs,omitempty" jsonschema:"For a release approval: the merged runs it covers, 1 to 50."`
+		Tag            string           `json:"tag,omitempty" jsonschema:"For a release approval: the version tag, such as v0.1.11."`
 		Answer         string           `json:"answer,omitempty" jsonschema:"For a ruling only: the option you chose, by label, or your answer in words."`
 		Note           string           `json:"note,omitempty" jsonschema:"For a ruling only: a one-line reason."`
+	}
+
+	runArgs struct {
+		Project string `json:"project" jsonschema:"The project's key, such as VAQ."`
+		Name    string `json:"name" jsonschema:"The run's name, in any case."`
+	}
+
+	createRunArgs struct {
+		Project string   `json:"project" jsonschema:"The project's key, such as VAQ."`
+		Name    string   `json:"name" jsonschema:"The run's name: lower-case letters, digits and hyphens, at most 40. Taken in any case."`
+		Branch  string   `json:"branch,omitempty" jsonschema:"The branch it is worked on; the name if left out. Two unmerged runs of a project can't share a branch."`
+		Tickets []string `json:"tickets,omitempty" jsonschema:"The tickets it starts with, by key. Each moves to In progress if it is in Backlog or Todo."`
+	}
+
+	updateRunArgs struct {
+		Project string   `json:"project" jsonschema:"The project's key, such as VAQ."`
+		Name    string   `json:"name" jsonschema:"The run's name, in any case."`
+		Add     []string `json:"add,omitempty" jsonschema:"Tickets to add, by key."`
+		Remove  []string `json:"remove,omitempty" jsonschema:"Tickets to remove, by key."`
+		Branch  *string  `json:"branch,omitempty" jsonschema:"A new branch, while no merge approval on the run is open."`
 	}
 
 	decisionOption struct {
@@ -254,9 +276,9 @@ type (
 
 // toolNames is every tool, sorted.
 var toolNames = []string{
-	"answer_decision", "ask_decision", "bulk_update", "claim_ticket", "create_comment", "create_reference", "create_ticket", "delete_reference", "get_me", "get_plan", "get_ticket",
-	"go_decision", "heartbeat", "link_tickets", "list_commits", "list_decisions", "list_projects", "list_sessions", "list_statuses", "list_tags", "list_tickets", "list_work_log", "log_work", "move_ticket", "read_file", "ready_tickets", "recent_activity", "save_plan",
-	"search", "set_doing", "unclaim_ticket", "unlink_tickets", "update_ticket", "wait", "withdraw_decision",
+	"answer_decision", "ask_decision", "bulk_update", "claim_ticket", "create_comment", "create_reference", "create_run", "create_ticket", "delete_reference", "get_me", "get_plan", "get_run", "get_ticket",
+	"go_decision", "heartbeat", "link_tickets", "list_commits", "list_decisions", "list_projects", "list_runs", "list_sessions", "list_statuses", "list_tags", "list_tickets", "list_work_log", "log_work", "move_ticket", "read_file", "ready_tickets", "recent_activity", "save_plan",
+	"search", "set_doing", "unclaim_ticket", "unlink_tickets", "update_run", "update_ticket", "wait", "withdraw_decision",
 }
 
 // WaitSeconds is how long the wait tool holds its request: under the 60 s
@@ -292,6 +314,10 @@ func viewed(rq request, view string) request {
 }
 
 // ticketPath is a ticket key's API path.
+func runPath(project, name string) string {
+	return "/projects/" + url.PathEscape(project) + "/runs/" + url.PathEscape(name)
+}
+
 func ticketPath(key, rest string) string { return "/tickets/" + url.PathEscape(key) + rest }
 
 // addTools adds every tool to s.
@@ -329,6 +355,39 @@ func addTools(s *mcp.Server, c *caller) {
 				q = url.Values{"at": {in.At}}
 			}
 			return get("/projects/"+url.PathEscape(in.Project)+"/files/"+(&url.URL{Path: in.Path}).EscapedPath(), q)
+		})
+	add(s, c, "list_runs", "List a project's runs", true,
+		"A project's runs, unmerged first, each with its state (working, in_review, merged or released), branch, tickets and the models worked, read from git when the repo can be (git_problem says why not).",
+		func(in projectArgs) request { return get("/projects/"+url.PathEscape(in.Project)+"/runs", nil) })
+	add(s, c, "get_run", "Get a run", true,
+		"One run with its state, tickets, pinned head, a note on an approved commit not in main yet, and the ids of its decisions.",
+		func(in runArgs) request { return get(runPath(in.Project, in.Name), nil) })
+	add(s, c, "create_run", "Make a run", false,
+		"Make a run: a named set of a project's tickets worked on one branch and merged together. Its tickets move to In progress. Vaquero never merges, tags or pushes; it reads git.",
+		func(in createRunArgs) request {
+			b := map[string]any{"name": in.Name}
+			if in.Branch != "" {
+				b["branch"] = in.Branch
+			}
+			if in.Tickets != nil {
+				b["tickets"] = in.Tickets
+			}
+			return post("/projects/"+url.PathEscape(in.Project)+"/runs", b)
+		})
+	add(s, c, "update_run", "Change a run", false,
+		"Add tickets to a run, remove them, or change its branch. Refused once the run is merged, and while a merge approval on it is open. There is no tool to remove a run.",
+		func(in updateRunArgs) request {
+			b := map[string]any{}
+			if in.Add != nil {
+				b["add"] = in.Add
+			}
+			if in.Remove != nil {
+				b["remove"] = in.Remove
+			}
+			if in.Branch != nil {
+				b["branch"] = *in.Branch
+			}
+			return request{method: http.MethodPatch, path: runPath(in.Project, in.Name), body: b}
 		})
 	add(s, c, "list_tags", "List a project's tags", true,
 		"A project's tags, each with the number of tickets that carry it.",
@@ -485,6 +544,12 @@ func addTools(s *mcp.Server, c *caller) {
 			}
 			if in.Tickets != nil {
 				b["tickets"] = in.Tickets
+			}
+			if in.Runs != nil {
+				b["runs"] = in.Runs
+			}
+			if in.Tag != "" {
+				b["tag"] = in.Tag
 			}
 			if in.Options != nil {
 				b["options"] = in.Options

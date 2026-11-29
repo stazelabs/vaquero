@@ -204,6 +204,23 @@ func summary(k board.Card, s gen.Status) api.TicketSummary {
 		ClaimedBy: k.ClaimedBy, ClaimExpiresAt: k.ClaimExpiresAt, Tier: k.Tier, Readiness: apiReadiness(k.Readiness)}
 }
 
+// ticketRunNames is each ticket's newest run name by ticket id, in one
+// read (VAQ-137); a ticket in no run has no entry.
+func ticketRunNames(ctx context.Context, d Deps, ids []string) (map[string]string, error) {
+	out := map[string]string{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := d.R.ListTicketRuns(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		out[r.TicketID] = r.Name
+	}
+	return out, nil
+}
+
 // apiReadiness is a readiness answer, nil for none (the workflow off).
 func apiReadiness(r *readiness.Readiness) *api.Readiness {
 	if r == nil {
@@ -252,6 +269,17 @@ func APITickets(d Deps) http.HandlerFunc {
 		status, open := strings.TrimSpace(q.Get("status")), q.Get("open") == "1" || q.Get("open") == "true"
 		limit := limitParam(r, maxAPIList, maxAPIList)
 		out := []api.TicketSummary{}
+		var cardIDs []string
+		for _, c := range cols {
+			for _, k := range c.Cards {
+				cardIDs = append(cardIDs, k.ID)
+			}
+		}
+		runOf, err := ticketRunNames(r.Context(), d, cardIDs)
+		if err != nil {
+			apiFail(w, r, d, api.Internal(), err)
+			return
+		}
 		for _, c := range cols {
 			if status != "" && !strings.EqualFold(c.Status.Name, status) {
 				continue
@@ -263,7 +291,9 @@ func APITickets(d Deps) http.HandlerFunc {
 				if int64(len(out)) >= limit {
 					break
 				}
-				out = append(out, summary(k, c.Status))
+				sum := summary(k, c.Status)
+				sum.Run = runOf[k.ID]
+				out = append(out, sum)
 			}
 		}
 		api.WriteJSON(w, http.StatusOK, out)
@@ -351,6 +381,15 @@ func ticketDTO(r *http.Request, d Deps, t gen.Ticket, p gen.Project) (api.Ticket
 		return out, err
 	}
 	slices.SortFunc(subs, func(a, b gen.ListBoardTicketsRow) int { return cmp.Compare(a.Number, b.Number) })
+	runIDs := []string{t.ID}
+	for _, s := range subs {
+		runIDs = append(runIDs, s.ID)
+	}
+	runOf, err := ticketRunNames(ctx, d, runIDs)
+	if err != nil {
+		return out, err
+	}
+	out.Run = runOf[t.ID]
 	// With the workflow on, the ticket (always) and its todo sub-tickets
 	// carry the readiness gate, in one batch, and ready needs it.
 	var gate map[string]readiness.Readiness
@@ -389,7 +428,7 @@ func ticketDTO(r *http.Request, d Deps, t gen.Ticket, p gen.Project) (api.Ticket
 		}
 		sum := api.TicketSummary{Key: ticketKey(p, s.Number), Title: s.Title, Status: s.StatusName,
 			Category: s.StatusCategory, Priority: s.Priority, Assignee: s.AssigneeName, Tags: names, Ready: s.Ready, Version: s.Version,
-			ClaimedBy: s.ClaimantName, ClaimExpiresAt: s.ClaimExpiresAt}
+			ClaimedBy: s.ClaimantName, ClaimExpiresAt: s.ClaimExpiresAt, Run: runOf[s.ID]}
 		if p.Workflow == 1 {
 			sum.Tier = s.Tier
 			if rd, ok := gate[s.ID]; ok {

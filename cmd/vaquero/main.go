@@ -43,6 +43,8 @@ projects:
   tags         list a project's tags
   tag          edit or delete a tag
   fetch        fetch a project's repository now
+  runs         list a project's runs
+  run          new, show, edit or delete a run
 
 tickets:
   tickets      list a project's tickets

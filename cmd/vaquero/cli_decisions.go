@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/stazelabs/vaquero/internal/api"
+	"github.com/stazelabs/vaquero/internal/runs"
 	"github.com/stazelabs/vaquero/internal/units"
 )
 
@@ -51,7 +52,7 @@ func cmdDecisions(ctx context.Context, stdout, stderr io.Writer, args []string) 
 // (direct); with --agent it is relayed by that agent and needs --words,
 // the owner's answer quoted.
 func cmdDecision(ctx context.Context, stdout, stderr io.Writer, args []string) int {
-	const usage = "vaquero decision show ID | ask KEY QUESTION [--ticket T]... [--option \"LABEL: TRADE-OFF\"]... [--approval plan|merge|release] [--recommend LABEL] [--recommend-why TEXT] [--why TEXT] [--run R]" +
+	const usage = "vaquero decision show ID | ask KEY QUESTION [--ticket T]... [--option \"LABEL: TRADE-OFF\"]... [--approval plan|merge|release] [--recommend LABEL] [--recommend-why TEXT] [--why TEXT] [--run R]... [--tag VERSION]" +
 		" | rule KEY QUESTION ANSWER [same flags] [--note TEXT] | answer ID [OPTION] [--text TEXT] [--note TEXT] [--words TEXT] [--move-on | --hold] | go ID [--words TEXT] | withdraw ID"
 	c := newCmd(stdout, stderr, usage)
 	var tickets, options stringList
@@ -61,7 +62,9 @@ func cmdDecision(ctx context.Context, stdout, stderr io.Writer, args []string) i
 	recommend := c.fs.String("recommend", "", "the label of the option you recommend")
 	recommendWhy := c.fs.String("recommend-why", "", "why you recommend it")
 	why := c.fs.String("why", "", "why it matters")
-	run := c.fs.String("run", "", "the run it belongs to")
+	var runNames stringList
+	c.fs.Var(&runNames, "run", "a run it belongs to (repeat for a release approval's runs)")
+	tag := c.fs.String("tag", "", "a release approval's version tag, such as v0.1.11")
 	note := c.fs.String("note", "", "a note on the answer")
 	text := c.fs.String("text", "", "an answer in words, instead of an option")
 	words := c.fs.String("words", "", "the owner's words, quoted, when an agent relays them")
@@ -71,7 +74,7 @@ func cmdDecision(ctx context.Context, stdout, stderr io.Writer, args []string) i
 	if err != nil {
 		return c.finish(err)
 	}
-	askFlags := []string{"ticket", "option", "recommend", "recommend-why", "why", "run"}
+	askFlags := []string{"ticket", "option", "recommend", "recommend-why", "why", "run", "tag"}
 	verb := pos[0]
 	shape := map[string]struct {
 		min, max int
@@ -124,10 +127,19 @@ func cmdDecision(ctx context.Context, stdout, stderr io.Writer, args []string) i
 			if len(opts) > 0 {
 				b["options"] = opts
 			}
-			for k, v := range map[string]string{"recommended": *recommend, "recommendation": *recommendWhy, "why": *why, "run": *run} {
+			for k, v := range map[string]string{"recommended": *recommend, "recommendation": *recommendWhy, "why": *why, "tag": *tag} {
 				if v != "" {
 					b[k] = v
 				}
+			}
+			// A release approval names its runs; anything else one run
+			// (a second is core's refusal to word).
+			switch {
+			case len(runNames) == 0:
+			case len(runNames) == 1 && *approval != "release":
+				b["run"] = runNames[0]
+			default:
+				b["runs"] = []string(runNames)
 			}
 			if verb == "rule" {
 				b["kind"] = "ruling"
@@ -243,6 +255,14 @@ func printDecision(w io.Writer, d api.Decision, server string) {
 				fmt.Fprintf(w, "    %s  %s\n", c.Key, c.Title)
 			}
 		}
+	}
+	if d.Run != "" && d.Head != "" {
+		fmt.Fprintf(w, "\nRun: %s at %s\n", d.Run, runs.Short(d.Head))
+	} else if d.Run != "" {
+		fmt.Fprintf(w, "\nRun: %s\n", d.Run)
+	}
+	if d.Tag != "" {
+		fmt.Fprintf(w, "Release: %s covers %s\n", d.Tag, strings.Join(d.Runs, ", "))
 	}
 	if d.Recommended != "" {
 		fmt.Fprintf(w, "\nRecommended: %s\n", d.Recommended)

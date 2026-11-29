@@ -383,6 +383,56 @@ func (q *Queries) ListRunMergeState(ctx context.Context, arg ListRunMergeStatePa
 	return items, nil
 }
 
+const listRunModels = `-- name: ListRunModels :many
+SELECT DISTINCT rt.run_id, rt.ticket_id, CAST(json_extract(e.meta, '$.model') AS TEXT) AS model
+FROM run_tickets rt
+JOIN runs r ON r.id = rt.run_id
+JOIN events e ON e.ticket_id = rt.ticket_id AND e.at >= r.created_at
+WHERE rt.run_id IN (/*SLICE:ids*/?) AND json_extract(e.meta, '$.model') <> ''
+ORDER BY rt.run_id, rt.ticket_id, model
+`
+
+type ListRunModelsRow struct {
+	RunID    string
+	TicketID string
+	Model    string
+}
+
+// The models each given run's tickets' events report (meta.model), since
+// the run was made (W-R8).
+func (q *Queries) ListRunModels(ctx context.Context, ids []string) ([]ListRunModelsRow, error) {
+	query := listRunModels
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRunModelsRow{}
+	for rows.Next() {
+		var i ListRunModelsRow
+		if err := rows.Scan(&i.RunID, &i.TicketID, &i.Model); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRunReleases = `-- name: ListRunReleases :many
 SELECT rr.run_id, rr.head, d.id AS decision_id, d.tag,
        CAST(d.answer = 'Approve' COLLATE NOCASE AND d.held = 0 AS INTEGER) AS approved

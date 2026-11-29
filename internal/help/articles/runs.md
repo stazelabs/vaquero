@@ -1,0 +1,40 @@
+---
+title: Runs
+section: api-and-agents
+summary: What a run is, its four states and how each is read, how a merge approval moves its tickets, and how a release names the runs it covers.
+order: 6
+---
+A run is a named set of a project's tickets, worked on one branch and merged together. An agent makes one when it starts the work (`create_run`, or `vaquero run new KEY NAME`), adds each ticket as it starts it, and asks for approval to merge it. Runs work the same with the [agent workflow](/help/agent-workflow) on or off, and a run makes no ticket more or less ready.
+
+Vaquero never merges, tags or pushes. It reads the project's repository, as [repositories](/help/repositories) describes, and the merge and the tag are made by whoever does them.
+
+## Making a run
+
+A run's name is lower-case letters, digits and hyphens, at most 40; it is taken in any case and kept in lower case, and unique within its project. Its branch is the name unless you give one, and two unmerged runs of a project can't share a branch. A ticket is in at most one unmerged run, a design-tier ticket is planned and not run, and a run holds at most 100 tickets. A ticket that joins a run from Backlog or Todo moves to the project's first In progress status; it isn't assigned or claimed.
+
+Any agent or the owner may remove an unmerged run, with `vaquero run delete KEY NAME` or `DELETE /api/v1/projects/{key}/runs/{name}`; its tickets stay where they are. A ticket in an unmerged run can't be moved to another project until it leaves the run.
+
+## States
+
+A run is in one of four states, checked in this order:
+
+- **Released.** A release approval naming the run was answered Approve, its version tag exists in the repository, and the tag contains the run's merged commit. An annotated tag counts.
+- **Merged.** The commit a merge approval pinned reached the main branch.
+- **In review.** A merge approval is open or approved but not yet in main, or every ticket in the run that isn't cancelled is In review or Done.
+- **Working.** Anything else.
+
+The first two come from git, so they need the project's repository: without one, or when git can't be read, a run is never Released, and is Merged only once Vaquero has recorded the merge. The run's answer then says "Can't check the branch: why." instead of failing. An approved commit that isn't in main yet reads "Approved at 1a2b3c4; not in main yet."; one that a force-push removed from the branch also says "The approved commit 1a2b3c4 isn't on run-w any more." and only asking again pins the new head.
+
+## Follow the run
+
+A run's tickets follow it:
+
+- Asking a merge approval on a run moves its Backlog, Todo and In progress tickets to the first In review status, and the approval records the commit on the branch.
+- Once the approved commit is in main, Vaquero records the merge within a minute and moves the run's tickets that aren't Done or cancelled to the first Done status. It happens once: a ticket you later move out of Done stays where you put it.
+- An approval that is answered Approve but held waits for the owner's Go before any of this.
+
+## Merge and release approvals
+
+A merge approval names one run (`run`). It pins the run's branch head when it is asked, and an Approve is refused if the branch moved or can't be read since ("run-w's branch moved since this was asked; ask again."). While it is open, the run's tickets and branch can't change, and the run can't be removed. Only the Approve option approves: typed text that reads Approve is refused with "Choose Approve."
+
+A release approval names a version tag (`tag`, such as v0.1.11) and the merged runs it covers (`runs`, 1 to 50). It pins each run's merged commit. Vaquero reads the tag from the repository once you have made it with your release steps; a tag that points before a run's merge leaves the run Merged.

@@ -51,7 +51,7 @@ A decision is a question parked for the owner, a ruling an agent made, or an app
 
 - **Questions** wait for the owner. Only the owner answers one; an agent never answers a question, its own or another's.
 - **Rulings** are calls an agent made and recorded as its own, already answered. The owner can overrule one; the history keeps the answer it replaced.
-- **Approvals** are of a plan, a merge or a release. Merges and releases always need one. Only the option labelled Approve approves, so every approval has one; an approval with no options offers Approve and Request changes.
+- **Approvals** are of a plan, a merge or a release. Merges and releases always need one. Only the option labelled Approve approves, so every approval has one, and typed text that reads Approve is refused ("Choose Approve."); the [runs](/help/runs) article says what a merge and a release approval pin; an approval with no options offers Approve and Request changes.
 
 When the owner answers in conversation, the agent records the answer as relayed, quoting the owner's words; an answer given without an agent, in the command line or the API, is direct. Through MCP every answer is relayed, so run `vaquero mcp` with `--agent NAME`. Both count the same, and each decision shows which it was. Until Vaquero has sign-in, every agent on this machine uses your token, so this rests on trust.
 

@@ -133,6 +133,9 @@ type TicketSummary struct {
 	// project's workflow is on: on every full ticket, and on the summary
 	// of a todo ticket. Ready above is then the board's rule and this one.
 	Readiness *Readiness `json:"readiness,omitempty"`
+	// Run is the name of the ticket's newest run (VAQ-137), absent when
+	// it is in none.
+	Run string `json:"run,omitempty"`
 }
 
 // Readiness says whether a ticket passes the agent workflow's gate: a
@@ -371,10 +374,15 @@ type Plan struct {
 // Words. Approves is an approval's approving option, its Approve label as
 // spelled. Approvals are the pins a plan approval recorded, one per ticket.
 type Decision struct {
-	ID             string             `json:"id"`
-	Project        string             `json:"project"`
-	Tickets        []string           `json:"tickets"`
-	Run            string             `json:"run,omitempty"`
+	ID      string   `json:"id"`
+	Project string   `json:"project"`
+	Tickets []string `json:"tickets"`
+	Run     string   `json:"run,omitempty"`
+	// Head is a merge approval's pinned branch head, Tag a release
+	// approval's version tag and Runs the runs it covers (VAQ-137).
+	Head           string             `json:"head,omitempty"`
+	Tag            string             `json:"tag,omitempty"`
+	Runs           []string           `json:"runs,omitempty"`
 	Kind           string             `json:"kind"`
 	Subject        string             `json:"subject,omitempty"`
 	Question       string             `json:"question"`
@@ -535,4 +543,42 @@ type WaitTicket struct {
 	Key       string     `json:"key"`
 	Ready     bool       `json:"ready"`
 	Readiness *Readiness `json:"readiness,omitempty"`
+}
+
+// Run is a named set of a project's tickets worked on one branch and
+// merged together (VAQ-137). State is working, in_review, merged or
+// released. Head is the merged commit once merged, else the head a merge
+// approval pinned. Note and GitProblem come from git: the first says an
+// approved head isn't in main yet, the second why git couldn't be read
+// ("Can't check the branch: why."); both are absent on a list that
+// didn't ask git. Decisions are the ids of every decision naming the run,
+// on GET of one run.
+type Run struct {
+	Name       string      `json:"name"`
+	Project    string      `json:"project"`
+	Branch     string      `json:"branch"`
+	State      string      `json:"state"`
+	Tickets    []RunTicket `json:"tickets"`
+	Head       string      `json:"head,omitempty"`
+	Note       string      `json:"note,omitempty"`
+	GitProblem string      `json:"git_problem,omitempty"`
+	Decisions  []string    `json:"decisions,omitempty"`
+	CreatedBy  string      `json:"created_by"`
+	CreatedAt  string      `json:"created_at"`
+}
+
+// RunTicket is one of a run's tickets: its key now, its status, the tier
+// it was planned at and the models its events report since the run was
+// made (absent for none).
+type RunTicket struct {
+	Key    string   `json:"key"`
+	Title  string   `json:"title"`
+	Status string   `json:"status"`
+	Tier   string   `json:"tier,omitempty"`
+	Models []string `json:"models,omitempty"`
+}
+
+// Runs is GET /projects/{key}/runs' answer.
+type Runs struct {
+	Runs []Run `json:"runs"`
 }
