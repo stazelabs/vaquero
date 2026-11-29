@@ -7,6 +7,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/stazelabs/vaquero/internal/db/gen"
+	"github.com/stazelabs/vaquero/internal/idgen"
+	"github.com/stazelabs/vaquero/internal/timefmt"
 )
 
 func TestMCPCallsLogged(t *testing.T) {
@@ -83,8 +85,15 @@ func mcpListAll() gen.ListMCPCallsParams { return gen.ListMCPCallsParams{Lim: 10
 
 // VAQ-66: the filter is by actor id, so an agent called "Owner" is not the
 // human Owner, and the two chips are told apart.
+//
+// Since S-R1 (VAQ-190) no new agent can be called Owner, but one made
+// before keeps its name: it is inserted here as such a row.
 func TestAdminMCPFilterByActorNotName(t *testing.T) {
 	e, tok := agentEnv(t)
+	if _, err := e.DB.W.ExecContext(bg, `INSERT INTO actors (id, kind, name, created_at) VALUES (?, 'agent', 'Owner', ?)`,
+		idgen.New(), timefmt.Format(e.Deps.Now())); err != nil {
+		t.Fatal(err)
+	}
 	imp := mcpConnect(t, e, tok, "Owner")
 	mcpCall(t, imp, "ready_tickets", map[string]any{})
 	human := mcpConnect(t, e, tok, "")

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stazelabs/vaquero/internal/api"
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/web/webtest"
 )
@@ -98,5 +99,37 @@ func TestClaimedTicketNotReady(t *testing.T) {
 	page := c.Get("/p/VAQ").Body
 	if strings.Contains(page, `data-card="VAQ-1" data-ready`) || !strings.Contains(page, "data-claim-expires") {
 		t.Fatalf("%s", page)
+	}
+}
+
+// Ruling S-R1 (VAQ-190): a request as a new agent named like the owner
+// (name or display name, any case) is refused like a bad name, and makes
+// no agent; assigning by the display name still finds the owner.
+func TestAgentCantTakeTheOwnersName(t *testing.T) {
+	e, tok := agentEnv(t)
+	if _, err := e.Deps.Core.UpdateProfile(bg, e.Deps.Actor.ID, new("Kim")); err != nil {
+		t.Fatal(err)
+	}
+	c := e.Client()
+	for name, spelled := range map[string]string{"kim": "Kim", strings.ToUpper(e.Deps.Actor.Name): e.Deps.Actor.Name} {
+		c.Agent = name
+		r := c.API("GET", "/api/v1/me", tok, nil)
+		var f struct {
+			Error struct{ Code, Message string }
+		}
+		decode(t, r.Body, &f)
+		if want := "Someone is called " + spelled + "; choose another agent name."; r.Status != 400 || f.Error.Code != "bad_request" || f.Error.Message != want {
+			t.Fatalf("%s: %d %s", name, r.Status, r.Body)
+		}
+	}
+	if n := dbCount(t, e, `SELECT count(*) FROM actors WHERE kind = 'agent' AND lower(name) = 'kim'`); n != 0 {
+		t.Fatalf("%d agents called kim", n)
+	}
+	c.Agent = ""
+	r := c.API("PATCH", "/api/v1/tickets/VAQ-1", tok, map[string]string{"assignee": "kim"})
+	var tk api.Ticket
+	decode(t, r.Body, &tk)
+	if r.Status != 200 || tk.Assignee != "Kim" {
+		t.Fatalf("%d %s", r.Status, r.Body)
 	}
 }

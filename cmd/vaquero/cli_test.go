@@ -392,3 +392,16 @@ func TestCLIServerEnvFallback(t *testing.T) {
 	t.Setenv("VAQUERO_PROFILE", "t")
 	mustCLI(t, "projects")
 }
+
+// Ruling S-R1 (VAQ-190): --agent naming someone else's display name fails
+// with the server's sentence.
+func TestCLIAgentCantTakeADisplayName(t *testing.T) {
+	e := cliEnv(t)
+	if _, err := e.Deps.Core.UpdateProfile(context.Background(), e.Deps.Actor.ID, new("Kim")); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errOut := cli(t, "tickets", "VAQ", "--agent", "kim")
+	if code != 1 || !strings.Contains(errOut, "Someone is called Kim; choose another agent name.") {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+}

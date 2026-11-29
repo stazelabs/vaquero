@@ -45,3 +45,37 @@ func TestAgentNameRules(t *testing.T) {
 		}
 	}
 }
+
+// Ruling S-R1 (VAQ-190): a new agent can't take a name someone has, the
+// owner's name or display name in any case; an agent that exists is still
+// found, and a refusal writes nothing.
+func TestEnsureAgentRefusesTakenName(t *testing.T) {
+	c, d, owner := newCore(t)
+	if _, err := c.UpdateProfile(bg, owner.ID, new("Kim")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.EnsureAgent(bg, owner.ID, "builder"); err != nil {
+		t.Fatal(err)
+	}
+	before := eventCount(t, d)
+	for name, want := range map[string]string{
+		owner.Name:                  "Someone is called " + owner.Name + "; choose another agent name.",
+		strings.ToUpper(owner.Name): "Someone is called " + owner.Name + "; choose another agent name.",
+		"kim":                       "Someone is called Kim; choose another agent name.",
+		"KIM":                       "Someone is called Kim; choose another agent name.",
+		"Builder":                   "Someone is called builder; choose another agent name.",
+	} {
+		_, err := c.EnsureAgent(bg, owner.ID, name)
+		var inv *core.Invalid
+		if !errors.As(err, &inv) || inv.Fields["agent"] != want {
+			t.Errorf("%q: %v, want %q", name, err, want)
+		}
+	}
+	if n := eventCount(t, d); n != before {
+		t.Fatalf("a refusal wrote %d events", n-before)
+	}
+	a, err := c.EnsureAgent(bg, owner.ID, "builder")
+	if err != nil || a.Name != "builder" {
+		t.Fatalf("existing agent: %+v %v", a, err)
+	}
+}

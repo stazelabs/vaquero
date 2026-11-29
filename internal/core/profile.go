@@ -115,21 +115,36 @@ func hasNewline(s string) bool { return strings.ContainsAny(s, "\t\n\r\u2028\u20
 // matched as tags are (SameTag: NFC and case folding), so a name in an
 // answer or the assignee field names one actor.
 func nameTaken(ctx context.Context, q *gen.Queries, self, name string) error {
+	o, _, found, err := actorCalled(ctx, q, self, name)
+	if err != nil || !found {
+		return err
+	}
+	who := "Someone"
+	if o.Kind == "agent" {
+		who = "An agent"
+	}
+	return invalid("display_name", who+" is called "+ActorName(o)+"; choose another name.")
+}
+
+// actorCalled is the first actor other than self whose name or display
+// name is name by SameTag folding, with the spelling that matched.
+func actorCalled(ctx context.Context, q *gen.Queries, self, name string) (gen.Actor, string, bool, error) {
 	as, err := q.ListActors(ctx)
 	if err != nil {
-		return fmt.Errorf("list actors: %w", err)
+		return gen.Actor{}, "", false, fmt.Errorf("list actors: %w", err)
 	}
 	for _, o := range as {
-		if o.ID == self || !SameTag(name, o.Name) && (o.DisplayName == "" || !SameTag(name, o.DisplayName)) {
+		if o.ID == self {
 			continue
 		}
-		who := "Someone"
-		if o.Kind == "agent" {
-			who = "An agent"
+		if SameTag(name, o.Name) {
+			return o, o.Name, true, nil
 		}
-		return invalid("display_name", who+" is called "+ActorName(o)+"; choose another name.")
+		if o.DisplayName != "" && SameTag(name, o.DisplayName) {
+			return o, o.DisplayName, true, nil
+		}
 	}
-	return nil
+	return gen.Actor{}, "", false, nil
 }
 
 // avatarEtag is the owner's stored avatar's etag, "" when none, read

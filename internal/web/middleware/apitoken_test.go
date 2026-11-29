@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,8 +18,8 @@ type noTouch struct{}
 func (noTouch) TouchToken(context.Context, gen.TouchTokenParams) error { return nil }
 
 // VAQ-64: an agent that already exists is found through the reader; the
-// writer is used only to make it. Names stay case-sensitive, so "owner"
-// and "Owner" are agents, never the human Owner.
+// writer is used only to make it. A name the owner has, in any case, is
+// refused rather than run as the owner (S-R1).
 func TestAgentHeaderLooksUpThroughReader(t *testing.T) {
 	db := dbtest.New(t)
 	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
@@ -52,8 +53,15 @@ func TestAgentHeaderLooksUpThroughReader(t *testing.T) {
 	if calls != 1 || got.ID != first.ID || got.Kind != "agent" {
 		t.Fatalf("writer path used %d times; actor %+v", calls, got)
 	}
-	do("owner")
-	if got.ID == owner.ID || got.Kind != "agent" || got.Name != "owner" {
-		t.Fatalf("lower-case owner merged: %+v", got)
+	// S-R1 (VAQ-190): a new agent can't take the owner's name in any case;
+	// the request is refused, never run as the owner.
+	got = gen.Actor{}
+	req := httptest.NewRequest("GET", "/api/v1/me", nil)
+	req.Header.Set("Authorization", "Bearer "+raw)
+	req.Header.Set(AgentHeader, "owner")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest || got.ID != "" || !strings.Contains(rec.Body.String(), "Someone is called Owner; choose another agent name.") {
+		t.Fatalf("lower-case owner: %d %s, actor %+v", rec.Code, rec.Body.String(), got)
 	}
 }

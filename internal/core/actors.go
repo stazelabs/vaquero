@@ -74,7 +74,9 @@ func ValidAgentName(name string) bool {
 }
 
 // EnsureAgent returns the agent actor called name (trimmed), creating it,
-// with an actor.created event by by, on first use.
+// with an actor.created event by by, on first use. A new agent whose name
+// is another actor's name or display name (SameTag folding) is refused
+// (S-R1, VAQ-190); an agent that exists is still found.
 func (c *Core) EnsureAgent(ctx context.Context, by, name string) (gen.Actor, error) {
 	name = strings.TrimSpace(name)
 	if !ValidAgentName(name) {
@@ -89,6 +91,15 @@ func (c *Core) EnsureAgent(ctx context.Context, by, name string) (gen.Actor, err
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("find agent: %w", err)
+		}
+		// Ruling S-R1 (VAQ-190): a new agent never takes a name or display
+		// name someone already has, so assigning by name stays unambiguous.
+		_, spelled, taken, err := actorCalled(ctx, q, "", name)
+		if err != nil {
+			return err
+		}
+		if taken {
+			return invalid("agent", "Someone is called "+spelled+"; choose another agent name.")
 		}
 		a, err = q.CreateActor(ctx, gen.CreateActorParams{ID: idgen.New(), Kind: "agent", Name: name, CreatedAt: timefmt.Format(c.Now())})
 		if err != nil {
