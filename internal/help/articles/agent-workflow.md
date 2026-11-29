@@ -89,6 +89,12 @@ The needs-a-plan queue is the other side of the ready queue: `vaquero ready KEY 
 
 With the workflow off, tickets carry no `readiness`, and ready means what the board's rule says.
 
+## Audits
+
+An audit record says that a kind of audit (QA, hygiene, continuity or docs) ran on a project: when, who recorded it, the commit it looked at, a short note and the tickets it filed. Any actor records one, the owner or an agent, with the workflow on or off, through `vaquero audit record`, the `record_audit` tool or `POST /api/v1/projects/{key}/audits`. The audit prompt records one when it finishes a run.
+
+A record gates nothing. `vaquero audits KEY` (or `list_audits`) says for each kind when it last ran, the days since and the runs merged since. Whether an audit is due is not decided here: the cadence lives in the project's workflow settings in the repository. A record shows in the project's history, under the Runs and audits kind, and on each ticket it filed.
+
 ## Workflow prompts
 
 Vaquero ships the workflow as prompts: instructions an agent follows for a longer job, filled in with the ticket or project it is about. They name only the tools and commands Vaquero has, and anything for you to decide comes to you as a [decision](#decisions), never left in the chat.

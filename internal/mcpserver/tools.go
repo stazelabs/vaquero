@@ -205,6 +205,20 @@ type (
 		Branch  *string  `json:"branch,omitempty" jsonschema:"A new branch, while no merge approval on the run is open."`
 	}
 
+	recordAuditArgs struct {
+		Project string   `json:"project" jsonschema:"The project's key, such as VAQ."`
+		Kind    string   `json:"kind" jsonschema:"qa, hygiene, continuity or docs."`
+		Commit  string   `json:"commit,omitempty" jsonschema:"The commit the audit looked at: 7 to 64 hexadecimal characters."`
+		Note    string   `json:"note,omitempty" jsonschema:"One line: what was covered. At most 500 characters."`
+		Tickets []string `json:"tickets,omitempty" jsonschema:"The tickets the audit filed, by key, at most 100."`
+	}
+
+	listAuditsArgs struct {
+		Project string `json:"project" jsonschema:"The project's key, such as VAQ."`
+		Kind    string `json:"kind,omitempty" jsonschema:"qa, hygiene, continuity or docs: adds that kind's records, newest first, as history."`
+		Limit   int64  `json:"limit,omitempty" jsonschema:"At most this many history records, 1 to 100. Leave it out for 20."`
+	}
+
 	decisionOption struct {
 		Label    string `json:"label" jsonschema:"The option's label."`
 		Tradeoff string `json:"tradeoff,omitempty" jsonschema:"What choosing it costs."`
@@ -284,7 +298,7 @@ type (
 // toolNames is every tool, sorted.
 var toolNames = []string{
 	"answer_decision", "ask_decision", "bulk_update", "claim_ticket", "create_comment", "create_reference", "create_run", "create_ticket", "delete_reference", "get_me", "get_plan", "get_run", "get_ticket",
-	"go_decision", "heartbeat", "link_tickets", "list_commits", "list_decisions", "list_projects", "list_runs", "list_sessions", "list_statuses", "list_tags", "list_tickets", "list_work_log", "log_work", "move_ticket", "read_file", "ready_tickets", "recent_activity", "save_plan",
+	"go_decision", "heartbeat", "link_tickets", "list_audits", "list_commits", "list_decisions", "list_projects", "list_runs", "list_sessions", "list_statuses", "list_tags", "list_tickets", "list_work_log", "log_work", "move_ticket", "read_file", "ready_tickets", "recent_activity", "record_audit", "save_plan",
 	"search", "set_doing", "unclaim_ticket", "unlink_tickets", "update_run", "update_ticket", "wait", "withdraw_decision",
 }
 
@@ -367,6 +381,31 @@ func addTools(s *mcp.Server, c *caller) {
 	add(s, c, "list_runs", "List a project's runs", true,
 		"A project's runs, unmerged first, each with its state (working, in_review, merged or released), branch, tickets and the models worked, read from git when the repo can be (git_problem says why not).",
 		func(in projectArgs) request { return get("/projects/"+url.PathEscape(in.Project)+"/runs", nil) })
+	add(s, c, "record_audit", "Record that an audit ran", false,
+		"Record that an audit of a kind (qa, hygiene, continuity or docs) ran on a project: the commit it looked at, a one-line note and the tickets it filed. Any actor may record. It gates nothing.",
+		func(in recordAuditArgs) request {
+			b := map[string]any{"kind": in.Kind}
+			if in.Commit != "" {
+				b["commit"] = in.Commit
+			}
+			if in.Note != "" {
+				b["note"] = in.Note
+			}
+			if in.Tickets != nil {
+				b["tickets"] = in.Tickets
+			}
+			return post("/projects/"+url.PathEscape(in.Project)+"/audits", b)
+		})
+	add(s, c, "list_audits", "List a project's audits", true,
+		"The four kinds of audit (qa, hygiene, continuity, docs) in order, each with its last record (null if it never ran), days_since and runs_merged_since. Whether one is due comes from the project's workflow settings, not from here. With kind, also that kind's records, newest first.",
+		func(in listAuditsArgs) request {
+			q := url.Values{}
+			if in.Kind != "" {
+				q.Set("kind", in.Kind)
+			}
+			num(q, "limit", in.Limit)
+			return get("/projects/"+url.PathEscape(in.Project)+"/audits", q)
+		})
 	add(s, c, "get_run", "Get a run", true,
 		"One run with its state, tickets, pinned head, a note on an approved commit not in main yet, and the ids of its decisions.",
 		func(in runArgs) request { return get(runPath(in.Project, in.Name), nil) })
