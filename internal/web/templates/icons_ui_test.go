@@ -42,7 +42,7 @@ func TestTopBarIcons(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := b.String()
-	for glyph, label := range map[string]string{"inbox": "Inbox", "my-work": "My work", "activity": "Activity", "projects": "All projects"} {
+	for glyph, label := range map[string]string{"inbox": "Inbox", "my-work": "My work", "live": "Live", "projects": "All projects"} {
 		if !glyphNear(page, glyph, label) {
 			t.Errorf("sidebar: %s lacks the %s glyph", label, glyph)
 		}

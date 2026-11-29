@@ -1,0 +1,188 @@
+package templates
+
+import (
+	"net/url"
+	"strconv"
+	"time"
+
+	"github.com/stazelabs/vaquero/internal/board"
+	"github.com/stazelabs/vaquero/internal/timefmt"
+)
+
+// LivePage is the Live view (VAQ-176): on its own, or a project's.
+templ LivePage(v LiveView) {
+	if v.Project != nil {
+		@ShellWith(v.Project.Name+" live", projectBar(*v.Project, "live", board.Filter{})) {
+			@LiveSection(v)
+		}
+	} else {
+		@Shell("Live") {
+			@LiveSection(v)
+		}
+	}
+}
+
+// LiveSection is #live, the one live part (X-R9): it follows changes and
+// session changes, so ages move. Below lg it reads scope chips, counts,
+// Waiting on you, Working now, Stream; from lg the counts sit over three
+// columns, Working now, Stream, Waiting on you (X-R8).
+templ LiveSection(v LiveView) {
+	<div id="live" data-live data-live-sessions hx-get={ v.Fragment() } hx-trigger="vq:change" hx-swap="outerHTML" class="mt-2">
+		@liveScope(v)
+		@liveCounts(v.Live.Counts)
+		<div class="mt-6 grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1fr)]">
+			@liveWaiting(v)
+			@liveWorking(v.Live)
+			@liveStream(v)
+		</div>
+	</div>
+}
+
+templ liveScope(v LiveView) {
+	<nav aria-label="Scope" data-live-scope class="flex flex-wrap items-center gap-1.5">
+		<a href="/live" class={ chipClass(v.Project == nil) }>All projects</a>
+		for _, p := range v.Live.Scope {
+			<a href={ templ.SafeURL(scopeHref(p.Key)) } title={ p.Name } class={ chipClass(p.Current) }>{ p.Key }</a>
+		}
+	</nav>
+}
+
+templ liveCounts(c board.LiveCounts) {
+	<dl data-live-counts class="mt-4 grid grid-cols-3 gap-x-4 gap-y-3 lg:grid-cols-5">
+		@liveCount("Ready", c.Ready, false)
+		@liveCount("In flight", c.InFlight, false)
+		@liveCount("Waiting on you", c.Waiting, c.Waiting > 0)
+		@liveCount("Finished today", c.Today, false)
+		@liveCount("This week", c.Week, false)
+	</dl>
+}
+
+templ liveCount(label string, n int, accent bool) {
+	<div class="flex min-w-0 flex-col-reverse">
+		<dt class="truncate text-xs text-muted">{ label }</dt>
+		<dd class={ liveNumClass(accent) }>{ strconv.Itoa(n) }</dd>
+	</div>
+}
+
+func liveNumClass(accent bool) string {
+	if accent {
+		return "font-mono text-lg font-semibold text-accent"
+	}
+	return "font-mono text-lg font-semibold text-ink"
+}
+
+templ liveWaiting(v LiveView) {
+	<section data-live-waiting aria-labelledby="live-waiting" class="min-w-0 lg:order-3">
+		<h2 id="live-waiting" class={ laneHeading }>Waiting on you</h2>
+		if len(v.Live.Waiting) == 0 {
+			<p class="px-1 text-sm text-muted">Nothing waits on you.</p>
+		} else {
+			<ol>
+				for _, w := range v.Live.Waiting {
+					<li class="flex h-row min-w-0 items-center gap-2 border-b border-line px-1.5 text-sm">
+						if w.Key != "" {
+							<a href={ templ.SafeURL(w.Href) } class="flex min-w-0 flex-1 items-center gap-2 hover:text-accent">
+								<span class="shrink-0 font-mono text-xs text-muted">{ w.Key }</span>
+								<span class="min-w-0 flex-1 truncate" title={ w.Text }>{ w.Text }</span>
+							</a>
+						} else {
+							<a href={ templ.SafeURL(w.Href) } class="min-w-0 flex-1 truncate hover:text-accent" title={ w.Text }>{ w.Text }</a>
+						}
+					</li>
+				}
+			</ol>
+			<a href={ templ.SafeURL(v.inboxHref()) } class="mt-2 inline-block px-1 text-xs text-accent hover:underline">Inbox →</a>
+		}
+	</section>
+}
+
+templ liveWorking(l board.Live) {
+	<section data-live-working aria-labelledby="live-working" class="min-w-0 lg:order-1">
+		<h2 id="live-working" class={ laneHeading }>Working now</h2>
+		if len(l.Sessions) == 0 && len(l.Loose) == 0 && len(l.Lapses) == 0 {
+			<p class="px-1 text-sm text-muted">Nobody is working right now.</p>
+		}
+		if len(l.Sessions) > 0 {
+			<ol>
+				for _, s := range l.Sessions {
+					@sessionBlock(sessionKey(s), s, l.At, true)
+				}
+			</ol>
+		}
+		if len(l.Loose) > 0 {
+			<ol>
+				for _, c := range l.Loose {
+					@looseClaim(c, l.At)
+				}
+			</ol>
+		}
+		if len(l.Lapses) > 0 {
+			<ul>
+				for _, p := range l.Lapses {
+					<li data-live-lapse class="flex h-row min-w-0 items-center border-b border-line px-1.5 text-sm text-warn">
+						<span class="min-w-0 truncate">
+							claim on <a href={ templ.SafeURL("/t/" + p.Key) } class="font-mono hover:underline">{ p.Key }</a> lapsed { timefmt.Short(l.At.Sub(p.At)) } ago
+						</span>
+					</li>
+				}
+			</ul>
+		}
+	</section>
+}
+
+// looseClaim is a live claim no session holds (X-R3).
+templ looseClaim(c board.LooseClaim, now time.Time) {
+	<li data-loose-claim={ c.Key } class="border-b border-line px-1.5 py-0.5 text-sm">
+		<div class="flex h-row min-w-0 items-center gap-2">
+			<span class="shrink-0 font-semibold text-ink">{ c.Agent }</span>
+			<a href={ templ.SafeURL("/t/" + c.Key) } class="shrink-0 font-mono text-xs text-muted hover:text-accent">{ c.Key }</a>
+			<span class="min-w-0 flex-1 truncate text-ink/80" title={ c.Title }>{ c.Title }</span>
+			if c.Run != "" {
+				<a data-session-run href={ templ.SafeURL("/p/" + url.PathEscape(projectOfKey(c.Key)) + "/runs/" + url.PathEscape(c.Run)) } class="shrink-0 font-mono text-xs text-muted hover:text-accent">{ c.Run }</a>
+			}
+			<span data-live-age class="ml-auto shrink-0 font-mono text-xs text-muted">{ timefmt.Short(now.Sub(c.Since)) }</span>
+		</div>
+		<div class="flex h-row min-w-0 items-center gap-1 pl-4 text-xs text-muted">
+			<span class="min-w-0 truncate">
+				claimed outside a session · until { timefmt.DisplayClock(c.Until, nil) }
+				if c.Quiet {
+					<span class="text-warn">{ " · quiet for " + timefmt.Short(now.Sub(c.Last)) }</span>
+				}
+			</span>
+		</div>
+	</li>
+}
+
+templ liveStream(v LiveView) {
+	<section data-live-stream aria-labelledby="live-stream" class="min-w-0 lg:order-2">
+		<h2 id="live-stream" class={ laneHeading }>Stream</h2>
+		if len(v.Stream) == 0 {
+			<p class="px-1 text-sm text-muted">Nothing has happened yet.</p>
+		} else {
+			<ol>
+				for _, l := range v.Stream {
+					@streamLine(l, v.Live.At)
+				}
+			</ol>
+		}
+		<a href={ templ.SafeURL(v.FullHistory) } class="mt-2 inline-block px-1 text-xs text-accent hover:underline">Full history</a>
+	</section>
+}
+
+templ streamLine(l StreamLine, now time.Time) {
+	<li data-stream-line class="flex h-row min-w-0 items-center gap-2 border-b border-line px-1.5 text-sm">
+		<span data-live-age class="w-9 shrink-0 font-mono text-xs text-muted">{ timefmt.Short(now.Sub(l.At)) }</span>
+		if l.Key != "" {
+			<a href={ templ.SafeURL(l.Href) } class="shrink-0 font-mono text-xs text-muted hover:text-accent">{ l.Key }</a>
+		}
+		<span class="min-w-0 flex-1 truncate text-ink/80">
+			<span class="font-medium text-ink">{ l.Actor }</span>
+			if len(l.Parts) > 0 {
+				{ " · " + joinParts(l.Parts) }
+			} else {
+				{ " " }
+				@sentenceParts(l.Sentence)
+			}
+		</span>
+	</li>
+}

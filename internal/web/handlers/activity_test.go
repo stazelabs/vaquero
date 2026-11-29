@@ -33,7 +33,7 @@ func TestActivityShowsRecentEvents(t *testing.T) {
 }
 
 func TestActivityInNav(t *testing.T) {
-	contains(t, webtest.New(t).Client().Get("/").Body, `href="/activity"`)
+	contains(t, webtest.New(t).Client().Get("/").Body, `href="/live"`)
 }
 
 // Each line names its ticket once (the sentence itself links to it), and a

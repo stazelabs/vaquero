@@ -275,7 +275,7 @@ func TestSidebarRuns(t *testing.T) {
 		for _, m := range navViewRe.FindAllStringSubmatch(side, -1) {
 			views = append(views, m[1])
 		}
-		if strings.Join(views, " ") != "focus board list runs docs" {
+		if strings.Join(views, " ") != "focus board list runs docs live" {
 			t.Fatalf("%s: views %v", path, views)
 		}
 		if v := markedViews(side); len(v) != 1 || v[0] != "runs" {

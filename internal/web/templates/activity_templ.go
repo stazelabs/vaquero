@@ -52,7 +52,7 @@ func ActivityPage(v ActivityView) templ.Component {
 				}
 				return nil
 			})
-			templ_7745c5c3_Err = ShellWith(v.Project.Name+" activity", projectBar(*v.Project, "activity", board.Filter{})).Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = ShellWith(v.Project.Name+" activity", projectBar(*v.Project, "live", board.Filter{})).Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

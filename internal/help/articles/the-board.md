@@ -36,7 +36,7 @@ Drag a card to another column to change its status, or within a column to reorde
 
 ## Live updates
 
-Focus, the board, the list view and the Activity page's first page update themselves when anything changes (a later page shows "N new events · Show" instead, so its rows never move under you), whether from another tab, the command line or an agent. A refresh waits while you are dragging. Updates pause while the tab is hidden and catch up when you come back. A page also catches up on changes made while it was loading, or while Vaquero was restarting.
+Focus, the board, the list view, [Live](/help/live) and the Activity page's first page update themselves when anything changes (a later page shows "N new events · Show" instead, so its rows never move under you), whether from another tab, the command line or an agent. A refresh waits while you are dragging. Updates pause while the tab is hidden and catch up when you come back. A page also catches up on changes made while it was loading, or while Vaquero was restarting.
 
 ## The list view
 
@@ -48,6 +48,6 @@ List shows every status, done and cancelled included, with every ticket that mat
 
 ## The Activity page
 
-`/activity` (and `/p/KEY/activity` for one project) lists every change, newest first, 100 to a page. Each row has when it happened (UTC, with the age on hover), who, the ticket and what happened; open a row to see each changed field as "from → to", where the change came from ("via cli", with the client, harness, model, run and session when reported), its sequence number and its time to the second. A description edit says so and links the ticket's History tab; the text is never shown here. Several work log entries in a row by one agent on one ticket are one row, with each entry listed inside.
+Live's Full history link opens `/activity` (and `/p/KEY/activity` for one project), which lists every change, newest first, 100 to a page. Each row has when it happened (UTC, with the age on hover), who, the ticket and what happened; open a row to see each changed field as "from → to", where the change came from ("via cli", with the client, harness, model, run and session when reported), its sequence number and its time to the second. A description edit says so and links the ticket's History tab; the text is never shown here. Several work log entries in a row by one agent on one ticket are one row, with each entry listed inside.
 
 Filters live in the address, so a view can be bookmarked or shared: Project, Who (people, agents or one agent), Kind (Tickets, Comments, Work log, Attachments, Links and references, Claims, Plans and decisions, Runs, Sessions, Project settings, Access, Reorders; pick several), a ticket's key (its whole history, including what it did under an old key, from every project), and from and to days. Reorders are listed only when you pick that kind. "Older →" and "← Newer" page through history without skipping or repeating a row while events arrive; "Oldest first" in the Order menu reverses the page. A value that matches nothing, such as a project that doesn't exist, says so with a link that clears only that filter. [The API](/help/api), `vaquero activity` and `recent_activity` take the same filters.

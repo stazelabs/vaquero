@@ -91,16 +91,16 @@ func TestE2ENowGroup(t *testing.T) {
 				if !eval[bool](pg, dotIs("muted")) {
 					t.Error("a working session's dot isn't muted")
 				}
-				// The Now group sits between Activity and Projects, inside
+				// The Now group sits between Live and Projects, inside
 				// the sidebar, its row 26 px and nothing wider than it.
 				if bad := eval[string](pg, `(function () {
 					var side = document.querySelector(`+js(sidebarSel)+`).getBoundingClientRect();
 					var r = document.querySelector(`+js(row)+`).getBoundingClientRect();
-					var act = document.querySelector(`+js(sidebarSel+` a[href="/activity"]`)+`).getBoundingClientRect();
+					var act = document.querySelector(`+js(sidebarSel+` a[href="/live"]`)+`).getBoundingClientRect();
 					var proj = document.querySelector(`+js(sidebarSel+` > h2`)+`).getBoundingClientRect();
 					if (Math.round(r.height) !== 26) { return "row is " + r.height + " px high"; }
 					if (r.right > side.right + 0.5 || r.left < side.left - 0.5) { return "row leaves the sidebar"; }
-					if (!(act.bottom <= r.top && r.bottom <= proj.top)) { return "the group isn't between Activity and Projects"; }
+					if (!(act.bottom <= r.top && r.bottom <= proj.top)) { return "the group isn't between Live and Projects"; }
 					return "";
 				})()`); bad != "" {
 					t.Fatal(bad)

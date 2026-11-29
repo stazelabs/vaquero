@@ -75,7 +75,7 @@ The command never fails its session: it always exits 0 within 2 seconds, prints 
 
 ## Now
 
-While at least one session is live, the sidebar shows a Now group between Activity and your projects, headed with the number of live sessions. Each session has a row: a dot, its name, the number of the ticket it claims or waits on, and what it needs from you, in this order:
+While at least one session is live, the sidebar shows a Now group between Live and your projects, headed with the number of live sessions. Each session has a row: a dot, its name, the number of the ticket it claims or waits on, and what it needs from you, in this order:
 
 | Dot | End of the row | When |
 |---|---|---|

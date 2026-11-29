@@ -195,7 +195,7 @@ templ workingLane(fo board.Focus) {
 		</h2>
 		<ol>
 			for _, s := range fo.Sessions {
-				@sessionBlock(fo.Project.Key, s, fo.At)
+				@sessionBlock(fo.Project.Key, s, fo.At, false)
 			}
 		</ol>
 		if len(fo.Review) > 0 {
@@ -239,7 +239,7 @@ templ flightCards(keep string, cs []board.Card) {
 // time live; then what it waits on, or its branch and doing line; then,
 // from 1100 px, its newest event or commit, loaded after the page
 // (NowLast) so git never slows Focus. Its id is the sidebar's anchor.
-templ sessionBlock(key string, s board.NowSession, now time.Time) {
+templ sessionBlock(key string, s board.NowSession, now time.Time, wide bool) {
 	<li id={ "session-" + s.Name } data-session={ s.Name } data-session-state={ string(s.State) } class="border-b border-line px-1.5 py-0.5 text-sm">
 		<div class="flex h-row min-w-0 items-center gap-2">
 			<span data-session-dot aria-hidden="true" class={ nowDotClass(s.State) }></span>
@@ -281,7 +281,16 @@ templ sessionBlock(key string, s board.NowSession, now time.Time) {
 					</div>
 				}
 		}
-		<div data-now-last hx-get={ "/p/" + url.PathEscape(key) + "/now/" + s.ID + "/last" } hx-trigger="load" hx-swap="innerHTML" class="hidden h-row min-w-0 items-center gap-2 pl-4 text-xs text-muted min-[1100px]:flex"></div>
+		if wide && key == "" {
+			// A session with no project: its newest event, inline (X-R4).
+			<div data-now-last class="flex h-row min-w-0 items-center gap-2 pl-4 text-xs text-muted">
+				@NowLast(s.Last, nil, now)
+			</div>
+		} else if wide {
+			<div data-now-last hx-get={ "/p/" + url.PathEscape(key) + "/now/" + s.ID + "/last" } hx-trigger="load" hx-swap="innerHTML" class="flex h-row min-w-0 items-center gap-2 pl-4 text-xs text-muted"></div>
+		} else {
+			<div data-now-last hx-get={ "/p/" + url.PathEscape(key) + "/now/" + s.ID + "/last" } hx-trigger="load" hx-swap="innerHTML" class="hidden h-row min-w-0 items-center gap-2 pl-4 text-xs text-muted min-[1100px]:flex"></div>
+		}
 	</li>
 }
 

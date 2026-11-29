@@ -17,6 +17,8 @@ order: 5
 | `g l` | List |
 | `g r` | Runs |
 | `g d` | Docs |
+| `g v` | Live: the project you are looking at, else all projects |
+| `g a` | Activity: the project you are looking at, else every project |
 | `j / k` | Focus the next or previous card in Focus, on the board, in the list or in the inbox |
 | `enter` | Open the focused card |
 | `1–9` | In the inbox, choose that option of the focused card and move on; on an On hold card, Go |
@@ -35,4 +37,4 @@ order: 5
 
 ## When they work
 
-Shortcuts are ignored while you type in a field, so typing a `c` in a comment never opens a new ticket; `⌘K` (`Ctrl+K` on Linux) is the one exception, and takes you to the search box from anywhere. On a narrow screen it opens the sidebar first. On a ticket's page `s`, `p`, `a`, `m`, `l` and `e` open that field's menu or box, as a click on it does; typed in a box they are only letters, and `l` straight after `g` is still `g l`. `g f`, `g b`, `g l`, `g r` and `g d` go to the Focus view, board, list, Runs and Docs of the project you are looking at (from any of its views, a ticket, a file, its settings or the new-ticket form), and `c` starts a ticket in that project from the same pages; elsewhere they go to the projects list. In a filter menu's search box, Enter picks the first tag still shown. Enter on a focused link or button does what that link or button does. `j` and `k` move the keyboard focus itself, so Tab carries on from the card they reached, and they start from whichever card has focus.
+Shortcuts are ignored while you type in a field, so typing a `c` in a comment never opens a new ticket; `⌘K` (`Ctrl+K` on Linux) is the one exception, and takes you to the search box from anywhere. On a narrow screen it opens the sidebar first. On a ticket's page `s`, `p`, `a`, `m`, `l` and `e` open that field's menu or box, as a click on it does; typed in a box they are only letters, and `l` straight after `g` is still `g l`. `g f`, `g b`, `g l`, `g r`, `g d`, `g v` and `g a` go to the Focus view, board, list, Runs, Docs, Live and Activity of the project you are looking at (from any of its views, a ticket, a file, its settings or the new-ticket form), and `c` starts a ticket in that project from the same pages; elsewhere they go to the projects list. In a filter menu's search box, Enter picks the first tag still shown. Enter on a focused link or button does what that link or button does. `j` and `k` move the keyboard focus itself, so Tab carries on from the card they reached, and they start from whichever card has focus.

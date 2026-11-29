@@ -200,6 +200,24 @@ func activityPage(d Deps, w http.ResponseWriter, r *http.Request, p *gen.Project
 // eventViews turns rows into feed rows: times, who, where it came from, the
 // link targets, and the work log folded within the page.
 func eventViews(ctx context.Context, d Deps, rows []appdb.EventRow, oldest bool) ([]templates.EventView, error) {
+	views, err := rawEventViews(ctx, d, rows)
+	if err != nil {
+		return nil, err
+	}
+	// The fold keeps a run's newest line, so it reads newest first.
+	if oldest {
+		slices.Reverse(views)
+	}
+	views = templates.FoldWorkLog(views)
+	if oldest {
+		slices.Reverse(views)
+	}
+	return views, firstLines(ctx, d, views)
+}
+
+// rawEventViews is one view per row, link targets resolved and nothing
+// folded: Activity folds the work log, Live's stream folds its own way.
+func rawEventViews(ctx context.Context, d Deps, rows []appdb.EventRow) ([]templates.EventView, error) {
 	now := d.Now()
 	views := make([]templates.EventView, len(rows))
 	for i, e := range rows {
@@ -218,15 +236,7 @@ func eventViews(ctx context.Context, d Deps, rows []appdb.EventRow, oldest bool)
 	if err := resolveLinkTargets(ctx, d, views); err != nil {
 		return nil, err
 	}
-	// The fold keeps a run's newest line, so it reads newest first.
-	if oldest {
-		slices.Reverse(views)
-	}
-	views = templates.FoldWorkLog(views)
-	if oldest {
-		slices.Reverse(views)
-	}
-	return views, firstLines(ctx, d, views)
+	return views, nil
 }
 
 // firstLines sets each folded entry's first line, one read for the page.

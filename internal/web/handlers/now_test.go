@@ -110,9 +110,9 @@ func TestSidebarNow(t *testing.T) {
 	side := sidebar(t, c.Get("/p/VAQ").Body)
 	contains(t, side, `id="vq-now"`, "data-live", "data-live-sessions", `hx-get="/now/fragment"`, `hx-trigger="vq:change"`,
 		`<span data-now-count class="ml-auto font-mono tracking-normal">4</span>`)
-	// The group sits between Activity and the Projects heading.
-	if a, n, pr := strings.Index(side, `href="/activity"`), strings.Index(side, `id="vq-now"`), strings.Index(side, ">Projects</h2>"); !(a < n && n < pr) {
-		t.Fatalf("Activity at %d, Now at %d, Projects at %d", a, n, pr)
+	// The group sits between Live and the Projects heading.
+	if a, n, pr := strings.Index(side, `href="/live"`), strings.Index(side, `id="vq-now"`), strings.Index(side, ">Projects</h2>"); !(a < n && n < pr) {
+		t.Fatalf("Live at %d, Now at %d, Projects at %d", a, n, pr)
 	}
 	rows := nowRows(side)
 	var order []string

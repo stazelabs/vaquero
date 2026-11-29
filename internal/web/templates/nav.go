@@ -40,6 +40,7 @@ var projectViews = [][3]string{
 	{"list", "list", "List"},
 	{"runs", "run", "Runs"},
 	{"docs", "docs", "Docs"},
+	{"live", "live", "Live"},
 }
 
 type navKey struct{}

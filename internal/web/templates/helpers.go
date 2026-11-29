@@ -164,6 +164,8 @@ var shortcuts = [][2]string{
 	{"g l", "List"},
 	{"g r", "Runs"},
 	{"g d", "Docs"},
+	{"g v", "Live"},
+	{"g a", "Activity"},
 	{"j / k", "Focus the next or previous card"},
 	{"enter", "Open the focused card"},
 	{"1–9", "In the inbox, choose an option and move on"},
@@ -336,7 +338,7 @@ const (
 	navProjectClass = navRow + " aria-[current=page]:font-semibold aria-[current=page]:text-ink"
 	navFootButton   = "inline-flex h-nav w-nav shrink-0 items-center justify-center rounded-sm text-ink/70 hover:bg-paper/60 hover:text-accent"
 	// barTab is a view tab in the top bar; the current one is filled.
-	barTab = "inline-flex h-chip shrink-0 items-center gap-1.5 rounded-sm px-2 text-sm text-ink/70 hover:text-accent aria-[current=page]:bg-paper-alt aria-[current=page]:font-semibold aria-[current=page]:text-ink"
+	barTab = "inline-flex h-chip shrink-0 items-center gap-1.5 rounded-sm px-2 max-sm:px-1.5 text-sm text-ink/70 hover:text-accent aria-[current=page]:bg-paper-alt aria-[current=page]:font-semibold aria-[current=page]:text-ink"
 	// barAction is the top bar's main action (New ticket).
 	barAction = "inline-flex h-chip shrink-0 items-center gap-1 rounded-sm bg-accent px-2 text-xs font-medium text-paper hover:bg-accent/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
 )

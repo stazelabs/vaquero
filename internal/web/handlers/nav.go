@@ -69,13 +69,17 @@ func placeOf(path string) templates.Place {
 			pl.View = "focus"
 		case len(parts) >= 3 && parts[2] == "runs":
 			pl.View = "runs"
-		case len(parts) == 3 && (parts[2] == "board" || parts[2] == "list" || parts[2] == "docs" || parts[2] == "settings"):
+		case len(parts) == 3 && (parts[2] == "board" || parts[2] == "list" || parts[2] == "docs" || parts[2] == "settings" || parts[2] == "live"):
 			pl.View = parts[2]
+		case len(parts) >= 3 && parts[2] == "activity":
+			pl.View = "live" // Live's full history (W-R9)
 		}
 		return pl
 	case "t":
 		return templates.Place{View: "ticket"}
-	case "inbox", "my", "activity", "search", "help", "profile":
+	case "live", "activity":
+		return templates.Place{View: "live"}
+	case "inbox", "my", "search", "help", "profile":
 		return templates.Place{View: parts[0]}
 	}
 	return templates.Place{}

@@ -38,7 +38,10 @@ func TestNavPlaceFromPath(t *testing.T) {
 		"/t/VAQ-1":        {View: "ticket"},
 		"/inbox":          {View: "inbox"},
 		"/my":             {View: "my"},
-		"/activity":       {View: "activity"},
+		"/activity":       {View: "live"},
+		"/live":           {View: "live"},
+		"/p/VAQ/live":     {Project: "VAQ", View: "live"},
+		"/p/VAQ/activity": {Project: "VAQ", View: "live"},
 		"/search":         {View: "search"},
 		"/help":           {View: "help"},
 		"/help/cli":       {View: "help"},
@@ -143,7 +146,7 @@ func TestSidebarListsProjects(t *testing.T) {
 	contains(t, side, `data-nav-project="AAA" aria-current="page"`,
 		`href="/p/AAA" data-nav-view="focus"`, `href="/p/AAA/board" data-nav-view="board"`, `href="/p/AAA/list" data-nav-view="list"`,
 		`href="/"`, "All projects", `id="vq-search"`, `placeholder="Search"`, "⌘K",
-		`href="/inbox"`, `href="/my"`, `href="/activity"`, `href="/profile"`, `href="/help"`, `href="/admin"`, "data-shortcuts-open")
+		`href="/inbox"`, `href="/my"`, `href="/live"`, `href="/profile"`, `href="/help"`, `href="/admin"`, "data-shortcuts-open")
 	if v := markedViews(side); len(v) != 1 || v[0] != "board" {
 		t.Fatalf("marked views %v, want board", v)
 	}
@@ -151,9 +154,9 @@ func TestSidebarListsProjects(t *testing.T) {
 	if strings.Contains(side, `href="/p/BBB/board"`) {
 		t.Fatal("BBB, not current, shows its views")
 	}
-	// Activity is marked on its page, and no project is.
+	// Live is marked on Activity's page, and no project is.
 	side = sidebar(t, e.Client().Get("/activity").Body)
-	contains(t, side, `href="/activity" data-current aria-current="page"`)
+	contains(t, side, `href="/live" data-current aria-current="page"`)
 	lacks(t, side, `data-nav-view=`)
 }
 

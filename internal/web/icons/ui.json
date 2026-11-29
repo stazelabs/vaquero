@@ -82,6 +82,7 @@
     "lease": "hourglass",
     "link": "link",
     "list": "list",
+    "live": "radio",
     "markdown": "file-text",
     "menu": "menu",
     "merge": "merge",

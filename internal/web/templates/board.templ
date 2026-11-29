@@ -53,6 +53,7 @@ templ projectBar(p gen.Project, view string, f board.Filter) {
 		@viewTab(FilterHref("/p/"+p.Key+"/list", f), "list", "List", view == "list")
 		@viewTab("/p/"+p.Key+"/runs", "run", "Runs", view == "runs")
 		@viewTab("/p/"+p.Key+"/docs", "docs", "Docs", view == "docs")
+		@viewTab("/p/"+p.Key+"/live", "live", "Live", view == "live")
 		<a href={ templ.SafeURL("/p/" + p.Key + "/settings") } class={ barTab }>
 			@Icon("settings")
 			<span class="max-lg:sr-only">Settings</span>
@@ -82,7 +83,7 @@ templ viewTab(href, icon, label string, current bool) {
 		}
 	>
 		@Icon(icon)
-		<span class="max-sm:sr-only">{ label }</span>
+		<span class="max-lg:sr-only">{ label }</span>
 	</a>
 }
 

@@ -6,7 +6,7 @@ import "github.com/stazelabs/vaquero/internal/board"
 // address and paged, on its own or fixed to one project.
 templ ActivityPage(v ActivityView) {
 	if v.Project != nil {
-		@ShellWith(v.Project.Name+" activity", projectBar(*v.Project, "activity", board.Filter{})) {
+		@ShellWith(v.Project.Name+" activity", projectBar(*v.Project, "live", board.Filter{})) {
 			@activityBody(v)
 		}
 	} else {
