@@ -712,6 +712,53 @@ window.vqFocusTarget = function (card) {
   return card.matches("[data-card-focus]") ? card : card.querySelector("a");
 };
 
+// A Working now block's last line (Focus and Live): the server draws the
+// session's newest event inline, so a refresh never blanks it. A session on
+// a branch may have a newer commit, which only GET data-now-url answers
+// (it runs git): each address is asked at most every 30 s, the answer is
+// kept, and put back at once into every block a refresh replaced.
+(function () {
+  var cache = {};
+  var pending = {};
+  var ttl = 30000;
+  function put(url, html) {
+    document.querySelectorAll("[data-now-url]").forEach(function (el) {
+      if (el.dataset.nowUrl === url) {
+        el.innerHTML = html;
+      }
+    });
+  }
+  function fill() {
+    document.querySelectorAll("[data-now-url]").forEach(function (el) {
+      var url = el.dataset.nowUrl;
+      var c = cache[url];
+      if (c) {
+        el.innerHTML = c.html;
+        if (Date.now() - c.at < ttl) {
+          return;
+        }
+      }
+      if (pending[url]) {
+        return;
+      }
+      pending[url] = true;
+      fetch(url, { headers: { "HX-Request": "true" }, credentials: "same-origin" }).then(function (r) {
+        return r.ok ? r.text() : null;
+      }).then(function (html) {
+        delete pending[url];
+        if (html !== null) {
+          cache[url] = { html: html, at: Date.now() };
+          put(url, html);
+        }
+      }, function () {
+        delete pending[url];
+      });
+    });
+  }
+  fill();
+  document.body.addEventListener("htmx:afterSwap", fill);
+})();
+
 // Keyboard shortcuts (listed in the ? dialog): c new ticket, / search,
 // g f Focus, g b board, g l list, g r runs, g d docs, g v live, g a activity, g i inbox, j/k next/previous card (enter
 // on its focused link opens it), ? shortcuts.

@@ -150,8 +150,9 @@ func TestFocusWorkingNow(t *testing.T) {
 			t.Fatalf("wait age %v in %s", m, b)
 		}
 	}
-	// Line 3 loads after the page, shown from 1100 px.
-	contains(t, wb, `hx-get="/p/VAQ/now/`+work.ID+`/last"`, `hx-trigger="load"`, "min-[1100px]:flex")
+	// Line 3 is drawn inline, shown from 1100 px.
+	contains(t, wb, "data-now-last", "min-[1100px]:flex")
+	lacks(t, wb, `hx-trigger="load"`)
 
 	// The fragment is the same lane.
 	frag = c.Get("/p/VAQ/focus/fragment").Body

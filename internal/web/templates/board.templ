@@ -54,7 +54,7 @@ templ projectBar(p gen.Project, view string, f board.Filter) {
 		@viewTab("/p/"+p.Key+"/runs", "run", "Runs", view == "runs")
 		@viewTab("/p/"+p.Key+"/docs", "docs", "Docs", view == "docs")
 		@viewTab("/p/"+p.Key+"/live", "live", "Live", view == "live")
-		<a href={ templ.SafeURL("/p/" + p.Key + "/settings") } class={ barTab }>
+		<a href={ templ.SafeURL("/p/" + p.Key + "/settings") } title="Settings" class={ barTab }>
 			@Icon("settings")
 			<span class="max-lg:sr-only">Settings</span>
 		</a>
@@ -77,6 +77,7 @@ templ archivedNotice(p gen.Project) {
 templ viewTab(href, icon, label string, current bool) {
 	<a
 		href={ templ.SafeURL(href) }
+		title={ label }
 		class={ barTab }
 		if current {
 			aria-current="page"

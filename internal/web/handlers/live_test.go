@@ -134,7 +134,7 @@ func TestLiveLastEveryWidth(t *testing.T) {
 	c := e.Client()
 
 	live := c.Get("/live").Body
-	contains(t, live, `data-now-last`, "/p/VAQ/now/"+s.ID+"/last")
+	contains(t, live, `data-now-last`)
 	lacks(t, live, "min-[1100px]")
 	focus := c.Get("/p/VAQ").Body
 	contains(t, focus, `data-now-last`, "min-[1100px]:flex")

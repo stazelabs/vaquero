@@ -266,7 +266,24 @@ templ sessionBlock(key string, s board.NowSession, now time.Time, wide bool) {
 					@waitAge(s, now)
 				</div>
 			default:
-				if rest := sessionDetail(s, now); s.Branch != "" || rest != "" {
+				if wide {
+					if doing, quiet := s.DoingLine(), sessionQuiet(s, now); s.Branch != "" || doing != "" || quiet != "" {
+						<div data-session-line class="flex h-row min-w-0 items-center pl-4 text-xs text-muted">
+							<span class="min-w-0 truncate">
+								if s.Branch != "" {
+									<span class="font-mono">{ s.Branch }</span>
+								}
+								if doing != "" {
+									{ joinDot(s.Branch != "", doing) }
+								}
+								if quiet != "" {
+									{ joinDot(s.Branch != "" || doing != "", "") }
+									<span class="text-warn">{ quiet }</span>
+								}
+							</span>
+						</div>
+					}
+				} else if rest := sessionDetail(s, now); s.Branch != "" || rest != "" {
 					<div data-session-line class="flex h-row min-w-0 items-center pl-4 text-xs text-muted">
 						<span class="min-w-0 truncate">
 							if s.Branch != "" {
@@ -281,16 +298,19 @@ templ sessionBlock(key string, s board.NowSession, now time.Time, wide bool) {
 					</div>
 				}
 		}
-		if wide && key == "" {
-			// A session with no project: its newest event, inline (X-R4).
-			<div data-now-last class="flex h-row min-w-0 items-center gap-2 pl-4 text-xs text-muted">
-				@NowLast(s.Last, nil, now)
-			</div>
-		} else if wide {
-			<div data-now-last hx-get={ "/p/" + url.PathEscape(key) + "/now/" + s.ID + "/last" } hx-trigger="load" hx-swap="innerHTML" class="flex h-row min-w-0 items-center gap-2 pl-4 text-xs text-muted"></div>
-		} else {
-			<div data-now-last hx-get={ "/p/" + url.PathEscape(key) + "/now/" + s.ID + "/last" } hx-trigger="load" hx-swap="innerHTML" class="hidden h-row min-w-0 items-center gap-2 pl-4 text-xs text-muted min-[1100px]:flex"></div>
-		}
+		// The newest event is drawn inline, so a refresh never blanks it.
+		// A session on a branch may have a newer commit: app.js fetches
+		// data-now-url at most every 30 s per session and keeps the answer
+		// across refreshes, so git never runs on a page render.
+		<div
+			data-now-last
+			if key != "" && s.Branch != "" {
+				data-now-url={ "/p/" + url.PathEscape(key) + "/now/" + s.ID + "/last" }
+			}
+			class={ nowLastClass(wide) }
+		>
+			@NowLast(s.Last, nil, now)
+		</div>
 	</li>
 }
 

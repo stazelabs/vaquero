@@ -88,6 +88,31 @@ func sessionDetail(s board.NowSession, now time.Time) string {
 	return strings.Join(parts, " · ")
 }
 
+// sessionQuiet is "quiet for 34m" for a quiet session, else "".
+func sessionQuiet(s board.NowSession, now time.Time) string {
+	if s.State == board.NowQuietState {
+		return "quiet for " + timefmt.Short(now.Sub(s.ActiveAt))
+	}
+	return ""
+}
+
+// joinDot is s after a middle dot when something precedes it.
+func joinDot(after bool, s string) string {
+	if after {
+		return " · " + s
+	}
+	return s
+}
+
+// nowLastClass is a Working now block's last line: from 1100 px on Focus,
+// at every width on Live (X-R4).
+func nowLastClass(wide bool) string {
+	if wide {
+		return "flex h-row min-w-0 items-center gap-2 pl-4 text-xs text-muted"
+	}
+	return "hidden h-row min-w-0 items-center gap-2 pl-4 text-xs text-muted min-[1100px]:flex"
+}
+
 // NowCommit is the newest commit on a session's branch, for NowLast.
 type NowCommit struct {
 	Subject string
