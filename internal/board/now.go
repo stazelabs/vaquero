@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -84,15 +85,70 @@ func (s NowSession) DoingLine() string {
 	return s.Doing
 }
 
-// FirstLine is the first non-blank line of a Markdown text, trimmed and cut
-// to n characters: a work log entry in one line.
+// FirstLine is the first line of a Markdown text that says something, with
+// its markup taken off and cut to n characters: a work log entry in one
+// line. Code fence lines and thematic breaks are skipped, so is a line
+// that is nothing but markup. The text is shown escaped, never rendered
+// (VAQ-252).
 func FirstLine(text string, n int) string {
 	for line := range strings.Lines(text) {
-		if line = strings.TrimSpace(line); line != "" {
+		line = strings.TrimSpace(line)
+		if line == "" || fenceLine.MatchString(line) || ruleLine.MatchString(line) {
+			continue
+		}
+		if line = stripMarkdown(line); line != "" {
 			return units.Clip(line, n)
 		}
 	}
 	return ""
+}
+
+var (
+	fenceLine  = regexp.MustCompile("^(`{3,}|~{3,})")
+	ruleLine   = regexp.MustCompile(`^(-[ ]*){3,}$|^(\*[ ]*){3,}$|^(_[ ]*){3,}$`)
+	quoteLead  = regexp.MustCompile(`^>\s?`)
+	headLead   = regexp.MustCompile(`^#{1,6}(\s+|$)`)
+	bulletLead = regexp.MustCompile(`^([-*+]|\d+[.)])(\s+|$)`)
+	taskLead   = regexp.MustCompile(`^\[[ xX]\]\s+`)
+	imageMark  = regexp.MustCompile(`!\[([^\]]*)\]\([^)]*\)`)
+	linkMark   = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
+	codeMark   = regexp.MustCompile("`([^`]*)`")
+	// Paired emphasis, one regexp per marker (RE2 has no backreferences).
+	// A * or _ pair opens at a word start and closes at a word end, so
+	// snake_case_name and 2*3*4 stay.
+	emphasis = []*regexp.Regexp{
+		regexp.MustCompile(`\*\*([^*\s](?:[^*]*[^*\s])?)\*\*`),
+		regexp.MustCompile(`__([^_\s](?:[^_]*[^_\s])?)__`),
+		regexp.MustCompile(`~~([^~\s](?:[^~]*[^~\s])?)~~`),
+		regexp.MustCompile(`(^|[^\p{L}\p{N}_*])\*([^*\s](?:[^*]*[^*\s])?)\*($|[^\p{L}\p{N}_*])`),
+		regexp.MustCompile(`(^|[^\p{L}\p{N}_])_([^_\s](?:[^_]*[^_\s])?)_($|[^\p{L}\p{N}_])`),
+	}
+)
+
+// stripMarkdown takes the markup off one line, in the order VAQ-252 fixes.
+func stripMarkdown(line string) string {
+	line = quoteLead.ReplaceAllString(line, "")
+	line = strings.TrimSpace(line)
+	line = headLead.ReplaceAllString(line, "")
+	line = bulletLead.ReplaceAllString(line, "")
+	line = taskLead.ReplaceAllString(line, "")
+	line = imageMark.ReplaceAllString(line, "$1")
+	line = linkMark.ReplaceAllString(line, "$1")
+	line = codeMark.ReplaceAllString(line, "$1")
+	for i, re := range emphasis {
+		repl := "$1"
+		if i >= 3 {
+			repl = "$1$2$3"
+		}
+		for {
+			next := re.ReplaceAllString(line, repl)
+			if next == line {
+				break
+			}
+			line = next
+		}
+	}
+	return strings.TrimSpace(line)
 }
 
 // NowTicket is a session's ticket, in its project now.
