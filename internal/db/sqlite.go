@@ -15,6 +15,22 @@
 // and meets a write from another connection in between fails at once with
 // SQLITE_BUSY, because its snapshot is stale and busy_timeout cannot help.
 // BEGIN IMMEDIATE takes the lock up front and waits out busy_timeout instead.
+//
+// Each migration's header comment is its record: what it adds, the
+// ticket and ruling it serves, and what it backfills. A backfill another
+// path must re-run (after an import) sits between "-- backfill:begin" and
+// "-- backfill:end" lines, and linktargets.go reads it from the migration
+// itself (BackfillLinkTargets, BackfillEventTickets, ClearMovedApprovals),
+// so the two never drift. queries/ feeds sqlc, which writes gen/
+// (committed); a query sqlc can't express is hand-written here:
+// search.go (the FTS5 search, which sqlc can't read), activity.go
+// (ListEventsFiltered, a condition only for each filter set).
+//
+// backup.go takes and prunes snapshots (VACUUM INTO after a free-space
+// check; a Kind in each name, BackupKeep of each kind kept, plus the newest
+// premigrate snapshot of each schema version), and compact.go builds a
+// compacted copy with its search indexes rebuilt (CompactInto,
+// RebuildSearchFile). dbtest.New gives each test a migrated database.
 package db
 
 import (

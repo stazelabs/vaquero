@@ -1,6 +1,24 @@
 // Package board builds the board and list views of a project: its tickets
 // grouped into status columns, narrowed by a Filter, with each card's
 // readiness and the milestone panel's progress.
+//
+// It also builds the other read models the pages draw: LoadFocus
+// (focus.go: Next, Waiting with its reason, In flight by run then by
+// status, Finished), LoadList, LoadNow (now.go: the live agent sessions,
+// for the sidebar's Now group and Working now), LoadLive (live.go: Live's
+// Waiting on you, Working now and Stream), LoadProjectStats (stats.go: the
+// projects page) and LoadProjectLinks (projectlinks.go). Each reads in a
+// fixed number of queries however many projects, tickets or sessions there
+// are; TestProjectsStatsOneQuery counts them for the projects page.
+//
+// A card is Ready by the board's rule, which the queries decide
+// (ListBoardTickets, ListBoardReadyTickets; see board.sql): a todo,
+// unassigned, unclaimed, with no open blocker, no open sub-ticket and no
+// open ancestor blocked from outside its own subtree (ruling S-R3, at most
+// readiness.MaxDepth levels; keep the two equal). With the workflow on,
+// every todo card is also gated by one readiness.CheckAll batch, and Ready
+// needs both. TestProjectStats holds the stats' ready count equal to the
+// board's. The Filter lives in the query string (ParseFilter, With).
 package board
 
 import (

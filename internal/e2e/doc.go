@@ -4,4 +4,23 @@
 // state), and skip when no Chrome or Chromium is installed, unless
 // VQ_E2E_REQUIRE_CHROME is set (the gate workflow sets it). They wait on
 // the page's own state, never on a timer.
+//
+// The harness (harness_test.go) runs one browser per test run and a fresh
+// browser context, with its own temp profile, per test. open sets the true
+// viewport through Emulation.setDeviceMetricsOverride and scheme the
+// colour scheme. Never check a phone width with --window-size: headless
+// Chrome lays out at no less than 500 px. key sends one keyDown carrying
+// the text, so a handler's preventDefault keeps it out of a field
+// (chromedp.KeyEvent's separate char event can't be stopped that way).
+// Board drags are mouse events (drag_test.go's grab, moveTo, release), as
+// Sortable's pointer fallback needs.
+//
+// Waits are until (a page condition, 10 s), reloaded (a navigation the
+// page starts), toggled (a details element's toggle event, which comes a
+// task after the change) and the confirm dialog's close event. record puts
+// one recorder per env around the router (webtest's Wrap): it counts
+// requests, can answer some with a 500, waits for requests the page sends
+// itself (waitRequests) and holds matching ones until release (holdWhen),
+// for races. Uncaught exceptions and CSP refusals fail the test, and no
+// page may be wider than 375 px at 375 px.
 package e2e

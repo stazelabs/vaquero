@@ -1,7 +1,43 @@
 // Package handlers holds the HTTP handlers. Each is func(Deps) http.HandlerFunc.
 //
 // Handlers read through Deps.R and change the tracker only through
-// Deps.Core (TestHandlersNeverWriteDirectly holds it).
+// Deps.Core (TestHandlersNeverWriteDirectly holds it). Deps has two writers
+// outside core, Touch (a token's last use) and MCPCalls (the MCP log),
+// used only by the token middleware and the MCP server; the same test bans
+// handlers from using either. Every answer that names an actor
+// (comments, uploads, the API's write answers) names them by
+// core.ActorName, the shown name; raw GET /api/v1/events payloads keep the
+// identity name. render pops the toast; renderPart draws a fragment into a
+// shown page and never pops it.
+//
+// Web pages, by file: projects.go and project_icon.go (the projects page,
+// new project, settings, key change, delete), board.go (Focus, board,
+// list, a board drop), tickets.go and fields.go (the ticket page and its
+// field saves in place), plan_web.go (the plan editor, references),
+// strip.go and commits_cache.go (the lifecycle strip; the commits answer
+// cached per repo while main's head and RefStamp hold), files.go and
+// filesince.go (the file view, a ticket's commits), docs.go (a project's
+// Markdown files), runs.go (the runs list and run page), activity.go and
+// activity_filter.go (Activity and its filters, shared with the API),
+// live.go (Live and wall mode), inbox.go and approvals.go (the inbox and
+// the ticket page's decision cards), mywork.go, workthis.go (Work this's
+// line), nav.go and faces.go (the sidebar's place and lazy reads; the
+// request's faces), stream.go (the server-sent events stream), search.go,
+// help.go, profile.go, attachments.go (uploads, downloads, previews),
+// admin.go, admin_backups.go and admin_mcp.go (the /admin pages),
+// about.go, linktargets.go, misc.go.
+//
+// The REST API is api_*.go: api.go and api_read.go (projects, tickets,
+// events), api_write.go (ticket writes and the per-project name lookups),
+// api_view.go (?view=summary and the claim warning), api_bulk.go,
+// api_claims.go (ready, claim, heartbeat, unclaim, the plan queue),
+// api_decisions.go, api_plans.go, api_worklog.go, api_runs.go,
+// api_refs.go, api_git.go (files, repo status, commits, fetch),
+// api_sessions.go (sessions, the session origin, the hook route),
+// api_wait.go, api_events.go, api_export.go, api_tags.go,
+// api_statuses.go, api_milestones.go, api_attachments.go,
+// api_projectlinks.go, api_profile.go and api_tokens.go. MCP reaches the
+// same routes in-process (web.mountAPI).
 package handlers
 
 import (

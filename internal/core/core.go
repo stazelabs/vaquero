@@ -2,12 +2,41 @@
 //
 // Every operation runs in one writer transaction: it validates its input,
 // makes its change, appends exactly one row to events, and commits. A
-// refused operation (*Invalid or ErrNotFound) writes nothing. The web UI,
-// and later the REST API and MCP, all call these functions, so they cannot
-// disagree about what an operation does. Two operations are signs of life
-// and append no event: a claim's Heartbeat and an agent session's
-// TouchSession (sessions.go, run Y). Sessions are presence, written only
-// here but never exported.
+// refused operation writes nothing, and so does an update that changes
+// nothing. The web UI, the REST API and MCP all call these functions, so
+// they cannot disagree about what an operation does. Three operations are
+// signs of life or housekeeping and append no event: a claim's Heartbeat,
+// an agent session's TouchSession, and PruneSessions (sessions.go, run Y).
+// Sessions are presence, written only here but never exported.
+// TestEveryOperationEmitsOneEventOrNothing covers every operation.
+//
+// emit (events.go) writes the event. With it, in the same transaction, it
+// writes the event's event_tickets rows (every id in payload.ticket_ids
+// but its own ticket_id: derived data, not a second event), stores the
+// context's Origin (origin.go: WithOrigin, OriginFrom; as reported, never
+// identity) as the event's meta, and marks the acting actor's own live
+// session active when the origin names it (MarkSessionActive).
+//
+// Errors: *Invalid{Fields} maps a form field to a sentence-case message;
+// ErrNotFound; *Conflict carries the current ticket when a save's version
+// is stale; *PlanConflict the current plan; *MergeRefused a tag rename onto
+// a name the project already has, without merge. api.FromCore maps
+// Invalid, ErrNotFound, Conflict and PlanConflict to HTTP.
+//
+// Where each area lives: projects.go (create, update, archive, key change,
+// delete), statuses.go, milestones.go, tickets.go and patch.go (create,
+// import, patch, ResolveTicket; text stored in NFC, text.go), move.go
+// (a board drop), moveproject.go (a move to another project, keeping old
+// keys), keys.go (ParseTicketKey), tags.go, links.go (ticket links and
+// blocking loops), projectlinks.go, comments.go, worklog.go,
+// attachments.go, icons.go, profile.go and actors.go (the owner's profile,
+// agents by name), tokens.go, claims.go, sessions.go, plans.go,
+// decisions.go and steps.go (asking, answering, holding and Go),
+// filepins.go and refs.go (repo references and the files an approval
+// pins), runs.go, runapprovals.go and followruns.go (runs and their merge
+// and release approvals), tiers.go (tiers and the tier map), events.go and
+// kindgroups.go (event kinds, payloads and Activity's kind groups,
+// TestEveryKindInAGroup).
 //
 // Reads that only display data do not go through core; callers use the
 // reader queries directly.

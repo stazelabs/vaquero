@@ -1,5 +1,33 @@
 // Package templates holds the templ components. Colours come only from the
 // theme tokens in static/css/input.css.
+//
+// The look is held by tests, not review: theme_test.go's TestThemeTokens
+// (contrast), TestNoShadowsOrBigRadii (no shadows but the sidebar's inset
+// current mark, no radius over rounded-md, no type over text-lg, in the
+// templates, their Go files and app.js) and TestWallTokensOnlyInWall (the
+// wall tokens only in Live's wall variant: wallSection, the wall* helpers,
+// WallShell); focus_ring_test.go's TestFocusOutlineHasARing. Only
+// logo.templ (the hat, inline in theme tokens) and icon.templ (Lucide
+// glyphs through internal/web/icons) draw an <svg>.
+//
+// By file: layout.templ (Shell, ShellWith, WallShell, the toast templates,
+// the confirm dialog, the footer), sidebar.templ and nav.go (the sidebar,
+// its place and lazy reads), now.templ and now.go (the Now group; absent
+// with no live session, so every page renders as before), components.templ
+// (fields, selects, the Markdown help link, projectMark), helpers.go
+// (class recipes), labels.go (category and priority labels and icons),
+// avatar.templ and faces.go (actors' faces), projecticon.templ,
+// projects.templ (the projects page and settings), focus.templ and
+// focus.go, board.templ and board.go (board, list, cards), filters.templ
+// and filters.go (the filter bar), tickets.templ and ticketpage.go (the
+// ticket page: head, field bar, tabs), strip.templ (the lifecycle strip),
+// workthis.templ and workthis.go, inbox.templ and inbox.go (decision
+// cards), mywork.templ, runs.templ, files.templ (the file view, commits),
+// docs.templ, activity.templ, activity.go and activity_view.go (Activity,
+// event sentences, folding), stream.go (Live's folded stream), live.templ
+// and live_view.go (Live and wall mode), diff.go (LineDiff), search.templ,
+// help.templ, profile.templ, admin.templ, about.templ, errors.templ, and
+// eventseq.go (WithEventSeq, the body's data-event-seq).
 package templates
 
 import (

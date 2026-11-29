@@ -1,4 +1,65 @@
 // Command vaquero is the Vaquero ticket tracker: its server and its CLI.
+//
+// run dispatches the subcommands. serve (serve.go) runs the server: it
+// binds the address first and checks the bound socket is loopback, creates
+// a missing data directory 0700 (warning when an existing one is open to
+// others), snapshots the database before pending migrations (refusing to
+// migrate when the snapshot fails), migrates, mints instance_id once,
+// holds the blob backend lock (checkBlobBackend: a VQ_BLOB_STORE or blob
+// location other than the recorded one is refused while attachments
+// exist), cleans an interrupted import's objects (cleanPending), starts the
+// sweep, serves, and on cancel stops the sweep, drains for 30 s and
+// checkpoints the WAL. It also holds the data-directory lock and keeps a
+// live owner token in {data dir}/token (ensureLocalToken).
+//
+// Every other command is a client of /api/v1 (cli.go, cli_cmds.go, and one
+// cli_{noun}.go per noun). It starts the local server when nothing answers
+// and restarts one that runs an older release than itself (after brew
+// upgrade; a dev build on either side is left alone). Under brew services,
+// on the default data directory only, it never starts a server of its own
+// while the service is loaded: it waits for the service manager
+// (startLocal, brew.go). A start, a wait for brew services or a restart
+// prints "Vaquero is running at URL." once on stderr (tellRunning); the
+// upgrade message shows once a run (tellUpgrade).
+//
+// Shared conventions:
+//   - every command takes --server, --agent (or VAQUERO_AGENT) and --json;
+//     --json is valid JSON with DEL and U+0080–U+009F as \u escapes
+//     (escapeControls);
+//   - flags may follow positional arguments, and everything after -- is
+//     positional; splitVerb finds a noun's sub-verb after leading flags,
+//     reading valued flags from the command's own flag registration;
+//   - an unknown flag is a usage error naming it (flagHint), a flag a verb
+//     doesn't take is a usage error (cmd.only), and -h or --help print the
+//     usage alone;
+//   - exit 0 ok, 1 failure, 2 usage, 3 conflict (a stale save prints the
+//     current object, printCurrent); wait adds 4 (--timeout passed) and 5
+//     (a named decision withdrawn);
+//   - cli_renamed.go's table makes every spelling from before run Q exit 2
+//     naming the new one, for a release;
+//   - text from a repo or another person reaches a terminal without control
+//     characters (terminalSafe); piped output is exact.
+//
+// Commands that need no server: import (cli_import.go), attachment move
+// (attachments_move.go) and backup restore and compact (local_cmds.go,
+// compact.go) take the data-directory lock with the server stopped
+// (lockStopped) and snapshot the database first; backup list, stop, logs
+// (logs.go), docs and workflow read only local files. stop and the
+// commands that start a server defer to brew services when it runs
+// Vaquero on the default data directory (brew.go); every service probe
+// goes through serviceProbe, which TestMain replaces so no test asks the
+// real service manager.
+//
+// mcp (mcp.go) is the stdio MCP bridge to POST /mcp and is the agent
+// session; session hook (cli_sessions.go) is Claude Code's hook, which
+// never starts a server, finishes within hookBudget and always exits 0;
+// connect (cli_connect.go) writes the main checkout's .mcp.json and
+// .claude/settings.json hooks. import linear (cli_linear.go) is online,
+// through the API, unlike import.
+//
+// TestUsageListsEveryCommand walks cliCommands; cli_workflow_test's
+// TestWorkflowTextsNameOnlyWhatExists and TestAuditPacksNameOnlyWhatExists
+// hold that the prompts and packs name only commands that exist.
 package main
 
 import (
