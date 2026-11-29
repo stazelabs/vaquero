@@ -286,7 +286,7 @@ func TestWorkPromptSafety(t *testing.T) {
 		"`log_work`", "`list_work_log`", "`ask_decision`", "`vaquero wait", "`list_sessions`", "--no-ff", "never push",
 		"never tag", "never write a copy of the plan, a ledger or scratch notes into the repo or a worktree",
 		"`git worktree add .claude/worktrees/", "kind approval, subject merge", "Approved, on hold. Press Go.",
-		"`vaquero wait --ready VAQ-12 --agent NAME`", "`vaquero wait --for-me --agent NAME`", "held is false",
+		"`vaquero wait --ready VAQ-12 --timeout 90m --agent NAME`", "held is false",
 		"never stash, reset or check out", "`claim_ticket`", "`heartbeat`", "`unclaim_ticket`", "`set_doing`",
 		"`get_plan`", "`list_decisions`", "`withdraw_decision`", "`create_ticket`", "tagged `review`",
 		"never merges, tags or pushes without", "design", "CLAUDE.md", "AGENTS.md",
@@ -306,6 +306,51 @@ func TestWorkPromptSafety(t *testing.T) {
 		}
 		last = i
 	}
+	// Fix round 1, finding 1: every wait has a timeout shorter than the
+	// lease, exit 4 renews the claims, every wake renews them first, and a
+	// claim someone else took stops it; a worktree is reused only under
+	// this session's own unbroken claim.
+	for _, want := range []string{
+		"lease_minutes 120", "`vaquero wait ID --timeout 90m --agent NAME`", "On exit 4", "`heartbeat` every claim you hold and run the same wait again",
+		"Whenever a wait ends, on any exit, `heartbeat` every claim before anything else", "If someone else holds it now, stop at once",
+		"`git worktree list`", "Reuse a worktree only when this session made it and its own claim on VAQ-12 held throughout",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the work prompt lacks %q", want)
+		}
+	}
+	if strings.Contains(out, "if one is still there") {
+		t.Error("the work prompt still reuses any worktree it finds")
+	}
+	// Finding 2: a held approval is read before waiting for the Go, and that
+	// wait has a timeout and re-reads on every wake.
+	held := strings.Index(out, "Read the approval with `list_decisions` first")
+	forMe := strings.Index(out, "`vaquero wait --for-me --timeout 30m --agent NAME`")
+	if held < 0 || forMe < 0 || held > forMe || !strings.Contains(out, "Only while its held is true") ||
+		!strings.Contains(out, "read the approval with `list_decisions` again") {
+		t.Errorf("the held wait: read %d, wait %d", held, forMe)
+	}
+	if strings.Contains(out, "`vaquero wait --for-me --agent NAME`") {
+		t.Error("a --for-me wait without a timeout")
+	}
+	// Every vaquero wait the prompt runs has a timeout.
+	for _, m := range regexp.MustCompile("`vaquero wait [^`]*`").FindAllString(out, -1) {
+		if m != "`vaquero wait`" && !strings.Contains(m, "--timeout") {
+			t.Errorf("a wait with no timeout: %s", m)
+		}
+	}
+	// Finding 3 (V-R34): a merge that stops is aborted, logged, and stops;
+	// conflicts are never resolved in the main checkout.
+	for _, want := range []string{"`git merge --no-ff --no-edit {branch}`", "run `git merge --abort` to undo this merge and nothing else",
+		"Never resolve conflicts in the main checkout"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the work prompt lacks %q", want)
+		}
+	}
+	if m, a := strings.Index(out, "git merge --no-ff --no-edit"), strings.Index(out, "git merge --abort` to undo"); a < m {
+		t.Errorf("the abort comes before the merge: %d %d", m, a)
+	}
+
 	// The merge comes only after the approval is asked.
 	if ask, merge := strings.Index(out, "subject merge"), strings.Index(out, "git merge --no-ff"); ask < 0 || merge < ask {
 		t.Errorf("the merge comes before the approval: %d %d", ask, merge)
