@@ -241,7 +241,7 @@ templ projectsViewTab(href, icon, label string, current bool) {
 // last change, with quick settings behind "⋯". The description keeps two
 // lines' room, so closed cards in a row line up; an open card grows alone.
 templ projectCard(c ProjectCard, f QuickEdit, open bool) {
-	<li data-project-card={ c.Row.Key } class="relative flex min-w-0 flex-col rounded-lg border border-line bg-paper-alt p-4">
+	<li data-project-card={ c.Row.Key } class="relative flex min-w-0 flex-col rounded-sm border border-line bg-paper-alt p-4">
 		<div class="flex min-w-0 items-center gap-3 pr-8">
 			@ProjectIcon(IconOfRow(c.Row), "md")
 			<div class="min-w-0">
@@ -576,7 +576,7 @@ templ ProjectSettingsPage(v SettingsView) {
 				</form>
 			}
 		</section>
-		<section class="mt-10 rounded-lg border border-danger/40 p-4">
+		<section class="mt-10 rounded-sm border border-danger/40 p-4">
 			<h2 class={ h2IconClass }>
 				@Icon("delete")
 				Delete project

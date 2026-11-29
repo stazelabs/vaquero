@@ -42,7 +42,7 @@ templ ShellWith(title string, bar templ.Component) {
 			if f, ok := flash.Current(ctx); ok {
 				@toast(f)
 			}
-			<a href="#main" class="sr-only z-50 rounded-md bg-paper px-4 py-2 text-sm font-medium text-ink shadow focus:not-sr-only focus:fixed focus:left-4 focus:top-4">Skip to content</a>
+			<a href="#main" class="sr-only z-50 rounded-md bg-paper px-4 py-2 text-sm font-medium text-ink border border-line focus:not-sr-only focus:fixed focus:left-4 focus:top-4">Skip to content</a>
 			<div class="flex min-h-screen">
 				@sidebar()
 				<div class="flex min-w-0 flex-1 flex-col">
@@ -81,7 +81,7 @@ templ toastWith(id string, f flash.Flash) {
 		id={ id }
 		role="status"
 		data-sticky?={ f.Kind == flash.Error }
-		class={ "pointer-events-none fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-md items-center justify-between gap-4 rounded-md px-4 py-3 text-sm shadow-lg transition-opacity duration-500", toastClass(f.Kind) }
+		class={ "pointer-events-none fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-md items-center justify-between gap-4 rounded-md px-4 py-3 text-sm transition-opacity duration-500", toastClass(f.Kind) }
 	>
 		<span class="flex min-w-0 items-center gap-2">
 			if f.Kind == flash.Error {
@@ -99,7 +99,7 @@ templ toastWith(id string, f flash.Flash) {
 
 // shortcutsDialog lists the keyboard shortcuts; ? opens it (app.js).
 templ shortcutsDialog() {
-	<dialog id="vq-shortcuts" aria-labelledby="vq-shortcuts-title" class="m-auto w-full max-w-sm rounded-lg border border-line bg-paper p-5 text-ink backdrop:bg-scrim/40">
+	<dialog id="vq-shortcuts" aria-labelledby="vq-shortcuts-title" class="m-auto w-full max-w-sm rounded-md border border-line bg-paper p-5 text-ink backdrop:bg-scrim/40">
 		<h2 id="vq-shortcuts-title" class="text-base font-semibold">Keyboard shortcuts</h2>
 		<dl class="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
 			for _, s := range shortcuts {
@@ -118,7 +118,7 @@ templ shortcutsDialog() {
 // button label in it, and submits the form only on confirm. Escape and
 // Cancel close it. Without JavaScript the form posts directly.
 templ confirmDialog() {
-	<dialog id="vq-confirm" aria-labelledby="vq-confirm-message" class="m-auto w-full max-w-sm rounded-lg border border-line bg-paper p-5 text-ink backdrop:bg-scrim/40">
+	<dialog id="vq-confirm" aria-labelledby="vq-confirm-message" class="m-auto w-full max-w-sm rounded-md border border-line bg-paper p-5 text-ink backdrop:bg-scrim/40">
 		<p id="vq-confirm-message" data-confirm-message class="text-sm text-ink"></p>
 		<div class="mt-5 flex justify-end gap-3">
 			<button type="button" data-confirm-cancel autofocus class={ btnSecondary }>Cancel</button>

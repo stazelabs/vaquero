@@ -123,7 +123,7 @@ func FilePage(v FileView) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			var templ_7745c5c3_Var5 = []any{h1Class + " flex min-w-0 items-start gap-2 font-mono text-xl break-all"}
+			var templ_7745c5c3_Var5 = []any{h1Class + " flex min-w-0 items-start gap-2 font-mono text-lg break-all"}
 			templ_7745c5c3_Err = templ.RenderCSSItems(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_Var5...)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
@@ -329,7 +329,7 @@ func FilePage(v FileView) templ.Component {
 					return templ_7745c5c3_Err
 				}
 			} else {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "<pre data-file-body class=\"overflow-x-auto rounded-lg border border-line bg-paper-alt p-4 font-mono text-xs leading-relaxed text-ink\">")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "<pre data-file-body class=\"overflow-x-auto rounded-sm border border-line bg-paper-alt p-4 font-mono text-xs leading-relaxed text-ink\">")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

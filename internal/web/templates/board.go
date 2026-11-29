@@ -114,7 +114,7 @@ func railPanelClass(category string) string {
 		edge = "max-md:right-full max-md:mr-1"
 	}
 	return "px-2 pb-2 max-md:absolute max-md:top-0 max-md:z-20 max-md:w-64 max-md:max-w-[calc(100vw-5rem)] " +
-		"max-md:rounded-md max-md:border max-md:border-line max-md:bg-paper-alt max-md:pt-2 max-md:shadow-lg " + edge
+		"max-md:rounded-md max-md:border max-md:border-line max-md:bg-paper-alt max-md:pt-2 " + edge
 }
 
 // ClaimNote is "Claimed by bot until 12:15 UTC" plus end, when someone

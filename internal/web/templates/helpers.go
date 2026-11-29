@@ -329,7 +329,7 @@ func removeImageNote(kind string) string {
 // 2 px accent bar on its left and weight 600.
 const (
 	sidebarClass = "flex w-52 shrink-0 flex-col overflow-y-auto overscroll-contain border-r border-line bg-paper-alt px-2 pb-2 " +
-		"max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:hidden max-md:shadow-lg max-md:data-open:flex md:sticky md:top-0 md:h-screen md:self-start"
+		"max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:hidden max-md:data-open:flex md:sticky md:top-0 md:h-screen md:self-start"
 	navRow          = "flex h-nav min-w-0 items-center gap-2 rounded-sm px-2 text-sm text-ink/80 hover:bg-paper/60 hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
 	navItemClass    = navRow + " data-current:bg-paper data-current:font-semibold data-current:text-ink data-current:shadow-[inset_2px_0_0_var(--color-accent)]"
 	navProjectClass = navRow + " aria-[current=page]:font-semibold aria-[current=page]:text-ink"

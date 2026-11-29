@@ -138,7 +138,7 @@ templ iconChoice(value, label string, checked bool) {
 	<label class="inline-flex cursor-pointer" title={ label }>
 		<input type="radio" name="icon" value={ value } checked?={ checked } class="peer sr-only"/>
 		<span class="sr-only">{ label }</span>
-		<span class="inline-flex rounded-lg p-1 ring-1 ring-line hover:ring-accent/60 peer-checked:ring-2 peer-checked:ring-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent">
+		<span class="inline-flex rounded-md p-1 ring-1 ring-line hover:ring-accent/60 peer-checked:ring-2 peer-checked:ring-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent">
 			{ children... }
 		</span>
 	</label>

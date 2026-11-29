@@ -47,7 +47,7 @@ templ FilePage(v FileView) {
 			@ProjectIcon(IconOf(v.Project), "sm")
 			<span><a href={ templ.SafeURL("/p/" + v.Project.Key) } class="hover:text-accent">{ v.Project.Key }</a> / files</span>
 		</p>
-		<h1 data-file-path class={ h1Class + " flex min-w-0 items-start gap-2 font-mono text-xl break-all" }>
+		<h1 data-file-path class={ h1Class + " flex min-w-0 items-start gap-2 font-mono text-lg break-all" }>
 			<span class="mt-1 text-muted">
 				@Icon("file")
 			</span>
@@ -83,7 +83,7 @@ templ FilePage(v FileView) {
 					@templ.Raw(string(v.Body))
 				</article>
 			} else {
-				<pre data-file-body class="overflow-x-auto rounded-lg border border-line bg-paper-alt p-4 font-mono text-xs leading-relaxed text-ink">{ v.Text }</pre>
+				<pre data-file-body class="overflow-x-auto rounded-sm border border-line bg-paper-alt p-4 font-mono text-xs leading-relaxed text-ink">{ v.Text }</pre>
 			}
 		</div>
 	}

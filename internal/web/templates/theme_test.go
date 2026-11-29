@@ -138,3 +138,67 @@ func TestNoAdHocSizes(t *testing.T) {
 		}
 	}
 }
+
+// insetMark is the one shadow class the templates may use: the sidebar's
+// current-place mark, a 2 px accent bar, which is no elevation.
+const insetMark = "data-current:shadow-[inset_2px_0_0_var(--color-accent)]"
+
+// forbiddenLook returns the tokens in src that break the tight look
+// (VAQ-218, T2-R10): any shadow, a radius over rounded-md, a size over
+// text-lg. Tokens are separated by white space or a quote; a variant prefix
+// (md:, max-md:, hover:) is ignored.
+func forbiddenLook(src string) []string {
+	var bad []string
+	for _, tok := range strings.FieldsFunc(src, func(r rune) bool {
+		return r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '"' || r == '\'' || r == '`'
+	}) {
+		if tok == insetMark {
+			continue
+		}
+		base := tok[strings.LastIndex(tok, ":")+1:]
+		base = strings.TrimPrefix(base, "!")
+		switch {
+		case base == "shadow", strings.HasPrefix(base, "shadow-"),
+			base == "drop-shadow", strings.HasPrefix(base, "drop-shadow-"):
+			bad = append(bad, tok)
+		case base == "rounded-lg", base == "rounded-xl", base == "rounded-2xl", base == "rounded-3xl",
+			base == "text-xl", base == "text-2xl", base == "text-3xl", base == "text-4xl":
+			bad = append(bad, tok)
+		}
+	}
+	return bad
+}
+
+func TestNoShadowsOrBigRadii(t *testing.T) {
+	files, _ := filepath.Glob("*.templ")
+	goFiles, _ := filepath.Glob("*.go")
+	files = append(files, goFiles...)
+	files = append(files, filepath.Join("..", "static", "js", "app.js"))
+	for _, f := range files {
+		if strings.HasSuffix(f, "_templ.go") || strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tok := range forbiddenLook(string(b)) {
+			t.Errorf("%s uses %s; the look has no shadows, no radius over rounded-md and no text over text-lg", f, tok)
+		}
+	}
+}
+
+func TestNoShadowsOrBigRadiiCatches(t *testing.T) {
+	for _, tok := range []string{"shadow", "shadow-lg", "shadow-md", "drop-shadow-lg", "rounded-lg", "rounded-xl", "rounded-2xl", "rounded-3xl",
+		"text-xl", "text-2xl", "text-3xl", "text-4xl", "md:shadow-lg", "max-md:shadow-lg", "hover:rounded-lg", "max-md:data-open:shadow"} {
+		if got := forbiddenLook(`class="p-1 ` + tok + ` m-1"`); len(got) != 1 {
+			t.Errorf("%s: caught %v", tok, got)
+		}
+	}
+	for _, ok := range []string{insetMark, "rounded-md", "rounded-sm", "rounded", "text-lg", "text-base",
+		"// a name that is shadowed by another", "shadowed", "text-xs"} {
+		if got := forbiddenLook(`class="` + ok + `"`); len(got) != 0 {
+			t.Errorf("%q wrongly caught: %v", ok, got)
+		}
+	}
+}

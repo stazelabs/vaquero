@@ -99,7 +99,7 @@ templ FieldError(id, msg string) {
 
 // emptyState is a muted glyph above a sentence, for a page with nothing in it.
 templ emptyState(icon, text string) {
-	<div class="mt-8 flex flex-col items-center gap-3 rounded-lg border border-dashed border-line px-6 py-10 text-center text-sm text-muted">
+	<div class="mt-8 flex flex-col items-center gap-3 rounded-sm border border-dashed border-line px-6 py-10 text-center text-sm text-muted">
 		@IconClass(icon, "h-8 w-8 shrink-0 opacity-70")
 		<p>{ text }</p>
 	</div>
@@ -107,7 +107,7 @@ templ emptyState(icon, text string) {
 
 // emptyStateLink is emptyState with a next step.
 templ emptyStateLink(icon, text, href, label string) {
-	<div class="mt-8 flex flex-col items-center gap-3 rounded-lg border border-dashed border-line px-6 py-10 text-center text-sm text-muted">
+	<div class="mt-8 flex flex-col items-center gap-3 rounded-sm border border-dashed border-line px-6 py-10 text-center text-sm text-muted">
 		@IconClass(icon, "h-8 w-8 shrink-0 opacity-70")
 		<p>{ text }</p>
 		<a href={ templ.SafeURL(href) } class={ btnLink }>{ label }</a>
@@ -129,7 +129,7 @@ templ connectAgent() {
 // firstSteps is emptyState with a next step and the line that connects an
 // agent: for an instance or a project with nothing in it yet.
 templ firstSteps(icon, text, href, label string) {
-	<div class="mt-8 flex flex-col items-center gap-3 rounded-lg border border-dashed border-line px-6 py-10 text-center text-sm text-muted">
+	<div class="mt-8 flex flex-col items-center gap-3 rounded-sm border border-dashed border-line px-6 py-10 text-center text-sm text-muted">
 		@IconClass(icon, "h-8 w-8 shrink-0 opacity-70")
 		<p>{ text }</p>
 		<a href={ templ.SafeURL(href) } class={ btnPrimary + " gap-1.5" }>
