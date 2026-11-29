@@ -250,3 +250,32 @@ func TestFocusWaitingOnHold(t *testing.T) {
 		t.Fatalf("next after Go %v, want VAQ-1", got)
 	}
 }
+
+// A run's in-flight tickets sit under one header ahead of the status groups
+// (W-R21); a ticket in no run, or in a merged run, stays in its status group.
+func TestFocusFlightByRun(t *testing.T) {
+	e := newEnv(t)
+	var ids []string
+	for i := range 4 {
+		tk := e.ticket(t, core.TicketInput{Title: fmt.Sprint("t", i)})
+		ids = append(ids, tk.ID)
+	}
+	if _, err := e.c.CreateRun(ctx, e.owner.ID, e.p.ID, core.RunInput{Name: "run-w", TicketIDs: ids[:2]}); err != nil {
+		t.Fatal(err)
+	}
+	// ids[2] is in progress outside any run.
+	if _, err := e.c.MoveTicket(ctx, e.owner.ID, ids[2], e.st["In progress"].ID, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	fo := e.focus(t, any_())
+	if len(fo.InFlight) != 2 {
+		t.Fatalf("groups %d, want run then status", len(fo.InFlight))
+	}
+	g := fo.InFlight[0]
+	if g.Run != "run-w" || g.Maker == "" || len(g.Cards)+g.More != 2 {
+		t.Fatalf("run group %+v", g)
+	}
+	if fo.InFlight[1].Run != "" || len(fo.InFlight[1].Cards) != 1 || fo.InFlight[1].Cards[0].Key != "VAQ-3" {
+		t.Fatalf("status group %+v", fo.InFlight[1])
+	}
+}

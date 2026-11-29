@@ -232,6 +232,9 @@ templ cardItem(k board.Card) {
 					if k.Tier != "" {
 						<span data-tier={ k.Tier } class="rounded-sm border border-line px-1 text-muted">{ TierLabel(k.Tier) }</span>
 					}
+					if k.Run != "" {
+						@runMark(k.Run)
+					}
 					for _, t := range k.Tags {
 						<span class="rounded-sm bg-accent/10 px-1 text-ink/80">{ t }</span>
 					}
@@ -258,6 +261,15 @@ templ cardItem(k board.Card) {
 			}
 		</a>
 	</li>
+}
+
+// runMark is a ticket's unmerged run on a card or row (W-R21): the run
+// glyph and its name.
+templ runMark(name string) {
+	<span data-run={ name } class="inline-flex min-w-0 items-center gap-0.5 truncate text-muted">
+		@IconClass("run", "h-3 w-3 shrink-0")
+		{ name }
+	</span>
 }
 
 // ticketRow is a ticket as one 28 px line (rowClass), for Focus's lanes
@@ -313,6 +325,9 @@ templ rowLink(k board.Card, reason string, full, claim bool) {
 				}
 				if full && k.Tier != "" {
 					<span data-tier={ k.Tier } class="rounded-sm border border-line px-1">{ TierLabel(k.Tier) }</span>
+				}
+				if full && k.Run != "" {
+					@runMark(k.Run)
 				}
 				if full {
 					for _, t := range k.Tags {

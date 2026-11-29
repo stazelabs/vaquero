@@ -267,3 +267,24 @@ func TestViewsGiveProjectTags(t *testing.T) {
 		t.Errorf("list %v %v", tags, err)
 	}
 }
+
+// TestCardRunMark: a ticket in an unmerged run carries its name; one in no
+// run carries none (W-R21).
+func TestCardRunMark(t *testing.T) {
+	e := newEnv(t)
+	a := e.ticket(t, core.TicketInput{Title: "in run"})
+	e.ticket(t, core.TicketInput{Title: "alone"})
+	if _, err := e.c.CreateRun(ctx, e.owner.ID, e.p.ID, core.RunInput{Name: "run-w", TicketIDs: []string{a.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	b := e.load(t, board.Filter{})
+	got := map[string]string{}
+	for _, c := range append(b.Active, b.Rails...) {
+		for _, k := range c.Cards {
+			got[k.Key] = k.Run
+		}
+	}
+	if got["VAQ-1"] != "run-w" || got["VAQ-2"] != "" {
+		t.Fatalf("runs %v", got)
+	}
+}

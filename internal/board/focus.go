@@ -56,6 +56,9 @@ type Focus struct {
 	// then Unclaimed (the in-progress tickets no live session claims).
 	Sessions          []NowSession
 	Review, Unclaimed []Card
+	// byStatus is the in-flight status groups with the run tickets still
+	// in them, for WithSessions.
+	byStatus []FlightGroup
 }
 
 // WithSessions puts the project's live sessions of ss into the view, and
@@ -73,7 +76,7 @@ func (fo *Focus) WithSessions(ss []NowSession) {
 			claimed[k] = true
 		}
 	}
-	for _, g := range fo.InFlight {
+	for _, g := range fo.byStatus {
 		for _, k := range append(slices.Clip(g.Cards), g.Rest...) {
 			switch {
 			case g.Status.Category == "in_review":
@@ -94,10 +97,12 @@ type Waiting struct {
 	Reason string
 }
 
-// FlightGroup is in-flight work under one header. Run is empty until runs
-// exist; until then Status names the group.
+// FlightGroup is in-flight work under one header: an unmerged run's
+// tickets (Run and its Maker, W-R21), ahead of the status groups, or one
+// status's (Run empty).
 type FlightGroup struct {
 	Run    string
+	Maker  string
 	Status gen.Status
 	Cards  []Card
 	Rest   []Card
@@ -142,6 +147,8 @@ func LoadFocus(ctx context.Context, q *gen.Queries, files readiness.Files, p gen
 		}
 	}
 	cutoff := now.Add(-DoneWindow)
+	runCards, runMaker := map[string][]Card{}, map[string]string{}
+	var runOrder []string
 	for _, c := range cols {
 		if strings.EqualFold(c.Status.Name, NeedsDecisionStatus) {
 			fo.NeedsDecision = true
@@ -160,8 +167,23 @@ func LoadFocus(ctx context.Context, q *gen.Queries, files readiness.Files, p gen
 				}
 			}
 		case "in_progress", "in_review":
+			whole := FlightGroup{Status: c.Status}
+			whole.Cards, whole.Rest, whole.More = split(c.Cards, FocusFlight)
+			fo.byStatus = append(fo.byStatus, whole)
+			var plain []Card
+			for _, k := range c.Cards {
+				if k.Run == "" {
+					plain = append(plain, k)
+					continue
+				}
+				runCards[k.Run] = append(runCards[k.Run], k)
+				if _, ok := runMaker[k.Run]; !ok {
+					runMaker[k.Run] = k.RunMaker
+					runOrder = append(runOrder, k.Run)
+				}
+			}
 			g := FlightGroup{Status: c.Status}
-			g.Cards, g.Rest, g.More = split(c.Cards, FocusFlight)
+			g.Cards, g.Rest, g.More = split(plain, FocusFlight)
 			fo.InFlight = append(fo.InFlight, g)
 		case "done":
 			for _, k := range c.Cards {
@@ -178,6 +200,19 @@ func LoadFocus(ctx context.Context, q *gen.Queries, files readiness.Files, p gen
 	slices.SortStableFunc(fo.InFlight, func(a, b FlightGroup) int {
 		return flightRank(a.Status.Category) - flightRank(b.Status.Category)
 	})
+	slices.SortStableFunc(fo.byStatus, func(a, b FlightGroup) int {
+		return flightRank(a.Status.Category) - flightRank(b.Status.Category)
+	})
+	// A run's in-flight tickets, one group each, ahead of the status groups.
+	var byRun []FlightGroup
+	for _, name := range runOrder {
+		g := FlightGroup{Run: name, Maker: runMaker[name]}
+		g.Cards, g.Rest, g.More = split(runCards[name], FocusFlight)
+		byRun = append(byRun, g)
+	}
+	fo.InFlight = append(byRun, slices.DeleteFunc(fo.InFlight, func(g FlightGroup) bool {
+		return len(g.Cards) == 0
+	})...)
 	// The rows come in board order, so a stable sort by priority keeps it
 	// within each priority.
 	byPriority := func(a, b Card) int { return priorityRank(a.Priority) - priorityRank(b.Priority) }

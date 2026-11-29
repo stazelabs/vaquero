@@ -162,7 +162,7 @@ func rowFor(onPaper bool) string {
 
 // hasCardMeta reports whether a board card has anything for its meta line.
 func hasCardMeta(k board.Card) bool {
-	return k.Ready || k.Priority > 0 || k.Tier != "" || len(k.Tags) > 0 || k.When != "" || k.ClaimedBy != "" || showAssignee(k)
+	return k.Ready || k.Priority > 0 || k.Tier != "" || k.Run != "" || len(k.Tags) > 0 || k.When != "" || k.ClaimedBy != "" || showAssignee(k)
 }
 
 // priorityMarkClass is a row's priority slot: always as wide as a glyph,

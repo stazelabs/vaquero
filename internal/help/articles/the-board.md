@@ -14,6 +14,10 @@ A project opens on Focus, which answers what's next and what just finished. It h
 
 Focus takes the same filters as the board, and a board address bookmarked before Focus existed (`/p/KEY?tag=ui`) opens Focus with its filters. The board itself is at `/p/KEY/board`. The tabs under the project name, Focus, Board and List, keep the filters as you switch. Focus updates itself like the board, and the lanes you opened stay open.
 
+## Runs on cards
+
+A ticket in an unmerged [run](/help/runs) shows the run's name with its glyph on its board card and in the list. On Focus, the In flight lane groups a run's in-flight tickets under one header, "run-w · claude · 3 tickets", ahead of the status groups; the header links the run page. A merged run's tickets are marked no more, and a ticket in no run looks as before.
+
 ## Columns and rails
 
 The board shows a project's tickets by status. Todo, in progress and in review statuses are full columns. Backlog and cancelled statuses are narrow rails at the edges: click one to open it. On a narrow screen an open rail lies over the columns instead of pushing them aside; close it with its close button, by clicking the rail again, or with esc. Done columns show the last seven days; the "older" link at the bottom opens the list view on done tickets, the older ones included.

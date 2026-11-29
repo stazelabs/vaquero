@@ -52,6 +52,12 @@ SELECT t.id, t.number, t.title, t.priority, t.status_id, t.position, t.status_ch
        coalesce(t.claim_expires_at, '') AS claim_expires_at,
        coalesce(t.claimed_by, '') AS claimant_id,
        coalesce(t.assignee_id, '') AS assignee_id,
+       -- W-R21: the ticket's unmerged run (at most one) and its maker.
+       CAST(coalesce((SELECT r.name FROM run_tickets rt JOIN runs r ON r.id = rt.run_id
+                      WHERE rt.ticket_id = t.id AND r.merged_head = ''), '') AS TEXT) AS run_name,
+       CAST(coalesce((SELECT coalesce(nullif(ma.display_name, ''), ma.name) FROM run_tickets rt
+                      JOIN runs r ON r.id = rt.run_id JOIN actors ma ON ma.id = r.created_by
+                      WHERE rt.ticket_id = t.id AND r.merged_head = ''), '') AS TEXT) AS run_maker,
        CAST(s.category = 'todo' AND t.assignee_id IS NULL AND t.claimed_by IS NULL
             AND NOT EXISTS (
                 SELECT 1 FROM ticket_links l

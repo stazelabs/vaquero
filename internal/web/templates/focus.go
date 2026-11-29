@@ -51,7 +51,7 @@ func flightEmpty(fo board.Focus) bool {
 // its status.
 func flightHeader(g board.FlightGroup) string {
 	if g.Run != "" {
-		return g.Run
+		return g.Run + " · " + g.Maker
 	}
 	return g.Status.Name
 }
@@ -129,4 +129,20 @@ func eventWords(ev *board.NowEvent) string {
 		w += " " + ev.TicketKey
 	}
 	return w
+}
+
+// ticketCount is "1 ticket" or "N tickets".
+func ticketCount(n int) string {
+	if n == 1 {
+		return "1 ticket"
+	}
+	return itoa(int64(n)) + " tickets"
+}
+
+// flightKeep names a group's "more" disclosure for app.js to keep open.
+func flightKeep(g board.FlightGroup) string {
+	if g.Run != "" {
+		return "run-" + g.Run
+	}
+	return g.Status.ID
 }

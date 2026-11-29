@@ -347,6 +347,12 @@ func buildCard(dec gen.Decision, asked []api.DecisionAsked, cd cardData, back st
 			}
 		}
 	}
+	if dec.Kind == core.DecisionApproval && dec.Subject == "merge" && dec.RunID.Valid && dec.RunID.String != "" {
+		c.RunLine, c.RunHref = dec.RunID.String, "/p/"+key+"/runs/"+dec.RunID.String
+		if dec.Head != "" {
+			c.RunLine += " · at " + dec.Head[:min(7, len(dec.Head))]
+		}
+	}
 	switch {
 	case dec.State != "answered":
 	case dec.Kind == core.DecisionRuling && dec.AnsweredBy.String == dec.AskedBy:

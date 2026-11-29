@@ -10,6 +10,9 @@ type StripCell struct {
 // StripGit is the strip's git cells once the commits are read.
 type StripGit struct {
 	Commits, Merged, Released StripCell
+	// Run is the Run cell filled: "run-w · 2 commits" (nil when the
+	// ticket is in no run, or its run is merged, which needs no git).
+	Run *StripCell
 }
 
 // StripView is the strip under the field bar. Spec and Plan are nil when
@@ -17,7 +20,12 @@ type StripGit struct {
 // Git says the git cells are drawn, as "…" until Cells fills them.
 type StripView struct {
 	Spec, Plan *StripCell
-	Git        bool
+	// Run is the ticket's newest run (W-R21): its name linking the run
+	// page, "run-w · …" while RunLazy (unmerged, with git cells to come),
+	// "run-w · merged" once merged. nil for a ticket in no run.
+	Run     *StripCell
+	RunLazy bool
+	Git     bool
 	Cells      *StripGit
 	Key        string
 	// Readiness is the Plan cell's block (Ask, Ask again); GoID the held
@@ -29,7 +37,7 @@ type StripView struct {
 // Resolve gives each filled cell its stage: done ones stay, the first open
 // one is the current stage and the rest come later.
 func (s *StripView) Resolve() {
-	cells := []*StripCell{s.Spec, s.Plan}
+	cells := []*StripCell{s.Spec, s.Plan, s.Run}
 	if s.Cells != nil {
 		cells = append(cells, &s.Cells.Commits, &s.Cells.Merged, &s.Cells.Released)
 	}
@@ -85,10 +93,28 @@ templ ticketStrip(s StripView) {
 					</dd>
 				</div>
 			}
+			@StripRunCell(s, false)
 			if s.Git {
 				@StripGitCells(s, false)
 			}
 		</dl>
+	</div>
+}
+
+// StripRunCell is #strip-run, the Run cell between Plan and Commits; it
+// draws nothing for a ticket in no run. oob draws it as an out-of-band
+// swap, beside the Commits section.
+templ StripRunCell(s StripView, oob bool) {
+	<div
+		id="strip-run"
+		class="contents"
+		if oob {
+			hx-swap-oob="true"
+		}
+	>
+		if s.Run != nil {
+			@stripCell("run", "Run", *s.Run)
+		}
 	</div>
 }
 
@@ -138,5 +164,6 @@ templ stripCell(name, label string, c StripCell) {
 // strip's git cells out of band (ruling V-R16), so git runs once.
 templ CommitsAnswer(v CommitsView, s StripView) {
 	@CommitsSection(v)
+	@StripRunCell(s, true)
 	@StripGitCells(s, true)
 }

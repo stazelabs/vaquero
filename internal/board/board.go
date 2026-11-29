@@ -40,6 +40,9 @@ type Card struct {
 	// StatusChangedAt is when the ticket last changed status, as stored;
 	// When the Focus view's day for a finished card ("today", "Mon").
 	StatusChangedAt, When string
+	// Run is the name of the ticket's unmerged run, "" for none (W-R21);
+	// RunMaker its maker, for Focus's group header.
+	Run, RunMaker string
 }
 
 // Column is one status and its cards, top to bottom.
@@ -192,6 +195,8 @@ func columns(ctx context.Context, q *gen.Queries, files readiness.Files, p gen.P
 			ClaimedBy:       r.ClaimantName,
 			ClaimExpiresAt:  r.ClaimExpiresAt,
 			ClaimantIsAgent: r.ClaimantKind == "agent",
+			Run:             r.RunName,
+			RunMaker:        r.RunMaker,
 		})
 		if workflow {
 			c.Cards[len(c.Cards)-1].Tier = r.Tier

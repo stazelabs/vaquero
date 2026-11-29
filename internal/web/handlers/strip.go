@@ -18,6 +18,11 @@ import (
 // read. It runs no git itself. rv and rd are ticketReadiness's answers.
 func stripFor(r *http.Request, d Deps, t gen.Ticket, p gen.Project, key string, refs []gen.TicketRef, planRev int64, rv *templates.ReadinessView, rd *readiness.Readiness) (*templates.StripView, error) {
 	s := &templates.StripView{Key: key, Git: p.RepoPath != "" && gitMissing(d) == ""}
+	run, err := runCell(r.Context(), d, t, p, s.Git)
+	if err != nil {
+		return nil, err
+	}
+	s.Run, s.RunLazy = run.cell, run.lazy
 	if p.Workflow == 1 {
 		s.Spec = specCell(p, refs)
 		cell, goID, err := planCell(r.Context(), d, t, planRev, rd)
@@ -25,11 +30,41 @@ func stripFor(r *http.Request, d Deps, t gen.Ticket, p gen.Project, key string, 
 			return nil, err
 		}
 		s.Plan, s.GoID, s.Readiness = cell, goID, rv
-	} else if !s.Git {
+	} else if !s.Git && s.Run == nil {
 		return nil, nil
 	}
 	s.Resolve()
 	return s, nil
+}
+
+// runInfo is a ticket's newest run for the strip.
+type runInfo struct {
+	cell   *templates.StripCell
+	lazy   bool // unmerged with git cells to fill it
+	name   string
+	branch string
+	merged bool
+}
+
+// runCell is the strip's Run cell from the database alone (W-R21): nil for
+// a ticket in no run; "run-w · merged" once merged (done); else "run-w · …"
+// when git cells will fill it, or the bare name.
+func runCell(ctx context.Context, d Deps, t gen.Ticket, p gen.Project, git bool) (runInfo, error) {
+	rows, err := d.R.ListTicketRuns(ctx, []string{t.ID})
+	if err != nil || len(rows) == 0 {
+		return runInfo{}, err
+	}
+	r := rows[0]
+	ri := runInfo{name: r.Name, branch: r.Branch, merged: r.Merged != 0}
+	c := &templates.StripCell{Value: r.Name, Href: "/p/" + p.Key + "/runs/" + r.Name, Stage: "open"}
+	switch {
+	case ri.merged:
+		c.Value, c.Stage = r.Name+" · merged", "done"
+	case git:
+		c.Value, ri.lazy = r.Name+" · …", true
+	}
+	ri.cell = c
+	return ri, nil
 }
 
 // specCell names the first spec, requirement or design file the ticket

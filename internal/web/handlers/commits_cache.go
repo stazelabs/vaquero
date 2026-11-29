@@ -2,12 +2,15 @@ package handlers
 
 import (
 	"context"
+	"errors"
+	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/stazelabs/vaquero/internal/api"
 	"github.com/stazelabs/vaquero/internal/db/gen"
 	"github.com/stazelabs/vaquero/internal/gitread"
+	"github.com/stazelabs/vaquero/internal/web/templates"
 )
 
 // maxCachedCommits bounds the commits cache; past it the cache starts
@@ -23,11 +26,14 @@ const maxCachedCommits = 512
 type CommitsCache struct {
 	mu sync.Mutex
 	m  map[string]commitsEntry
+	// runs is a run's commit count past main by repo, branch, the branch's
+	// head and main's head (W-R21): the cache key gains the branch head.
+	runs map[string]int
 }
 
 // NewCommitsCache is an empty cache.
 func NewCommitsCache() *CommitsCache {
-	return &CommitsCache{m: map[string]commitsEntry{}}
+	return &CommitsCache{m: map[string]commitsEntry{}, runs: map[string]int{}}
 }
 
 type commitsEntry struct {
@@ -83,4 +89,52 @@ func commitsFor(ctx context.Context, d Deps, repo *gitread.Repo, t gen.Ticket, p
 		c.mu.Unlock()
 	}
 	return tc, rm, nil
+}
+
+// runCommitsCell is the strip's Run cell for an unmerged run: "run-w · N
+// commits" past main, "run-w · —" when the branch can't be read. One
+// BranchHead, then BranchCommits only while the branch head or main's
+// moved since the count was kept.
+func runCommitsCell(ctx context.Context, d Deps, repo *gitread.Repo, run runInfo) *templates.StripCell {
+	c := &templates.StripCell{Value: run.name + " · —", Stage: "open"}
+	head, err := repo.BranchHead(ctx, run.branch)
+	if errors.Is(err, gitread.ErrNoRev) {
+		c.Value = run.name + " · 0 commits"
+		return c
+	}
+	if err != nil {
+		return c
+	}
+	main, err := repo.Head(ctx)
+	if err != nil {
+		return c
+	}
+	id := repo.Path + "\x00" + run.branch + "\x00" + head + "\x00" + main
+	n, ok := -1, false
+	if cc := d.Commits; cc != nil {
+		cc.mu.Lock()
+		n, ok = cc.runs[id]
+		cc.mu.Unlock()
+	}
+	if !ok {
+		cs, err := repo.BranchCommits(ctx, run.branch, maxRunBranchLog)
+		if err != nil {
+			return c
+		}
+		n = len(cs)
+		if cc := d.Commits; cc != nil && ctx.Err() == nil {
+			cc.mu.Lock()
+			if len(cc.runs) >= maxCachedCommits {
+				clear(cc.runs)
+			}
+			cc.runs[id] = n
+			cc.mu.Unlock()
+		}
+	}
+	word := strconv.Itoa(n) + " commits"
+	if n == 1 {
+		word = "1 commit"
+	}
+	c.Value = run.name + " · " + word
+	return c
 }

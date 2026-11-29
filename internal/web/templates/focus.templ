@@ -132,15 +132,22 @@ templ flightLane(fo board.Focus) {
 		}
 		for _, g := range fo.InFlight {
 			if len(g.Cards) > 0 {
-				<h3 class="mb-1 mt-3 flex items-center gap-1.5 px-1 text-xs text-muted first-of-type:mt-0">
-					<span class={ categoryTint(g.Status.Category) }>
-						@IconClass(CategoryIcon(g.Status.Category), "h-3.5 w-3.5 shrink-0")
-					</span>
-					{ flightHeader(g) } · { itoa(int64(len(g.Cards) + g.More)) }
-				</h3>
+				if g.Run != "" {
+					<h3 data-run-group={ g.Run } class="mb-1 mt-3 flex min-w-0 items-center gap-1.5 px-1 text-xs text-muted first-of-type:mt-0">
+						@IconClass("run", "h-3.5 w-3.5 shrink-0")
+						<a href={ templ.SafeURL("/p/" + fo.Project.Key + "/runs/" + g.Run) } class="truncate hover:text-accent">{ flightHeader(g) } · { ticketCount(len(g.Cards) + g.More) }</a>
+					</h3>
+				} else {
+					<h3 class="mb-1 mt-3 flex items-center gap-1.5 px-1 text-xs text-muted first-of-type:mt-0">
+						<span class={ categoryTint(g.Status.Category) }>
+							@IconClass(CategoryIcon(g.Status.Category), "h-3.5 w-3.5 shrink-0")
+						</span>
+						{ flightHeader(g) } · { itoa(int64(len(g.Cards) + g.More)) }
+					</h3>
+				}
 				@focusCards(g.Cards)
 				if g.More > 0 {
-					<details data-keep={ "flight-" + g.Status.ID } class="mt-2">
+					<details data-keep={ "flight-" + flightKeep(g) } class="mt-2">
 						<summary class={ moreClass }>{ itoa(int64(g.More)) } more</summary>
 						<div class="mt-2">
 							@focusCards(g.Rest)

@@ -22,7 +22,10 @@ type DecisionCardView struct {
 	// Covers is what approving a plan approval covers, as asked; PlanKey
 	// the ticket whose plan Show plan opens ("" for none).
 	Covers, PlanKey string
-	Tickets         []TicketRef
+	// RunLine is a merge approval's run and its pinned head, "run-w · at
+	// 1a2b3c4", linking RunHref (W-R21); "" for any other decision.
+	RunLine, RunHref string
+	Tickets          []TicketRef
 	// Error is core's refusal of the last answer, shown under the buttons.
 	Error string
 	// Answered says how an answered decision was answered, or a ruling's

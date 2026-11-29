@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/stazelabs/vaquero/internal/db/gen"
 	"github.com/stazelabs/vaquero/internal/markdown"
@@ -170,6 +171,14 @@ func loadCommits(ctx context.Context, d Deps, t gen.Ticket, p gen.Project) (temp
 	if tc.Released != "" {
 		g.Released = templates.StripCell{Value: tc.Released, Href: "#commits", Stage: "done"}
 	}
+	run, err := runCell(ctx, d, t, p, true)
+	if err != nil {
+		return v, nil, err
+	}
+	if run.lazy {
+		g.Run = runCommitsCell(ctx, d, repo, run)
+		g.Run.Href = run.cell.Href
+	}
 	return v, g, nil
 }
 
@@ -211,6 +220,11 @@ func commitsStrip(r *http.Request, d Deps, t gen.Ticket, p gen.Project, key stri
 		g = &templates.StripGit{Commits: dash, Merged: dash, Released: dash}
 	}
 	s.Git, s.Cells = true, g
+	if g.Run != nil {
+		s.Run, s.RunLazy = g.Run, false
+	} else if s.RunLazy {
+		s.Run.Value, s.RunLazy = strings.TrimSuffix(s.Run.Value, "…")+"—", false
+	}
 	s.Resolve()
 	return s, nil
 }
