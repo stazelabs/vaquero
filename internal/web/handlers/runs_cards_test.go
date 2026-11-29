@@ -1,6 +1,7 @@
 package handlers_test
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/stazelabs/vaquero/internal/api"
@@ -71,6 +72,19 @@ func TestStripRunCell(t *testing.T) {
 	markMerged(t, e, "run-m")
 	contains(t, stripOf(t, c.Get("/t/VAQ-1").Body), "run-m · merged")
 	contains(t, c.Get("/t/VAQ-1/commits").Body, "run-m · merged")
+}
+
+// The strip's count stops at 100 and says so: "100+ commits" past it.
+func TestStripRunCellCapped(t *testing.T) {
+	_, c, tok, repo := runsWorld(t)
+	makeRun(t, c, tok, "run-m")
+	repo.Checkout("run-m")
+	for i := range 100 {
+		repo.WriteCommit("n.txt", strconv.Itoa(i), "step "+strconv.Itoa(i))
+	}
+	repo.Checkout("main")
+	body := c.Get("/t/VAQ-1/commits").Body
+	contains(t, body, "run-m · 100+ commits")
 }
 
 // W-R21: a merge approval's card names the run and its pinned head.

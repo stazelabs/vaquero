@@ -92,7 +92,8 @@ func commitsFor(ctx context.Context, d Deps, repo *gitread.Repo, t gen.Ticket, p
 }
 
 // runCommitsCell is the strip's Run cell for an unmerged run: "run-w · N
-// commits" past main, "run-w · —" when the branch can't be read. One
+// commits" past main ("100+ commits" past maxRunBranchLog), "run-w · —"
+// when the branch can't be read. One
 // BranchHead, then BranchCommits only while the branch head or main's
 // moved since the count was kept.
 func runCommitsCell(ctx context.Context, d Deps, repo *gitread.Repo, run runInfo) *templates.StripCell {
@@ -117,7 +118,7 @@ func runCommitsCell(ctx context.Context, d Deps, repo *gitread.Repo, run runInfo
 		cc.mu.Unlock()
 	}
 	if !ok {
-		cs, err := repo.BranchCommits(ctx, run.branch, maxRunBranchLog)
+		cs, err := repo.BranchCommits(ctx, run.branch, maxRunBranchLog+1)
 		if err != nil {
 			return c
 		}
@@ -132,8 +133,11 @@ func runCommitsCell(ctx context.Context, d Deps, repo *gitread.Repo, run runInfo
 		}
 	}
 	word := strconv.Itoa(n) + " commits"
-	if n == 1 {
+	switch {
+	case n == 1:
 		word = "1 commit"
+	case n > maxRunBranchLog:
+		word = strconv.Itoa(maxRunBranchLog) + "+ commits"
 	}
 	c.Value = run.name + " · " + word
 	return c
