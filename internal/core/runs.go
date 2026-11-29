@@ -148,9 +148,10 @@ func (c *Core) CreateRun(ctx context.Context, by, projectID string, in RunInput)
 // branch changes nothing, and a patch that changes nothing writes nothing.
 // Added tickets move as joining does in CreateRun. Refused: any change to a
 // merged run or to a run of an archived project, any change while a merge
-// approval on the run is open or its latest answered one is an unheld
-// Approve the sweep hasn't followed ("Withdraw run-w's merge approval
-// first.", on branch or tickets, W-R27, W-R32), a branch another unmerged run is on, more
+// approval on the run is open ("Withdraw run-w's merge approval first.")
+// or its latest answered one is an unheld Approve the sweep hasn't
+// followed ("run-w's merge is approved; it can't change until the merge is
+// in main."), on branch or tickets (W-R27, W-R32, W-R33), a branch another unmerged run is on, more
 // than MaxRunTickets, and the tickets joinable refuses. One run.updated
 // event naming the tickets added and removed.
 func (c *Core) UpdateRun(ctx context.Context, by, runID string, patch RunPatch) (gen.Run, error) {
@@ -297,17 +298,17 @@ func branchFree(ctx context.Context, q *gen.Queries, projectID, runID, branch st
 }
 
 // noOpenMerge refuses, on field, while a merge approval on the run is open
-// (W-R27), and while its latest answered one is an unheld Approve with a
-// head the sweep hasn't followed yet (W-R32): the run that merges is the
-// run that was approved.
+// ("Withdraw run-w's merge approval first.", W-R27), and while its latest
+// answered one is an unheld Approve with a head the sweep hasn't followed
+// yet ("run-w's merge is approved; it can't change until the merge is in
+// main.", W-R32, W-R33): the run that merges is the run that was approved.
 func noOpenMerge(ctx context.Context, q *gen.Queries, r gen.Run, field string) error {
-	refused := invalid(field, "Withdraw "+r.Name+"'s merge approval first.")
 	n, err := q.CountOpenRunMerges(ctx, gen.CountOpenRunMergesParams{ProjectID: r.ProjectID, Name: r.Name})
 	if err != nil {
 		return fmt.Errorf("count open merges: %w", err)
 	}
 	if n > 0 {
-		return refused
+		return invalid(field, "Withdraw "+r.Name+"'s merge approval first.")
 	}
 	if r.MergedHead != "" {
 		return nil
@@ -317,7 +318,7 @@ func noOpenMerge(ctx context.Context, q *gen.Queries, r gen.Run, field string) e
 		return fmt.Errorf("run approved: %w", err)
 	}
 	if approved != 0 {
-		return refused
+		return invalid(field, r.Name+"'s merge is approved; it can't change until the merge is in main.")
 	}
 	return nil
 }

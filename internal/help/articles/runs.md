@@ -35,7 +35,7 @@ A run's tickets follow it:
 
 ## Merge and release approvals
 
-A merge approval names one run (`run`). It pins the run's branch head when it is asked, and an Approve is refused if the branch moved or can't be read since ("run-w's branch moved since this was asked; ask again."). While it is open, and once it is approved until Vaquero records the merge, the run's tickets and branch can't change, and the run can't be removed ("Withdraw run-w's merge approval first."); after Request changes they can. Only the Approve option approves: typed text that reads Approve is refused with "Choose Approve."
+A merge approval names one run (`run`). It pins the run's branch head when it is asked, and an Approve is refused if the branch moved or can't be read since ("run-w's branch moved since this was asked; ask again."). While it is open, and once it is approved until Vaquero records the merge, the run's tickets and branch can't change, and the run can't be removed: "Withdraw run-w's merge approval first." while it is open, "run-w's merge is approved; it can't change until the merge is in main." once approved. After Request changes they can. Only the Approve option approves: typed text that reads Approve is refused with "Choose Approve."
 
 A release approval names a version tag (`tag`, such as v0.1.11) and the merged runs it covers (`runs`, 1 to 50). It pins each run's merged commit. Vaquero reads the tag from the repository once you have made it with your release steps; a tag that points before a run's merge leaves the run Merged.
 

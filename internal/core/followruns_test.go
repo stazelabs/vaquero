@@ -218,7 +218,7 @@ func TestApprovedRunHeldUntilFollowed(t *testing.T) {
 	branchOn(t, c, f, "other")
 	approveMerge(t, c, f, "run-w")
 	snap := snapshot(t, d)
-	const held = "Withdraw run-w's merge approval first."
+	const held = "run-w's merge is approved; it can't change until the merge is in main."
 	_, err := c.UpdateRun(bg, f.Owner.ID, w.ID, core.RunPatch{Add: []string{f.T2.ID}})
 	fieldErr(t, err, "tickets", held)
 	_, err = c.UpdateRun(bg, f.Owner.ID, w.ID, core.RunPatch{Remove: []string{f.T1.ID}})
