@@ -1,6 +1,7 @@
 package handlers_test
 
 import (
+	"html"
 	"net/url"
 	"testing"
 
@@ -35,7 +36,7 @@ func TestRefAddWeb(t *testing.T) {
 	// A repo path with no repo set is refused under Target, the form open.
 	before := eventCount(t, e)
 	r = c.PostHX("/t/VAQ-1/refs", url.Values{"kind": {"design"}, "target": {"docs/a.md"}, "anchor": {"top"}})
-	contains(t, r.Body, `aria-invalid="true"`, `<details data-ref-add open`)
+	contains(t, html.UnescapeString(r.Body), "Set the project's repository first.", `aria-invalid="true"`, `<details data-ref-add open`)
 	if eventCount(t, e) != before {
 		t.Fatal("a refused reference wrote an event")
 	}

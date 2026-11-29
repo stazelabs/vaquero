@@ -89,6 +89,28 @@ func TestPlanSaveWeb(t *testing.T) {
 	contains(t, r.Body, "revision 4 is shown", "Late.", "<html")
 }
 
+// A first plan written from a page opened before anyone else wrote one
+// (base 0 while a plan exists) is refused like any stale save: the note,
+// the plan now, the typed text kept and the base at the current revision.
+func TestPlanSaveWebStaleFromNone(t *testing.T) {
+	e := webtest.New(t)
+	tk := ticket(t, e, project(t, e), core.TicketInput{Title: "Plan me"})
+	for i, body := range []string{"Theirs, one.", "Theirs, two."} {
+		if _, err := e.Deps.Core.SavePlan(bg, e.Deps.Actor.ID, tk.ID, body, int64(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := eventCount(t, e)
+	r := e.Client().PostHX("/t/VAQ-1/plan", url.Values{"body": {"Mine, from nothing."}, "base": {"0"}})
+	if r.Status != 200 {
+		t.Fatalf("%d %s", r.Status, r.Body)
+	}
+	contains(t, r.Body, stalePlan, "Theirs, two.", "Mine, from nothing.", `name="base" value="2"`, `data-plan-form`, `role="alert"`)
+	if eventCount(t, e) != before {
+		t.Fatal("a stale save wrote an event")
+	}
+}
+
 // TestPlanSaveWebWorkflowOff: plans exist whatever the workflow, so the
 // editor works with it off.
 func TestPlanSaveWebWorkflowOff(t *testing.T) {
