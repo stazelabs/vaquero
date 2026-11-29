@@ -288,3 +288,32 @@ func TestCardRunMark(t *testing.T) {
 		t.Fatalf("runs %v", got)
 	}
 }
+
+// TestStatusFilter: the list keeps only that status's group; Focus and the
+// board drop the filter, as they drop the category; another project's id
+// matches nothing.
+func TestStatusFilter(t *testing.T) {
+	e := newEnv(t)
+	e.ticket(t, core.TicketInput{Title: "reviewing", StatusID: e.st["In review"].ID})
+	e.ticket(t, core.TicketInput{Title: "todo one"})
+	f := any_().With("status", e.st["In review"].ID)
+	list, _, err := board.LoadList(ctx, e.d.RQ, nil, e.p, e.owner, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Status.Name != "In review" || len(list[0].Cards) != 1 {
+		t.Fatalf("list: %v", names(list))
+	}
+	b := e.load(t, f)
+	if b.Filter.Status != "" || len(b.Active) < 2 {
+		t.Fatalf("board kept it: %+v", b.Filter)
+	}
+	fo, err := board.LoadFocus(ctx, e.d.RQ, nil, e.p, e.owner, f, e.now)
+	if err != nil || fo.Filter.Status != "" {
+		t.Fatalf("focus kept it: %+v %v", fo.Filter, err)
+	}
+	list, _, err = board.LoadList(ctx, e.d.RQ, nil, e.p, e.owner, any_().With("status", "01OTHERPROJECTSTATUS"))
+	if err != nil || len(list) != 0 {
+		t.Fatalf("other id: %v %v", names(list), err)
+	}
+}

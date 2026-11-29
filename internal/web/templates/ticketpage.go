@@ -1,9 +1,12 @@
 package templates
 
 import (
+	"net/url"
 	"strconv"
 
 	"github.com/a-h/templ"
+
+	"github.com/stazelabs/vaquero/internal/board"
 )
 
 // The ticket page's parts (VAQ-173): the field bar's labels and chips, and
@@ -138,3 +141,13 @@ func refTargetNote(repoPath string) string {
 // line, References and Links. They ride on the head's one request (V-R13),
 // and the busy rule holds the head while any of them is in use (app.js).
 const headOOB = "#tab-plan-n,#plan-heading,#tab-references-n,#tab-links-n,#tab-comments-n,#tab-work-log-n,#tab-history-n,#latest-work,#work-log-part,#ref-part,#links-part"
+
+// listHref is the project's list filtered to one value of a field (AA-R8):
+// status (an id), assignee (an actor id), milestone (an id) or tag (a
+// name). An empty value, an unset field, has none.
+func listHref(v TicketView, key, value string) string {
+	if value == "" {
+		return ""
+	}
+	return FilterHref("/p/"+v.Project.Key+"/list", board.ParseFilter(url.Values{}).With(key, value))
+}

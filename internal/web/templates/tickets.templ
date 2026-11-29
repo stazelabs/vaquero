@@ -388,7 +388,7 @@ templ moveToProject(v TicketView) {
 templ fieldBar(v TicketView) {
 	<dl data-field-bar class="relative mt-3 flex flex-wrap items-start gap-x-4 gap-y-2">
 		@barField("Status") {
-			@fieldMenu(v, "status", "Status", v.Choices.Statuses, v.Ticket.StatusID) {
+			@fieldMenu(v, "status", "Status", v.Choices.Statuses, v.Ticket.StatusID, listHref(v, "status", v.Ticket.StatusID), "All in "+v.Status.Name+" →") {
 				<span class={ fieldChip + " border-accent font-semibold text-accent" }>
 					@IconClass(CategoryIcon(v.Status.Category), "h-3.5 w-3.5 shrink-0")
 					{ v.Status.Name }
@@ -396,7 +396,7 @@ templ fieldBar(v TicketView) {
 			}
 		}
 		@barField("Priority") {
-			@fieldMenu(v, "priority", "Priority", PriorityOptions(), strconv.FormatInt(v.Ticket.Priority, 10)) {
+			@fieldMenu(v, "priority", "Priority", PriorityOptions(), strconv.FormatInt(v.Ticket.Priority, 10), "", "") {
 				if v.Ticket.Priority == 0 {
 					@unsetChip("Priority")
 				} else {
@@ -410,7 +410,7 @@ templ fieldBar(v TicketView) {
 			}
 		}
 		@barField("Assignee") {
-			@fieldMenu(v, "assignee", "Assignee", v.Choices.Assignees, v.AssigneeID) {
+			@fieldMenu(v, "assignee", "Assignee", v.Choices.Assignees, v.AssigneeID, listHref(v, "assignee", v.AssigneeID), "All assigned to "+v.Assignee+" →") {
 				if v.AssigneeID != "" {
 					<span data-assignee={ v.Assignee } class={ fieldChip + " border-line text-ink" }>
 						@Avatar(ActorOf(ctx, v.AssigneeID, v.Assignee), "sm")
@@ -445,7 +445,7 @@ templ fieldBar(v TicketView) {
 			}
 		}
 		@barField("Milestone") {
-			@fieldMenu(v, "milestone", "Milestone", v.Choices.Milestones, v.Ticket.MilestoneID.String) {
+			@fieldMenu(v, "milestone", "Milestone", v.Choices.Milestones, v.Ticket.MilestoneID.String, listHref(v, "milestone", v.Ticket.MilestoneID.String), "All in "+v.Milestone+" →") {
 				if v.Milestone != "" {
 					<span class={ fieldChip + " border-line text-ink" }>
 						<span class="text-muted">
@@ -463,7 +463,7 @@ templ fieldBar(v TicketView) {
 			<dd class="flex flex-wrap items-center gap-1">
 				for _, t := range v.Tags {
 					<span class={ fieldChip + " border-line pr-0.5 text-ink/80" }>
-						{ t }
+						<a href={ templ.SafeURL(listHref(v, "tag", t)) } title={ "All tagged " + t } class="rounded-sm hover:text-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50">{ t }</a>
 						@fieldForm(v, "", false) {
 							<button type="submit" name="remove_tag" value={ t } aria-label={ "Remove tag " + t } class="inline-flex h-4 w-4 items-center justify-center rounded-sm text-muted hover:text-danger focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50">
 								@IconClass("close", "h-3 w-3")
@@ -484,7 +484,7 @@ templ fieldBar(v TicketView) {
 			<div data-tier class="min-w-0">
 				<dt class={ fieldLabel }>Tier</dt>
 				<dd>
-					@fieldMenu(v, "tier", "Tier", TierOptions(), v.Ticket.Tier) {
+					@fieldMenu(v, "tier", "Tier", TierOptions(), v.Ticket.Tier, "", "") {
 						if v.Ticket.Tier == "" {
 							@unsetChip("Tier")
 						} else {
@@ -516,8 +516,10 @@ templ barField(label string) {
 // fieldMenu is a chip that opens a menu of choices (the filter menus'
 // behaviour: one open at a time, Escape or a click outside closes it).
 // Each choice is a submit button; the current one is marked. The tier's
-// menu also holds the model, with the workflow on.
-templ fieldMenu(v TicketView, name, label string, opts []Option, current string) {
+// menu also holds the model, with the workflow on. A set field's menu ends
+// with a link to the list filtered to its value (listLink, "" for none,
+// AA-R8), outside the form so Enter on it follows the link.
+templ fieldMenu(v TicketView, name, label string, opts []Option, current, listLink, listLabel string) {
 	<details data-menu={ "field-" + name } data-field={ name } class="lg:relative">
 		<summary
 			class="inline-flex max-w-full min-w-0 cursor-pointer list-none rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 [&::-webkit-details-marker]:hidden"
@@ -542,6 +544,9 @@ templ fieldMenu(v TicketView, name, label string, opts []Option, current string)
 						</li>
 					}
 				</ul>
+			}
+			if listLink != "" {
+				<a href={ templ.SafeURL(listLink) } data-menu-list class={ menuItemClass(false) + " mt-1 border-t border-line" }>{ listLabel }</a>
 			}
 			if name == "tier" {
 				@fieldForm(v, "", false) {

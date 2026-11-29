@@ -473,3 +473,42 @@ func TestFieldBarMenus(t *testing.T) {
 	)
 	lacks(t, page, "Edit ticket", `href="/t/VAQ-1/edit"`)
 }
+
+// TestFieldBarListLinks: each set field's menu ends with a link to the list
+// filtered to its value, a tag's name links the list too, an unset field has
+// none, and Parent keeps "Open VAQ-1" (AA-R8).
+func TestFieldBarListLinks(t *testing.T) {
+	e := webtest.New(t)
+	p := project(t, e)
+	m, err := e.Deps.Core.CreateMilestone(bg, e.Deps.Actor.ID, p.ID, core.MilestoneInput{Name: "Beta"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := ticket(t, e, p, core.TicketInput{Title: "Parent"})
+	tk := ticket(t, e, p, core.TicketInput{Title: "Child", ParentID: parent.ID, MilestoneID: m.ID, AssigneeID: e.Deps.Actor.ID, Tags: []string{"ui"}})
+	_ = tk
+	bare := ticket(t, e, p, core.TicketInput{Title: "Bare"})
+	_ = bare
+	c := e.Client()
+	body := c.Get("/t/VAQ-2").Body
+	st := statusID(t, e, "Todo")
+	contains(t, body,
+		`href="/p/VAQ/list?status=`+st+`"`, "All in Todo →",
+		`href="/p/VAQ/list?assignee=`+e.Deps.Actor.ID+`"`, "All assigned to ",
+		`href="/p/VAQ/list?milestone=`+m.ID+`"`, "All in Beta →",
+		`href="/p/VAQ/list?tag=ui"`, `title="All tagged ui"`, `aria-label="Remove tag ui"`,
+		"Open VAQ-1", "data-menu-list")
+	// Priority and tier get no list link.
+	if n := strings.Count(body, "data-menu-list"); n != 3 {
+		t.Fatalf("%d list links, want 3 (status, assignee, milestone)", n)
+	}
+	// A ticket with none of them offers only the status link.
+	bareBody := c.Get("/t/VAQ-3").Body
+	if n := strings.Count(bareBody, "data-menu-list"); n != 1 {
+		t.Fatalf("bare ticket: %d list links", n)
+	}
+	lacks(t, bareBody, "All assigned to", "All in Beta")
+	// The part a chip save answers carries them too.
+	r := fields(t, e, c, "VAQ-3", url.Values{"tags": {"api"}})
+	contains(t, r.Body, `href="/p/VAQ/list?tag=api"`)
+}

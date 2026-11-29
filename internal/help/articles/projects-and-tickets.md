@@ -61,7 +61,8 @@ A tab is in the page's address: `/t/VAQ-12#plan` opens the Plan tab, and choosin
 
 Every field is changed in place on the ticket's page; there is no edit form.
 
-- **Status, Priority, Assignee, Milestone** and, with the workflow on, **Tier**: click the chip to open its menu and choose. The choice saves at once. The tier's menu also holds the model.
+- **Status, Priority, Assignee, Milestone** and, with the workflow on, **Tier**: click the chip to open its menu and choose. The choice saves at once. The tier's menu also holds the model. When Status, Assignee or Milestone is set, its menu ends with a link to the list filtered to that value ("All in Todo →", "All assigned to Ada →", "All in Beta →"); Tab reaches it and Enter follows it. Priority and Tier have none.
+- **Tags:** each tag's name links to the list filtered by it ("All tagged ui"); the × beside it removes the tag.
 - **Parent:** click the chip and type a key, or a number for a ticket of the same project; Vaquero suggests this project's tickets as you type. Enter saves, Escape closes the box and puts back what it held. Remove parent clears it.
 - **Tags:** type one or more names, separated by commas, and press Enter to add them; a name the project already has keeps its spelling, so `UI` adds `ui`. The × on a tag removes it.
 - **Title:** click it, or press Enter on it, to change it. Enter saves, Escape puts it back.

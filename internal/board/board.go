@@ -92,9 +92,10 @@ type Board struct {
 func isRail(category string) bool { return category == "backlog" || category == "cancelled" }
 
 // Load builds the board as of now. The board has no category filter (its
-// columns are the categories), so f.Category is ignored and dropped.
+// columns are the categories), so f.Category and f.Status are ignored and
+// dropped.
 func Load(ctx context.Context, q *gen.Queries, files readiness.Files, p gen.Project, owner gen.Actor, f Filter, now time.Time) (Board, error) {
-	f.Category = ""
+	f.Category, f.Status = "", ""
 	cols, tags, err := columns(ctx, q, files, p, owner, f, now)
 	if err != nil {
 		return Board{}, err
@@ -175,6 +176,9 @@ func columns(ctx context.Context, q *gen.Queries, files readiness.Files, p gen.P
 	slices.Sort(names)
 	if f.Category != "" {
 		statuses = slices.DeleteFunc(statuses, func(s gen.Status) bool { return s.Category != f.Category })
+	}
+	if f.Status != "" {
+		statuses = slices.DeleteFunc(statuses, func(s gen.Status) bool { return s.ID != f.Status })
 	}
 	cols := make([]Column, len(statuses))
 	index := map[string]int{}

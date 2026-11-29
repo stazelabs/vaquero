@@ -230,3 +230,31 @@ func TestMoveWithStaleNeighbourKeys(t *testing.T) {
 		}
 	}
 }
+
+// TestListStatusFilter: ?status= keeps one status's group, opened, with a
+// removable "Status: name" chip; another project's id matches nothing (AA-R8).
+func TestListStatusFilter(t *testing.T) {
+	e := webtest.New(t)
+	p := project(t, e)
+	ticket(t, e, p, core.TicketInput{Title: "under review", StatusID: statusID(t, e, "In review")})
+	ticket(t, e, p, core.TicketInput{Title: "plain todo"})
+	ticket(t, e, p, core.TicketInput{Title: "finished", StatusID: statusID(t, e, "Done")})
+	c := e.Client()
+	id := statusID(t, e, "In review")
+	body := c.Get("/p/VAQ/list?status=" + id).Body
+	contains(t, body, "under review", "Status: In review", `href="/p/VAQ/list"`)
+	lacks(t, body, "plain todo", "finished")
+	// A done group named by status opens, as with a category.
+	done := c.Get("/p/VAQ/list?status=" + statusID(t, e, "Done")).Body
+	contains(t, done, "finished", "Status: Done")
+	if !strings.Contains(done, "data-list-group") || strings.Contains(done, "plain todo") {
+		t.Fatal("wrong groups")
+	}
+	// Focus and the board ignore it.
+	contains(t, c.Get("/p/VAQ/board?status="+id).Body, "plain todo")
+	lacks(t, c.Get("/p/VAQ/board?status="+id).Body, "Status: In review")
+	contains(t, c.Get("/p/VAQ/?status="+id).Body, "plain todo")
+	// An id that isn't the project's matches nothing.
+	other := c.Get("/p/VAQ/list?status=01JNOTAPROJECTSTATUS000000").Body
+	lacks(t, other, "under review", "plain todo", "finished")
+}

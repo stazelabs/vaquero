@@ -113,11 +113,11 @@ type FlightGroup struct {
 const NeedsDecisionStatus = "Needs decision"
 
 // LoadFocus builds the Focus view as of now, narrowed by f as the board
-// is (f.Category is ignored and dropped). With f.Mine, Next is the
+// is (f.Category and f.Status are ignored and dropped). With f.Mine, Next is the
 // owner's todo tickets, then the ready ones (ruling M-R2): the ready ones
 // are unassigned, so they are read without Mine, and nothing waits.
 func LoadFocus(ctx context.Context, q *gen.Queries, files readiness.Files, p gen.Project, owner gen.Actor, f Filter, now time.Time) (Focus, error) {
-	f.Category = ""
+	f.Category, f.Status = "", ""
 	cols, tags, err := columns(ctx, q, files, p, owner, f, time.Time{})
 	if err != nil {
 		return Focus{}, err
