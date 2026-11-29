@@ -54,11 +54,16 @@ func typed(v TicketView, name, def string) string {
 // typedOr is a type-ahead box's value: what was typed, else the parent's
 // key for the parent box; the tag box starts empty.
 func typedOr(v TicketView, name string) string {
-	def := ""
+	return typed(v, name, typeAheadCurrent(v, name))
+}
+
+// typeAheadCurrent is the box's value with nothing typed: the parent's key, or
+// "" for tags. app.js puts it back when the menu closes (VAQ-255).
+func typeAheadCurrent(v TicketView, name string) string {
 	if name == "parent" && v.Parent != nil {
-		def = v.Parent.Key
+		return v.Parent.Key
 	}
-	return typed(v, name, def)
+	return ""
 }
 
 // hookAttrs is the bare attribute that names a form for app.js.

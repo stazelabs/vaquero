@@ -580,6 +580,7 @@ templ typeAhead(v TicketView, name, label, list, placeholder string) {
 						name={ name }
 						type="text"
 						value={ typedOr(v, name) }
+						data-current={ typeAheadCurrent(v, name) }
 						placeholder={ placeholder }
 						autocomplete="off"
 						list={ list }

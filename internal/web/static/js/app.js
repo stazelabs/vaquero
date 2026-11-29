@@ -1033,6 +1033,7 @@ window.vqFocusTarget = function (card) {
     var d = ev.target;
     if (d.matches && d.matches("details[data-menu]") && !d.open) {
       d.querySelectorAll("form").forEach(function (f) { f.reset(); });
+      d.querySelectorAll("[data-current]").forEach(function (i) { i.value = i.dataset.current; });
     }
   }, true);
   document.addEventListener("click", function (ev) {
