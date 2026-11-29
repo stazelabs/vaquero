@@ -3,6 +3,8 @@ package gitread_test
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -793,5 +795,21 @@ func TestRefStamp(t *testing.T) {
 	r.Tag("v1.1.0")
 	if w.RefStamp() == before {
 		t.Fatal("a tag left the worktree's stamp")
+	}
+}
+
+// RefStamp reads at most a path's worth of a commondir file: an oversized
+// one (a repo's files are untrusted) is ignored, and the stamp is the git
+// directory's own.
+func TestRefStampOversizedCommondir(t *testing.T) {
+	r := gittest.Repo(t)
+	r.WriteCommit("a", "1", "one")
+	_, g := open(t, r)
+	before := g.RefStamp()
+	if err := os.WriteFile(filepath.Join(r.Dir, ".git", "commondir"), []byte(strings.Repeat("x", 1<<20)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.RefStamp(); got != before {
+		t.Fatalf("an oversized commondir was followed: %q, was %q", got, before)
 	}
 }

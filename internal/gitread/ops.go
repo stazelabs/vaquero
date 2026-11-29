@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	pathpkg "path"
 	"path/filepath"
@@ -885,6 +886,25 @@ func (g *Repo) RemoteURL(ctx context.Context) (string, error) {
 	return DisplayURL(u), err
 }
 
+// maxCommondir bounds the read of a worktree's commondir file, which
+// names one path: a longer file is ignored.
+const maxCommondir = 4096
+
+// readCommondir is the path a git directory's commondir file names, ""
+// when there is none, it can't be read, or it is longer than maxCommondir.
+func readCommondir(gitDir string) string {
+	f, err := os.Open(filepath.Join(gitDir, "commondir"))
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxCommondir+1))
+	if err != nil || len(b) > maxCommondir {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
 // RefStamp changes when the repo's tags or its remote's branches may have
 // changed (a tag made, a push, a fetch, refs packed), read without running
 // git: the modification times and sizes of the refs/tags and
@@ -898,13 +918,11 @@ func (g *Repo) RefStamp() string {
 		return ""
 	}
 	common := g.gitDir
-	if b, err := os.ReadFile(filepath.Join(g.gitDir, "commondir")); err == nil {
-		if c := strings.TrimSpace(string(b)); c != "" {
-			if !filepath.IsAbs(c) {
-				c = filepath.Join(g.gitDir, c)
-			}
-			common = filepath.Clean(c)
+	if c := readCommondir(g.gitDir); c != "" {
+		if !filepath.IsAbs(c) {
+			c = filepath.Join(g.gitDir, c)
 		}
+		common = filepath.Clean(c)
 	}
 	paths := []string{"packed-refs", "refs/tags", "reftable/tables.list"}
 	if g.Remote != "" {
