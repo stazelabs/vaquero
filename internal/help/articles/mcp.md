@@ -94,6 +94,7 @@ The server also offers the [workflow prompts](/help/agent-workflow#workflow-prom
 |---|---|
 | `plan` | `ticket`, a ticket's key |
 | `work` | `ticket`, a ticket's or an epic's key (optional: with none, the first ticket `ready_tickets` lists) |
+| `triage` | `project`, a project's key |
 | `audit` | `project`, a project's key, and `kind`: `qa`, `hygiene`, `continuity` or `docs` |
 
 A missing argument, or a `kind` that isn't one of those, is refused with an invalid-params error that names the argument and what it takes, such as "Give kind: qa, hygiene, continuity or docs." `vaquero workflow` prints the same text without a server.

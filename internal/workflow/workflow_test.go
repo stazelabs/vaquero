@@ -24,15 +24,15 @@ func TestShippedPrompts(t *testing.T) {
 			t.Errorf("%s incomplete: %+v", p.Name, p)
 		}
 	}
-	if !slices.Equal(names, []string{"plan", "work", "audit"}) {
+	if !slices.Equal(names, []string{"plan", "work", "triage", "audit"}) {
 		t.Fatalf("List: %v", names)
 	}
-	for _, n := range []string{"plan", "work"} {
+	for _, n := range []string{"plan", "work", "triage"} {
 		if _, ok := Get(n); !ok {
 			t.Fatalf("no %s", n)
 		}
 	}
-	for _, n := range []string{"triage", "run", "PLAN", "WORK"} {
+	for _, n := range []string{"run", "PLAN", "WORK", "TRIAGE"} {
 		if _, ok := Get(n); ok {
 			t.Errorf("%s is listed", n)
 		}
@@ -47,6 +47,11 @@ func TestPromptArgs(t *testing.T) {
 	work, _ := Get("work")
 	if len(work.Args) != 1 || work.Args[0].Name != "ticket" || work.Args[0].Required || work.Args[0].Description == "" {
 		t.Fatalf("work args: %+v", work.Args)
+	}
+	triage, _ := Get("triage")
+	if len(triage.Args) != 1 || triage.Args[0].Name != "project" || !triage.Args[0].Required ||
+		triage.Args[0].Description != "The project to triage, by key, such as VAQ." || triage.Title != "Triage a project" {
+		t.Fatalf("triage: %+v", triage)
 	}
 	audit, _ := Get("audit")
 	if len(audit.Args) != 2 || audit.Args[0].Name != "project" || audit.Args[1].Name != "kind" ||
@@ -604,6 +609,10 @@ func TestPromptsReadSettings(t *testing.T) {
 			args = map[string]string{"project": "VAQ", "kind": "hygiene"}
 			proj = "VAQ"
 		}
+		if p.Name == "triage" {
+			args = map[string]string{"project": "VAQ"}
+			proj = "VAQ"
+		}
 		out, err := Render(p, args)
 		if err != nil {
 			t.Fatal(err)
@@ -622,7 +631,7 @@ func TestPromptsReadSettings(t *testing.T) {
 				t.Errorf("the %s prompt lacks %q", p.Name, want)
 			}
 		}
-		if p.Name != "audit" && !strings.Contains(out, "is the part of VAQ-12's key before the dash") {
+		if p.Name != "audit" && p.Name != "triage" && !strings.Contains(out, "is the part of VAQ-12's key before the dash") {
 			t.Errorf("the %s prompt doesn't derive the project from the ticket's key", p.Name)
 		}
 		// The read comes before the first step's other work.
@@ -642,16 +651,22 @@ func TestPromptsStateTheFormats(t *testing.T) {
 		"Commits":    {"The Commits section has a `- Subject: TEMPLATE` item holding `({ticket})` and `{summary}`"},
 		"Merge":      {"The Merge section is exactly one word, `merge` or `fast-forward`", "squash and rebase included", "it must be merge or fast-forward"},
 		"Hard stops": {"The Hard stops section is a bullet list of actions, or the single word none"},
+		"Audits": {"The Audits section is a table whose header is `| Audit | Merged runs | Days |`", "one row for each of qa, hygiene, continuity and docs",
+			"each of Merged runs and Days is a whole number from 0 to 1000", "0 turns that part off"},
 	}
 	uses := map[string][]string{
-		"plan":  {"Gate"},
-		"work":  {"Gate", "Branches", "Commits", "Merge", "Hard stops"},
-		"audit": {"Hard stops", "Commits"},
+		"plan":   {"Gate"},
+		"work":   {"Gate", "Branches", "Commits", "Merge", "Hard stops"},
+		"audit":  {"Hard stops", "Commits"},
+		"triage": {"Hard stops", "Audits"},
 	}
 	for _, p := range List() {
 		args := map[string]string{"ticket": "VAQ-12"}
 		if p.Name == "audit" {
 			args = map[string]string{"project": "VAQ", "kind": "docs"}
+		}
+		if p.Name == "triage" {
+			args = map[string]string{"project": "VAQ"}
 		}
 		out, err := Render(p, args)
 		if err != nil {
@@ -685,6 +700,118 @@ func TestPromptsStateTheFormats(t *testing.T) {
 	if !strings.Contains(aout, "stop after step 8") {
 		t.Error("the audit's stops at step 6 skip the record")
 	}
+}
+
+// triageText is the triage prompt rendered for VAQ.
+func triageText(t *testing.T) string {
+	t.Helper()
+	p, ok := Get("triage")
+	if !ok {
+		t.Fatal("no triage prompt")
+	}
+	out, err := Render(p, map[string]string{"project": "VAQ"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// section of text from the heading that starts with head to the next "## ".
+func stepOf(text, head string) string {
+	_, rest, ok := strings.Cut(text, head)
+	if !ok {
+		return ""
+	}
+	if j := strings.Index(rest, "\n## "); j >= 0 {
+		rest = rest[:j]
+	}
+	return rest
+}
+
+// VAQ-184, AC-R16 to AC-R22: the triage prompt's steps, in order, and the
+// tools and sentences each rests on.
+func TestTriageSteps(t *testing.T) {
+	out := triageText(t)
+	prev, prevHead := -1, ""
+	for _, head := range []string{
+		"## The workflow settings", "## 1. Read", "## 2. The seven areas", "## 3. Due audits",
+		"## 4. Record the rulings", "## 5. Ask the proposals", "## 6. Wait, then carry out", "## 7. Report",
+	} {
+		i := strings.Index(out, head)
+		if i < 0 || i <= prev {
+			t.Fatalf("%q at %d, not after %q at %d", head, i, prevHead, prev)
+		}
+		prev, prevHead = i, head
+	}
+	for _, want := range []string{
+		"`get_me`", "`list_projects`", "`list_statuses`", "`list_tags`", "`list_tickets`", "`list_runs`", "`list_audits`",
+		"`list_decisions`", "`recent_activity`", "`list_sessions`", "`ready_tickets`", "`move_ticket`", "`link_tickets`", "`update_ticket`",
+		"`ask_decision`", "kind ruling", "kind question",
+		"one project-level question", "\"Do all\"", "\"Do none\"", "recommended \"Do all\"",
+		"no `tickets`", "would move it to Todo on any answer",
+		"`vaquero wait ID --agent NAME`", "the `wait` tool",
+		"`days_since`", "`runs_merged_since`", "whole 24-hour days", "\"Run it\"", "\"Not now\"",
+		"`vaquero workflow audit --project VAQ --kind", "never runs an audit", "never answers",
+		"`vaquero tag edit VAQ NAME --name NEW --merge --agent NAME`",
+		"at most 500", "at most 20 changes", "at most 20 proposals",
+		"Changed since approval", "Its epic changed since approval", "more than three days",
+		"asked_by", "answered_by", "never repeat", "Acceptance criteria",
+		"Skip the acceptance-criteria draft for a ticket that is covered or in flight",
+		"nothing is due", "workflow is off",
+		"`vaquero tickets VAQ --limit 500`", "`vaquero ticket show TICKET`", "`vaquero search WORDS`", "`vaquero decisions VAQ --kind ruling`",
+		"`vaquero decision ask VAQ", "`vaquero decision rule VAQ", "`vaquero audits VAQ`", "`vaquero runs VAQ`",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the triage prompt lacks %q", want)
+		}
+	}
+	// The question's shape: numbered, then flags that need no answer.
+	if q := stepOf(out, "## 5. Ask the proposals"); !strings.Contains(q, "no `tickets`") || !strings.Contains(q, "already open") {
+		t.Errorf("step 5: %q", q)
+	}
+	if strings.Contains(out, "!") {
+		t.Error("an exclamation point")
+	}
+}
+
+// AC-R17, AC-R18: nothing moves a ticket to Todo outside the proposals
+// step (a move to Todo is the owner's, through the one question).
+func TestTriageNeverMovesToTodoUnasked(t *testing.T) {
+	out := triageText(t)
+	if bad := todoMoves(out); len(bad) != 0 {
+		t.Errorf("a move to Todo outside step 5: %q", bad)
+	}
+	if !strings.Contains(stepOf(out, "## 5. Ask the proposals"), "Todo") {
+		t.Error("step 5 doesn't offer the move to Todo")
+	}
+	for _, bad := range []string{"- Move it to Todo when it looks ready.", "Set the status to Todo with `move_ticket`."} {
+		if len(todoMoves(out+"\n"+bad+"\n")) == 0 {
+			t.Errorf("todoMoves passes %q", bad)
+		}
+	}
+}
+
+// todoMoves is every sentence outside step 5 that names Todo and a move,
+// but a sentence that forbids it.
+func todoMoves(text string) []string {
+	var bad []string
+	section := ""
+	for line := range strings.SplitSeq(text, "\n") {
+		if strings.HasPrefix(line, "## ") {
+			section = line
+		}
+		if strings.HasPrefix(section, "## 5.") {
+			continue
+		}
+		for s := range strings.SplitSeq(line, ". ") {
+			l := strings.ToLower(s)
+			if strings.Contains(s, "Todo") && (moveWord.MatchString(s) || strings.Contains(s, "`move_ticket`") || strings.Contains(l, "status")) &&
+				!strings.Contains(l, "never") && !strings.Contains(l, "would move") {
+				bad = append(bad, strings.TrimSpace(s))
+			}
+		}
+	}
+	return bad
 }
 
 func packTexts() []string {

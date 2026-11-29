@@ -42,13 +42,13 @@ func noListener(t *testing.T) string {
 func TestWorkflowList(t *testing.T) {
 	noListener(t)
 	out := mustCLI(t, "workflow")
-	for _, want := range []string{"NAME", "plan", "Plan a ticket", "--ticket TICKET", "work", "Work a ticket", "audit", "--project KEY", "--kind qa|hygiene|continuity|docs",
+	for _, want := range []string{"NAME", "plan", "Plan a ticket", "--ticket TICKET", "work", "Work a ticket", "triage", "Triage a project", "audit", "--project KEY", "--kind qa|hygiene|continuity|docs",
 		"vaquero workflow NAME", "vaquero workflow pack KIND", "Print the workflow settings template with: vaquero workflow settings"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("list lacks %q:\n%s", want, out)
 		}
 	}
-	if strings.Index(out, "plan") > strings.Index(out, "Work a ticket") || strings.Index(out, "Work a ticket") > strings.Index(out, "audit") {
+	if strings.Index(out, "plan") > strings.Index(out, "Work a ticket") || strings.Index(out, "Work a ticket") > strings.Index(out, "triage") || strings.Index(out, "triage") > strings.Index(out, "audit") {
 		t.Error("not in List's order")
 	}
 	var ps []struct {
@@ -60,7 +60,7 @@ func TestWorkflowList(t *testing.T) {
 		} `json:"args"`
 	}
 	if err := json.Unmarshal([]byte(mustCLI(t, "workflow", "--json")), &ps); err != nil || len(ps) != len(workflow.List()) ||
-		ps[0].Name != "plan" || ps[1].Name != "work" || ps[2].Args[1].Name != "kind" || len(ps[2].Args[1].Values) != 4 {
+		ps[0].Name != "plan" || ps[1].Name != "work" || ps[2].Name != "triage" || ps[2].Args[0].Name != "project" || ps[3].Args[1].Name != "kind" || len(ps[3].Args[1].Values) != 4 {
 		t.Fatalf("json: %v %+v", err, ps)
 	}
 }
@@ -78,6 +78,7 @@ func TestWorkflowMatchesPromptsGet(t *testing.T) {
 		{[]string{"work", "--ticket", "VAQ-1"}, "work", map[string]string{"ticket": "VAQ-1"}},
 		{[]string{"work"}, "work", map[string]string{}},
 		{[]string{"plan", "--ticket", "VAQ-1\n# x " + strings.Repeat("y", 200)}, "plan", map[string]string{"ticket": "VAQ-1\n# x " + strings.Repeat("y", 200)}},
+		{[]string{"triage", "--project", "VAQ"}, "triage", map[string]string{"project": "VAQ"}},
 		{[]string{"audit", "--project", "VAQ", "--kind", "qa"}, "audit", map[string]string{"project": "VAQ", "kind": "qa"}},
 		{[]string{"--kind=docs", "audit", "--project", "VAQ"}, "audit", map[string]string{"project": "VAQ", "kind": "docs"}},
 	}
@@ -141,7 +142,8 @@ func TestWorkflowRefusals(t *testing.T) {
 		{[]string{"settings", "--kind", "qa"}, "settings doesn't take --kind"},
 		{[]string{"settings", "extra"}, "usage: "},
 		{[]string{"nope"}, "no workflow prompt called \"nope\"; run vaquero workflow to list them\n"},
-		{[]string{"triage", "--project", "VAQ"}, "no workflow prompt called \"triage\""},
+		{[]string{"triage"}, "Give --project.\n"},
+		{[]string{"triage", "--project", "VAQ", "--kind", "qa"}, "triage doesn't take --kind"},
 		{[]string{"work", "--project", "VAQ"}, "work doesn't take --project"},
 		{[]string{"plan", "--ticket", "VAQ-1", "--kind", "qa"}, "plan doesn't take --kind"},
 		{[]string{"plan", "--ticket", "VAQ-1", "extra"}, "usage: "},
@@ -291,7 +293,7 @@ func TestWorkflowExistenceCheck(t *testing.T) {
 
 // notTools are snake_case words the texts may backtick that aren't
 // Vaquero's tools: the browser extension's, which the qa audit drives.
-var notTools = []string{"javascript_tool", "read_console_messages", "read_network_requests", "resize_window", "tabs_close_mcp", "tabs_context_mcp", "tabs_create_mcp"}
+var notTools = []string{"answered_by", "asked_by", "days_since", "runs_merged_since", "javascript_tool", "read_console_messages", "read_network_requests", "resize_window", "tabs_close_mcp", "tabs_context_mcp", "tabs_create_mcp"}
 
 // formerTools are MCP tool names that were renamed or dropped (from every
 // revision of tools.go's toolNames); a text naming one fails even when it
