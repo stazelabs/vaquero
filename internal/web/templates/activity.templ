@@ -111,7 +111,7 @@ templ activityRow(e EventView) {
 					<p>The description changed. <a href={ templ.SafeURL("/t/" + e.TicketKey + "#history") } class="text-accent hover:underline">See it in the ticket's history</a>.</p>
 				}
 				for _, f := range e.Entries {
-					<p data-fold-entry>{ f.When } · seq { itoa(f.Seq) } · logged work</p>
+					<p data-fold-entry>{ f.When } · seq { itoa(f.Seq) } · { f.First }</p>
 				}
 				if v := e.Via(); v != "" {
 					<p>{ v }</p>

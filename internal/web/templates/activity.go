@@ -48,6 +48,9 @@ type EventView struct {
 type FoldEntry struct {
 	When, Second string
 	Seq          int64
+	// EntryID is the work log entry, First its first line (set by the
+	// page's reader).
+	EntryID, First string
 }
 
 // LinkTarget is a link event's other ticket, looked up by id when the
@@ -162,9 +165,9 @@ func FoldWorkLog(evs []EventView) []EventView {
 			last := &out[n-1]
 			if last.Kind == core.EvWorkLogged && last.ActorID == e.ActorID && last.TicketKey == e.TicketKey {
 				if len(last.Entries) == 0 {
-					last.Entries = []FoldEntry{{When: last.When, Second: last.Second, Seq: last.Seq}}
+					last.Entries = []FoldEntry{{When: last.When, Second: last.Second, Seq: last.Seq, EntryID: last.entryID()}}
 				}
-				last.Entries = append(last.Entries, FoldEntry{When: e.When, Second: e.Second, Seq: e.Seq})
+				last.Entries = append(last.Entries, FoldEntry{When: e.When, Second: e.Second, Seq: e.Seq, EntryID: e.entryID()})
 				last.Times = max(last.Times, 1) + 1
 				continue
 			}
@@ -698,4 +701,10 @@ func changeValue(v any) string {
 		return strings.Join(parts, ", ")
 	}
 	return "changed"
+}
+
+// entryID is a work.logged event's entry id.
+func (e EventView) entryID() string {
+	id, _ := e.Payload["entry_id"].(string)
+	return id
 }

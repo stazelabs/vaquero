@@ -10,6 +10,11 @@ WHERE w.ticket_id = sqlc.arg(ticket_id)
 ORDER BY w.at DESC, w.id DESC
 LIMIT sqlc.arg(max);
 
+-- name: ListWorkLogByIDs :many
+-- The given entries' ids and text, in one read (a page of Activity's folded
+-- work log rows).
+SELECT id, body FROM work_log WHERE id IN (sqlc.slice('ids'));
+
 -- name: CountWorkLog :one
 SELECT COUNT(*) FROM work_log WHERE ticket_id = ?;
 

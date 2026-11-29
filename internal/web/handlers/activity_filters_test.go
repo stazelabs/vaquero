@@ -251,6 +251,9 @@ func TestActivityFoldsWorkLog(t *testing.T) {
 	if n := strings.Count(body, "data-fold-entry"); n != 5 {
 		t.Fatalf("%d entries", n)
 	}
+	for i := range 5 {
+		contains(t, body, fmt.Sprintf("step %d", i))
+	}
 	// An agent shows with its harness and model.
 	contains(t, body, "claude-code", "opus")
 }

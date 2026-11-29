@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/stazelabs/vaquero/internal/core"
+	"github.com/stazelabs/vaquero/internal/board"
 	appdb "github.com/stazelabs/vaquero/internal/db"
 	"github.com/stazelabs/vaquero/internal/db/gen"
 	"github.com/stazelabs/vaquero/internal/timefmt"
@@ -231,7 +232,36 @@ func eventViews(ctx context.Context, d Deps, rows []appdb.EventRow, oldest bool)
 	if oldest {
 		slices.Reverse(views)
 	}
-	return views, nil
+	return views, firstLines(ctx, d, views)
+}
+
+// firstLines sets each folded entry's first line, one read for the page.
+func firstLines(ctx context.Context, d Deps, views []templates.EventView) error {
+	var ids []string
+	for _, v := range views {
+		for _, f := range v.Entries {
+			if f.EntryID != "" {
+				ids = append(ids, f.EntryID)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := d.R.ListWorkLogByIDs(ctx, ids)
+	if err != nil {
+		return err
+	}
+	first := make(map[string]string, len(rows))
+	for _, r := range rows {
+		first[r.ID] = board.FirstLine(r.Body, workLogFirst)
+	}
+	for i := range views {
+		for j := range views[i].Entries {
+			views[i].Entries[j].First = first[views[i].Entries[j].EntryID]
+		}
+	}
+	return nil
 }
 
 func activityNew(d Deps, w http.ResponseWriter, r *http.Request, p *gen.Project) {
