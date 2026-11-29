@@ -232,7 +232,7 @@ templ wallWorking(l board.Live) {
 		}
 		<ol>
 			for _, s := range l.Sessions {
-				<li data-session={ s.Name } data-session-state={ string(s.State) } class={ wallRow(s.State == board.NowQuietState) }>
+				<li data-session={ s.Name } data-session-state={ string(s.State) } class={ wallRow(wallSessionTone(s)) }>
 					<span aria-hidden="true" class={ nowDotClass(s.State) }></span>
 					<span class="shrink-0 font-semibold">{ s.Name }</span>
 					if s.Ticket != nil {
@@ -242,14 +242,14 @@ templ wallWorking(l board.Live) {
 				</li>
 			}
 			for _, c := range l.Loose {
-				<li data-loose-claim={ c.Key } class={ wallRow(c.Quiet) }>
+				<li data-loose-claim={ c.Key } class={ wallRow(wallWarn(c.Quiet)) }>
 					<span class="shrink-0 font-semibold">{ c.Agent }</span>
 					<span class="shrink-0 font-mono text-muted">{ c.Key }</span>
 					<span class="min-w-0 flex-1 truncate text-ink/80">{ c.Title }</span>
 				</li>
 			}
 			for _, p := range l.Lapses {
-				<li data-live-lapse class={ wallRow(true) }>
+				<li data-live-lapse class={ wallRow("warn") }>
 					<span class="min-w-0 truncate">claim on { p.Key } lapsed { timefmt.Short(l.At.Sub(p.At)) } ago</span>
 				</li>
 			}
@@ -265,7 +265,7 @@ templ wallStream(v LiveView) {
 		} else {
 			<ol>
 				for _, l := range v.Stream {
-					<li data-stream-line class={ wallRow(false) }>
+					<li data-stream-line class={ wallRow("") }>
 						<span class="w-12 shrink-0 font-mono text-muted">{ timefmt.Short(v.Live.At.Sub(l.At)) }</span>
 						if l.Key != "" {
 							<span class="shrink-0 font-mono text-muted">{ l.Key }</span>

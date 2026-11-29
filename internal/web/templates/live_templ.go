@@ -1435,7 +1435,7 @@ func wallWorking(l board.Live) templ.Component {
 			return templ_7745c5c3_Err
 		}
 		for _, s := range l.Sessions {
-			var templ_7745c5c3_Var72 = []any{wallRow(s.State == board.NowQuietState)}
+			var templ_7745c5c3_Var72 = []any{wallRow(wallSessionTone(s))}
 			templ_7745c5c3_Err = templ.RenderCSSItems(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_Var72...)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
@@ -1556,7 +1556,7 @@ func wallWorking(l board.Live) templ.Component {
 			}
 		}
 		for _, c := range l.Loose {
-			var templ_7745c5c3_Var81 = []any{wallRow(c.Quiet)}
+			var templ_7745c5c3_Var81 = []any{wallRow(wallWarn(c.Quiet))}
 			templ_7745c5c3_Err = templ.RenderCSSItems(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_Var81...)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
@@ -1632,7 +1632,7 @@ func wallWorking(l board.Live) templ.Component {
 			}
 		}
 		for _, p := range l.Lapses {
-			var templ_7745c5c3_Var87 = []any{wallRow(true)}
+			var templ_7745c5c3_Var87 = []any{wallRow("warn")}
 			templ_7745c5c3_Err = templ.RenderCSSItems(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_Var87...)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
@@ -1747,7 +1747,7 @@ func wallStream(v LiveView) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			for _, l := range v.Stream {
-				var templ_7745c5c3_Var94 = []any{wallRow(false)}
+				var templ_7745c5c3_Var94 = []any{wallRow("")}
 				templ_7745c5c3_Err = templ.RenderCSSItems(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_Var94...)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err

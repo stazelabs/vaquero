@@ -85,12 +85,36 @@ func wallNum(accent bool) string {
 	return "font-mono text-wall-num font-semibold text-ink"
 }
 
-func wallRow(warn bool) string {
+// wallRow is a row in wall mode, tinted by tone: warn for what has gone
+// quiet or lapsed, accent for what waits on the owner.
+func wallRow(tone string) string {
 	base := "flex h-wall-row min-w-0 items-center gap-3 border-b border-line "
-	if warn {
+	switch tone {
+	case "warn":
 		return base + "text-warn"
+	case "accent":
+		return base + "text-accent"
 	}
 	return base
+}
+
+// wallSessionTone is a session row's tone: accent when it waits on the
+// owner, warn when quiet.
+func wallSessionTone(s board.NowSession) string {
+	switch s.State {
+	case board.NowDecision, board.NowTerminal:
+		return "accent"
+	case board.NowQuietState:
+		return "warn"
+	}
+	return ""
+}
+
+func wallWarn(warn bool) string {
+	if warn {
+		return "warn"
+	}
+	return ""
 }
 
 // wallSessionText is a session's one line in wall mode: what it is doing

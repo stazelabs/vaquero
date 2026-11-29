@@ -193,3 +193,34 @@ func TestLiveWall(t *testing.T) {
 	// Without wall=1 nothing changes.
 	contains(t, c.Get("/live").Body, "This week", "vq-sidebar")
 }
+
+// A session waiting on the owner is tinted on the wall (accent), a working
+// one is not: the one state to read across a room.
+func TestLiveWallTintsWaiting(t *testing.T) {
+	e := webtest.New(t)
+	nowClock(e)
+	project(t, e)
+	waiting := nowSession(t, e, "waiter")
+	input := "input"
+	nowTouch(t, e, waiting, core.SessionState{Waiting: &input})
+	work := nowSession(t, e, "worker")
+	nowTouch(t, e, work, core.SessionState{Active: true})
+	c := e.Client()
+	body := c.Get("/live?wall=1").Body
+	row := func(name string) string {
+		i := strings.Index(body, `data-session="`+name+`"`)
+		if i < 0 {
+			t.Fatalf("no row for %s", name)
+		}
+		return body[i : i+strings.Index(body[i:], ">")]
+	}
+	if r := row("waiter"); !strings.Contains(r, "text-accent") {
+		t.Errorf("waiting row not tinted: %s", r)
+	}
+	if r := row("worker"); strings.Contains(r, "text-accent") || strings.Contains(r, "text-warn") {
+		t.Errorf("working row tinted: %s", r)
+	}
+	// The class the shrink rule rides on (review M5b): reverting it brings
+	// back the clipped rows below xl.
+	contains(t, livePart(t, body, "data-live-working"), "max-xl:shrink-0")
+}
