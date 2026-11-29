@@ -401,6 +401,16 @@ func TestWorkPromptSafety(t *testing.T) {
 	if bad := handMoves(out); len(bad) != 0 {
 		t.Errorf("the work prompt still moves its tickets by hand: %q", bad)
 	}
+	// Step 8 says plainly when an approval is out of date, and step 9 how
+	// to wait between reads of the run.
+	for _, want := range []string{
+		"Once the branch's head isn't the approval's `head`, it is out of date",
+		"run `sleep 60` as a background command",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the work prompt lacks %q", want)
+		}
+	}
 	if merge, run := strings.Index(out, "git merge --no-ff --no-edit"), strings.LastIndex(out, "`get_run`"); run < merge {
 		t.Errorf("get_run isn't read after the merge: %d %d", merge, run)
 	}

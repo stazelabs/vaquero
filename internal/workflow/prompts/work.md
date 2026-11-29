@@ -93,7 +93,7 @@ After each batch, have the change reviewed by a subagent on the most capable mod
 ## 8. Ask to merge
 
 - Commit everything first: Vaquero pins the run's branch head when the approval is asked, and that commit is what gets merged.
-- Check `list_decisions` for an open merge approval of {{ticket}}'s run that you asked earlier (its asked_by is NAME). Once the branch's head is no longer the commit in its head, it is out of date: withdraw it with `withdraw_decision`. Never withdraw one someone else asked.
+- Check `list_decisions` for an open merge approval of {{ticket}}'s run that you asked earlier (its asked_by is NAME). Once the branch's head isn't the approval's `head`, it is out of date: withdraw it with `withdraw_decision`. Never withdraw one someone else asked.
 - Ask with `ask_decision`: kind approval, subject merge, the project, run {run} (the run's name), recommended Approve with why in recommendation, and a question that names the branch, its head commit and how many commits it has past main, such as "Merge vaq-12-icons-on-cards at 1a2b3c4 (5 commits)?". Leave the tickets out, so it names the run's tickets that aren't done or cancelled, and leave the options out to offer Approve and Request changes. Vaquero keeps the branch's head in the approval's head and moves the run's tickets to In review; a refusal (the branch can't be read, or the run is merged already) stops this prompt: say why.
 - Wait for the answer: `heartbeat` with lease_minutes 120 every claim you hold, then run `vaquero wait ID --timeout 90m --agent NAME` as a background command, or where you can't, call the `wait` tool with decisions set to the id until done is true. Renew the claims on every wake and wait again on exit 4 (step 2).
 
@@ -111,7 +111,7 @@ To merge, in the repository's main checkout, never in a worktree:
 - Run `git merge --no-ff --no-edit {branch}`. Never push, never tag.
 - If the merge doesn't finish cleanly (it stops on conflicts, or git refuses), run `git merge --abort` to undo this merge and nothing else, log it with `log_work`, and stop: say so in the terminal and in the report. Never resolve conflicts in the main checkout and never commit there; what the owner approved is the branch as asked.
 - Move no ticket yourself. Log the merge commit with `log_work`, and remove the worktree with `git worktree remove .claude/worktrees/{branch}`.
-- Read the run with `get_run` until its state is merged: Vaquero's sweep sees the approved commit in main within a minute and moves the run's tickets to Done. Read it again a minute apart, at most five times; if it still isn't merged, say so in the report (with its note or git_problem) and leave the tickets where they are.
+- Read the run with `get_run` until its state is merged: Vaquero's sweep sees the approved commit in main within a minute and moves the run's tickets to Done. Between reads wait a minute: run `sleep 60` as a background command, or use your harness's own wait. Read it at most five times; if it still isn't merged, say so in the report (with its note or git_problem) and leave the tickets where they are.
 - Give up every claim you still hold with `unclaim_ticket` (a ticket Vaquero moved to Done has no claim left).
 
 ## 10. Report
