@@ -84,18 +84,28 @@ func TestE2EStripSurvivesHeadRefresh(t *testing.T) {
 	if n := rec.requests("GET /t/STR-1/commits"); n != 1 {
 		t.Fatalf("%d commits requests for the first load, want 1", n)
 	}
+	// refilled is the cells filled by a request of their own that came
+	// after the head swap, not the ones app.js kept across it: the
+	// request has gone out and its answer has landed.
+	refilled := func(n int) {
+		t.Helper()
+		rec.waitRequests(t, "GET /t/STR-1/commits", n)
+		p.until(`!document.querySelector("#strip-git[hx-get]") && !document.querySelector("#strip-git.htmx-request") && ` + filled)
+	}
 	// A field saved in place answers the head again.
+	n := rec.requests("GET /t/STR-1/commits")
 	p.openDetails(`details[data-menu="field-status"]`)
 	p.click(`details[data-menu="field-status"] button[value="` + f.status["In progress"].ID + `"]`)
 	p.until(chip("status") + ` === "In progress" && ` + noMenuOpen)
-	p.until(filled)
+	refilled(n)
 	// A change made elsewhere refreshes the head through the live stream.
+	n = rec.requests("GET /t/STR-1/commits")
 	title := "Strip it, renamed"
 	if _, err := env.Deps.Core.PatchTicket(ctx, env.Deps.Actor.ID, tk.ID, core.TicketPatch{Title: &title}, 0); err != nil {
 		t.Fatal(err)
 	}
 	p.until(`document.querySelector("[data-title]").textContent.includes("renamed")`)
-	p.until(filled)
+	refilled(n)
 	if !eval[bool](p, `document.querySelectorAll("#commits").length === 1 && !!document.querySelector("#commits [data-diffstat]")`) {
 		t.Fatal("the Commits section lost its commits")
 	}

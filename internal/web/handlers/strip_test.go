@@ -63,6 +63,9 @@ func TestStripCells(t *testing.T) {
 	j := strings.Index(frag, `id="strip-git"`)
 	lacks(t, frag[j:j+200], "hx-get")
 	contains(t, frag, "2 commits", "main ✓ · origin not yet", "v0.2.0", `href="#commits"`)
+	// A cell cut short at a narrow width keeps its whole text as a title.
+	contains(t, frag, `title="main ✓ · origin not yet"`)
+	lacks(t, frag, "data-commits-url")
 
 	repo.Git("push", "-q", "origin", "main")
 	contains(t, c.Get("/t/VAQ-1/commits").Body, "main ✓ · origin ✓")

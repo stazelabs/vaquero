@@ -124,7 +124,7 @@ templ StripGitCells(s StripView, oob bool) {
 templ stripCell(name, label string, c StripCell) {
 	<div data-strip-cell={ name } data-stage={ c.Stage } class={ stripCellClass(c.Stage) }>
 		<dt class={ fieldLabel }>{ label }</dt>
-		<dd class="truncate">
+		<dd class="truncate" title={ c.Value }>
 			if c.Href != "" {
 				<a href={ templ.SafeURL(c.Href) } class="font-medium hover:underline">{ c.Value }</a>
 			} else {

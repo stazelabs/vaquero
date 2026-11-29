@@ -135,12 +135,12 @@ templ FileChanges(lines []DiffLine, note string) {
 }
 
 // CommitsView is a ticket's commits on main, for its page: Lazy (the page
-// itself) asks for them once loaded, from URL; the fragment fills the rest.
+// itself) shows a placeholder until the strip's git cells ask for them
+// (/t/{ticket}/commits); the fragment fills the rest.
 // Problem replaces the list when there's no repository or no git.
 type CommitsView struct {
 	Key, ProjectKey string
 	Lazy            bool
-	URL             string
 	Problem         string
 	Commits         []CommitRow
 	Added, Removed  int
@@ -162,7 +162,7 @@ type CommitFile struct {
 // GET /t/{ticket}/commits answers.
 templ CommitsSection(v CommitsView) {
 	if v.Lazy {
-		<section id="commits" data-commits-url={ v.URL }>
+		<section id="commits">
 			@commitsHeading()
 			<p class="mt-2 text-sm text-muted">Reading commits…</p>
 			<noscript><p class="mt-1 text-sm text-muted">{ "Commits need JavaScript here; run vaquero commits " + v.Key + "." }</p></noscript>

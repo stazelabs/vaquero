@@ -69,7 +69,7 @@ func FileView(d Deps) http.HandlerFunc {
 // loads: the problem at once when there is no repository or no git (no git
 // runs), else a section that asks for the fragment.
 func commitsView(d Deps, p gen.Project, key string) templates.CommitsView {
-	v := templates.CommitsView{Key: key, ProjectKey: p.Key, URL: "/t/" + key + "/commits"}
+	v := templates.CommitsView{Key: key, ProjectKey: p.Key}
 	switch {
 	case p.RepoPath == "":
 		v.Problem = "No repository set for this project."
