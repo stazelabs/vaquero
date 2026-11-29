@@ -1398,7 +1398,7 @@ func wallWorking(l board.Live) templ.Component {
 			templ_7745c5c3_Var69 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 96, "<section data-live-working aria-labelledby=\"live-working\" class=\"min-h-0 min-w-0 overflow-hidden xl:flex-1\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 96, "<section data-live-working aria-labelledby=\"live-working\" class=\"min-w-0 overflow-hidden max-xl:shrink-0 xl:min-h-0 xl:flex-1\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

@@ -221,6 +221,43 @@ func TestE2EWall(t *testing.T) {
 			}
 		})
 	}
+	// Below xl the stream is under Working now: what waits on the owner is
+	// never the part that clips, however many sessions and lines there are.
+	t.Run("waiting rows below xl", func(t *testing.T) {
+		in := "input"
+		for i := 0; i < 12; i++ {
+			a, err := env.Deps.Core.EnsureAgent(ctx, env.Deps.Actor.ID, "agent"+strconv.Itoa(i))
+			if err != nil {
+				t.Fatal(err)
+			}
+			secs.Add(1)
+			ss, err := env.Deps.Core.StartSession(ctx, a.ID, core.SessionInput{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if i < 3 {
+				if _, err := env.Deps.Core.TouchSession(ctx, a.ID, ss.Session.ID, core.SessionState{Waiting: &in}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		for _, w := range []int64{1024, 1100} {
+			pg := open(t, env, w, 700)
+			pg.goTo("/live?wall=1")
+			pg.until(visible(`[data-live-stream]`))
+			pg.until(`document.querySelectorAll('[data-live-working] [data-session-state="terminal"]').length === 3`)
+			if !eval[bool](pg, `(function () {
+				var sec = document.querySelector("[data-live-working]").getBoundingClientRect();
+				var main = document.querySelector("#main").getBoundingClientRect();
+				return Array.from(document.querySelectorAll('[data-session-state="terminal"]')).every(function (el) {
+					var r = el.getBoundingClientRect();
+					return r.height > 0 && r.bottom <= sec.bottom + 1 && r.bottom <= main.bottom + 1;
+				});
+			})()`) {
+				t.Fatalf("a waiting session is clipped at %d px", w)
+			}
+		}
+	})
 	t.Run("1280 and live", func(t *testing.T) {
 		pg := open(t, env, 1280, 800)
 		pg.goTo("/live?wall=1")

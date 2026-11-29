@@ -225,7 +225,7 @@ templ wallCount(label string, n int, accent bool) {
 }
 
 templ wallWorking(l board.Live) {
-	<section data-live-working aria-labelledby="live-working" class="min-h-0 min-w-0 overflow-hidden xl:flex-1">
+	<section data-live-working aria-labelledby="live-working" class="min-w-0 overflow-hidden max-xl:shrink-0 xl:min-h-0 xl:flex-1">
 		<h2 id="live-working" class={ wallHeading }>Working now</h2>
 		if len(l.Sessions) == 0 && len(l.Loose) == 0 && len(l.Lapses) == 0 {
 			<p class="text-muted">Nobody is working right now.</p>
