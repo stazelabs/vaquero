@@ -50,12 +50,12 @@ func TestFocusWorkingNow(t *testing.T) {
 	e := webtest.New(t)
 	at := nowClock(e)
 	p := project(t, e)
-	asked := ticket(t, e, p, core.TicketInput{Title: "Asked about"})                                  // VAQ-1
-	built := ticket(t, e, p, core.TicketInput{Title: "Being built by work"})                          // VAQ-2
-	slow := ticket(t, e, p, core.TicketInput{Title: "Left quiet"})                                    // VAQ-3
-	stuck := ticket(t, e, p, core.TicketInput{Title: "Stopped in the terminal"})                      // VAQ-4
-	ticket(t, e, p, core.TicketInput{Title: "Nobody on it", StatusID: statusID(t, e, "In progress")}) // VAQ-5
-	ticket(t, e, p, core.TicketInput{Title: "Up for review", StatusID: statusID(t, e, "In review")})  // VAQ-6
+	asked := ticket(t, e, p, core.TicketInput{Title: "Asked about"})                                           // VAQ-1
+	built := ticket(t, e, p, core.TicketInput{Title: "Being built by work"})                                   // VAQ-2
+	slow := ticket(t, e, p, core.TicketInput{Title: "Left quiet"})                                             // VAQ-3
+	stuck := ticket(t, e, p, core.TicketInput{Title: "Stopped in the terminal"})                               // VAQ-4
+	ticket(t, e, p, core.TicketInput{Title: "Nobody on it", StatusID: statusID(t, e, "In progress")})          // VAQ-5
+	review := ticket(t, e, p, core.TicketInput{Title: "Up for review", StatusID: statusID(t, e, "In review")}) // VAQ-6
 	c := e.Client()
 
 	// No live session: #focus is exactly as it is without the Now read at
@@ -158,6 +158,15 @@ func TestFocusWorkingNow(t *testing.T) {
 	if !strings.Contains(page, strings.TrimSpace(frag)) {
 		t.Fatal("the fragment isn't the page's #focus")
 	}
+
+	// Nothing in review: no In review heading, as for In progress.
+	done := statusID(t, e, "Done")
+	if _, err := e.Deps.Core.PatchTicket(bg, e.Deps.Actor.ID, review.ID, core.TicketPatch{StatusID: &done}, 0); err != nil {
+		t.Fatal(err)
+	}
+	page = c.Get("/p/VAQ").Body
+	contains(t, page, "Working now · 4", "In progress · 1")
+	lacks(t, page, "In review ·")
 }
 
 func TestNowLastPrefersNewer(t *testing.T) {

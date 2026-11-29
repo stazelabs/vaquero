@@ -178,8 +178,8 @@ templ finishedLane(fo board.Focus) {
 
 // workingLane is the In flight lane while sessions are live in the
 // project (VAQ-233): Working now, a block per session, then the in-review
-// tickets, then the in-progress ones no live session claims. It comes
-// first and is the widest lane.
+// tickets, then the in-progress ones no live session claims, each group
+// only when it has tickets. It comes first and is the widest lane.
 templ workingLane(fo board.Focus) {
 	<section data-lane="flight" data-working aria-labelledby="lane-flight" class={ laneClass }>
 		<h2 id="lane-flight" class={ laneHeading }>
@@ -191,13 +191,15 @@ templ workingLane(fo board.Focus) {
 				@sessionBlock(fo.Project.Key, s, fo.At)
 			}
 		</ol>
-		<h3 class={ flightSubhead }>
-			<span class={ categoryTint("in_review") }>
-				@IconClass(CategoryIcon("in_review"), "h-3.5 w-3.5 shrink-0")
-			</span>
-			{ "In review · " + itoa(int64(len(fo.Review))) }
-		</h3>
-		@flightCards("review", fo.Review)
+		if len(fo.Review) > 0 {
+			<h3 class={ flightSubhead }>
+				<span class={ categoryTint("in_review") }>
+					@IconClass(CategoryIcon("in_review"), "h-3.5 w-3.5 shrink-0")
+				</span>
+				{ "In review · " + itoa(int64(len(fo.Review))) }
+			</h3>
+			@flightCards("review", fo.Review)
+		}
 		if len(fo.Unclaimed) > 0 {
 			<h3 class={ flightSubhead }>
 				<span class={ categoryTint("in_progress") }>
