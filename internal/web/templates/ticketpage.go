@@ -112,3 +112,9 @@ func refTargetNote(repoPath string) string {
 	}
 	return "A path in the repository, or a URL."
 }
+
+// headOOB is what #ticket-head's live refresh also swaps from the page it
+// reads (ruling V-R37): the tab counts, the Work log and its newest-entry
+// line, References and Links. They ride on the head's one request (V-R13),
+// and the busy rule holds the head while any of them is in use (app.js).
+const headOOB = "#tab-plan-n,#plan-heading,#tab-references-n,#tab-links-n,#tab-comments-n,#tab-work-log-n,#tab-history-n,#latest-work,#work-log-part,#ref-part,#links-part"

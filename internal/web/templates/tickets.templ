@@ -237,6 +237,7 @@ templ TicketHead(v TicketView, oob bool) {
 		hx-get={ "/t/" + v.Key }
 		hx-trigger="vq:change"
 		hx-select="#ticket-head"
+		hx-select-oob={ headOOB }
 		hx-swap="outerHTML"
 		hx-disinherit="*"
 		data-live
@@ -675,6 +676,16 @@ templ ticketDoc(v TicketView) {
 		</section>
 		<section id="links" data-tab-panel="links" role="tabpanel" aria-labelledby="tab-links" class={ tabPanelClass }>
 			@panelHeading("Links")
+			@linksPart(v)
+		</section>
+		<span hidden data-tab-group-end></span>
+	</div>
+}
+
+// linksPart is the Links tab's list and form; the head's refresh carries
+// it (headOOB).
+templ linksPart(v TicketView) {
+	<div id="links-part">
 			for _, g := range v.Links {
 				<h3 class="mt-3 text-sm font-medium text-ink first:mt-0">{ g.Label }</h3>
 				<ul class="mt-1 space-y-1">
@@ -702,8 +713,6 @@ templ ticketDoc(v TicketView) {
 			} else {
 				@linkForm(v)
 			}
-		</section>
-		<span hidden data-tab-group-end></span>
 	</div>
 }
 
@@ -719,18 +728,7 @@ templ ticketTalk(v TicketView) {
 		</div>
 		<section id="comments" data-tab-panel="comments" role="tabpanel" aria-labelledby="tab-comments" class={ tabPanelClass }>
 			@panelHeading("Comments")
-			if w := v.LatestWork; w != nil {
-				<a data-latest-work href="#work-log" class="mb-3 flex h-row min-w-0 items-center gap-1.5 border-b border-line text-sm text-muted hover:text-accent">
-					@Avatar(ActorOf(ctx, w.AuthorID, w.Author), "sm")
-					<span class="shrink-0 font-medium text-ink">{ w.Author }</span>
-					<span class="shrink-0 text-xs">{ w.Ago }</span>
-					<span class="min-w-0 flex-1 truncate text-ink/80">{ w.First }</span>
-					<span class="ml-auto flex shrink-0 items-center gap-1 text-xs">
-						Work log
-						@IconClass("forward", "h-3 w-3")
-					</span>
-				</a>
-			}
+			@latestWork(v)
 			if len(v.Comments) == 0 {
 				<p class="text-sm text-muted">No comments yet.</p>
 			}
@@ -746,26 +744,7 @@ templ ticketTalk(v TicketView) {
 		</section>
 		<section id="work-log" data-tab-panel="work-log" role="tabpanel" aria-labelledby="tab-work-log" class={ tabPanelClass }>
 			@panelHeading("Work log")
-			if len(v.WorkLog) == 0 {
-				<p class="text-sm text-muted">No work logged yet.</p>
-			} else {
-				<ul class="space-y-4">
-					for _, w := range v.WorkLog {
-						<li id={ "w-" + w.ID } data-work-entry class="border-b border-line pb-3">
-							<p class="flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
-								@Avatar(ActorOf(ctx, w.AuthorID, w.Author), "sm")
-								<span class="font-medium text-ink">{ w.Author }</span> · { w.Ago }
-							</p>
-							<div class={ "mt-1 " + proseClass }>
-								@templ.Raw(string(w.Body))
-							</div>
-						</li>
-					}
-				</ul>
-				if v.WorkLogCount > len(v.WorkLog) {
-					<p class="mt-2 text-xs text-muted">{ "Showing the newest " + strconv.Itoa(len(v.WorkLog)) + "." }</p>
-				}
-			}
+			@workLogPart(v)
 		</section>
 		<section id="history" data-tab-panel="history" role="tabpanel" aria-labelledby="tab-history" class={ tabPanelClass }>
 			@panelHeading("History")
@@ -776,6 +755,52 @@ templ ticketTalk(v TicketView) {
 			</ul>
 		</section>
 		<span hidden data-tab-group-end></span>
+	</div>
+}
+
+// latestWork is the newest work log entry above the comments, in a wrapper
+// the head's refresh carries (headOOB).
+templ latestWork(v TicketView) {
+	<div id="latest-work">
+		if w := v.LatestWork; w != nil {
+			<a data-latest-work href="#work-log" class="mb-3 flex h-row min-w-0 items-center gap-1.5 border-b border-line text-sm text-muted hover:text-accent">
+				@Avatar(ActorOf(ctx, w.AuthorID, w.Author), "sm")
+				<span class="shrink-0 font-medium text-ink">{ w.Author }</span>
+				<span class="shrink-0 text-xs">{ w.Ago }</span>
+				<span class="min-w-0 flex-1 truncate text-ink/80">{ w.First }</span>
+				<span class="ml-auto flex shrink-0 items-center gap-1 text-xs">
+					Work log
+					@IconClass("forward", "h-3 w-3")
+				</span>
+			</a>
+		}
+	</div>
+}
+
+// workLogPart is the Work log tab's entries; the head's refresh carries it
+// (headOOB).
+templ workLogPart(v TicketView) {
+	<div id="work-log-part">
+		if len(v.WorkLog) == 0 {
+			<p class="text-sm text-muted">No work logged yet.</p>
+		} else {
+			<ul class="space-y-4">
+				for _, w := range v.WorkLog {
+					<li id={ "w-" + w.ID } data-work-entry class="border-b border-line pb-3">
+						<p class="flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
+							@Avatar(ActorOf(ctx, w.AuthorID, w.Author), "sm")
+							<span class="font-medium text-ink">{ w.Author }</span> · { w.Ago }
+						</p>
+						<div class={ "mt-1 " + proseClass }>
+							@templ.Raw(string(w.Body))
+						</div>
+					</li>
+				}
+			</ul>
+			if v.WorkLogCount > len(v.WorkLog) {
+				<p class="mt-2 text-xs text-muted">{ "Showing the newest " + strconv.Itoa(len(v.WorkLog)) + "." }</p>
+			}
+		}
 	</div>
 }
 

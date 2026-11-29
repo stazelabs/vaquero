@@ -378,7 +378,23 @@ window.vqDragging = false;
     if (active && el.contains(active) && active.closest("[data-hold]")) {
       return true;
     }
-    return window.vqEditing(el);
+    if (window.vqEditing(el)) {
+      return true;
+    }
+    // The parts a refresh also swaps out of band (the ticket head's tab
+    // counts, Work log, References and Links, V-R37) hold it the same way,
+    // and so does an open Add reference or Add link form in them.
+    var oob = el.getAttribute("hx-select-oob");
+    if (oob) {
+      var ids = oob.split(",");
+      for (var i = 0; i < ids.length; i++) {
+        var part = document.querySelector(ids[i].split(":")[0].trim());
+        if (part && (part.querySelector("details[data-ref-add][open], details[data-link-add][open]") || window.vqEditing(part))) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
   // A refresh sent while its part was idle can come back after the owner
   // started typing in it (a note opened just after an answer). The busy
