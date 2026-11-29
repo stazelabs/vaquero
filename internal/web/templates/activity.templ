@@ -165,11 +165,23 @@ templ activityBar(v ActivityView) {
 	</div>
 }
 
+// actorName is who did something: a link to their Activity when href is
+// set, else plain text.
+templ actorName(name, href, class string) {
+	if href != "" {
+		<a href={ templ.SafeURL(href) } class={ class + " hover:text-accent hover:underline" }>{ name }</a>
+	} else {
+		<span class={ class }>{ name }</span>
+	}
+}
+
 // sentenceParts is an event's sentence with its linked tickets as links.
 templ sentenceParts(parts []SentencePart) {
 	for _, p := range parts {
 		if p.Href != "" {
-			<a href={ templ.SafeURL(p.Href) } class="hover:text-accent hover:underline">{ p.Text }</a>
+			<a href={ templ.SafeURL(p.Href) } if p.Title != "" { title={ p.Title } } class="hover:text-accent hover:underline">{ p.Text }</a>
+		} else if p.Git != "" {
+			<span data-git={ p.Git } data-git-ref={ p.Ref }>{ p.Text }</span>
 		} else {
 			{ p.Text }
 		}

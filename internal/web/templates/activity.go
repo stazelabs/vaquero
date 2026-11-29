@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/stazelabs/vaquero/internal/core"
+	"github.com/stazelabs/vaquero/internal/markdown"
 )
 
 // EventView is one activity line: who did what, and how long ago.
@@ -42,6 +43,13 @@ type EventView struct {
 	// Entries lists the work log entries a folded line stands for, newest
 	// first, as FoldWorkLog found them.
 	Entries []FoldEntry
+
+	// Links are the page's resolved names (VAQ-226, AA-R7): EventParts
+	// links the ticket keys, project keys and decision ids in the
+	// sentence and marks its git names. ActorHref is where the actor's
+	// name links (Activity filtered by who), "" for no link.
+	Links     markdown.Links
+	ActorHref string
 }
 
 // FoldEntry is one event inside a folded line.
@@ -80,15 +88,48 @@ func ResolveTargets(evs []EventView, keys map[string]string) {
 	}
 }
 
-// SentencePart is a piece of an event's sentence; Href links it to a ticket.
+// SentencePart is a piece of an event's sentence; Href links it to a ticket,
+// project or decision (Title is the link's title). Git and Ref mark a git
+// name the page looks up after it loads (AA-R4).
 type SentencePart struct {
-	Text, Href string
+	Text, Href, Title, Git, Ref string
 }
 
 // EventParts is EventSentence in pieces, with the tickets a link event
 // names linked (not "this ticket", a deleted ticket or a recorded key that
 // may no longer lead anywhere). Other events are one unlinked piece.
 func EventParts(e EventView) []SentencePart {
+	parts := eventParts(e)
+	if len(e.Links.Tickets)+len(e.Links.Projects)+len(e.Links.Decisions) == 0 && !e.Links.Git {
+		return parts
+	}
+	var out []SentencePart
+	for _, p := range parts {
+		if p.Href != "" {
+			out = append(out, p)
+			continue
+		}
+		for _, x := range markdown.LinkText(p.Text, e.Links) {
+			out = append(out, SentencePart{Text: x.Text, Href: x.Href, Title: x.Title, Git: x.Git, Ref: x.Ref})
+		}
+	}
+	return out
+}
+
+// EventFound is the text of each unlinked part of the event's sentence,
+// the places a page looks for names to resolve (EventParts links them).
+func EventFound(e EventView) []string {
+	e.Links = markdown.Links{}
+	var out []string
+	for _, p := range eventParts(e) {
+		if p.Href == "" {
+			out = append(out, p.Text)
+		}
+	}
+	return out
+}
+
+func eventParts(e EventView) []SentencePart {
 	if e.Kind != core.EvLinkCreated && e.Kind != core.EvLinkDeleted {
 		return []SentencePart{{Text: EventSentence(e)}}
 	}

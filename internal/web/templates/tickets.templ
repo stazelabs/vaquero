@@ -149,6 +149,7 @@ const WorkLogShown = 50
 // first line (First, cut, for the line above the comments) and body.
 type WorkLogRow struct {
 	ID, Author, AuthorID, Ago, First string
+	AuthorHref                       string // Activity filtered by who, "" for no link
 	Body                             template.HTML
 }
 
@@ -804,7 +805,8 @@ templ workLogPart(v TicketView) {
 					<li id={ "w-" + w.ID } data-work-entry class="border-b border-line pb-3">
 						<p class="flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
 							@Avatar(ActorOf(ctx, w.AuthorID, w.Author), "sm")
-							<span class="font-medium text-ink">{ w.Author }</span> · { w.Ago }
+							@actorName(w.Author, w.AuthorHref, "font-medium text-ink")
+							{ " · " + w.Ago }
 						</p>
 						<div class={ "mt-1 " + proseClass }>
 							@templ.Raw(string(w.Body))
@@ -1204,7 +1206,7 @@ templ EventLine(e EventView) {
 			@Icon(EventIcon(e.Kind))
 		</span>
 		@Avatar(ActorOf(ctx, e.ActorID, e.Actor), "sm")
-		<span class="font-medium text-ink">{ e.Actor }</span>
+		@actorName(e.Actor, e.ActorHref, "font-medium text-ink")
 		<span class="min-w-0 wrap-anywhere">
 			@sentenceParts(EventParts(e))
 		</span>

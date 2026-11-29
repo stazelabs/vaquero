@@ -5,7 +5,34 @@ import (
 	"testing"
 
 	"github.com/stazelabs/vaquero/internal/core"
+	"github.com/stazelabs/vaquero/internal/markdown"
 )
+
+// VAQ-226, AA-R7: a sentence's unlinked parts go through the page's links:
+// a resolved key links, one that doesn't stays text, and with no links the
+// parts are what they were.
+func TestEventPartsUseThePageLinks(t *testing.T) {
+	e := EventView{Kind: core.EvTicketMoved, ProjectKey: "OTH", TicketKey: "OTH-2", Payload: map[string]any{"from": "VAQ-1", "to": "OTH-2", "from_project": "VAQ", "to_project": "OTH"}}
+	plain := EventParts(e)
+	if len(plain) != 1 || plain[0].Href != "" {
+		t.Fatalf("without links: %+v", plain)
+	}
+	if got := EventFound(e); len(got) != 1 || got[0] != plain[0].Text {
+		t.Fatalf("EventFound %q", got)
+	}
+	e.Links = markdown.Links{Tickets: map[string]markdown.Target{"VAQ-1": {Href: "/t/OTH-2", Title: "OTH-2 · x"}}}
+	var text string
+	var linked []string
+	for _, p := range EventParts(e) {
+		text += p.Text
+		if p.Href != "" {
+			linked = append(linked, p.Text+"->"+p.Href)
+		}
+	}
+	if text != plain[0].Text || !slices.Equal(linked, []string{"VAQ-1->/t/OTH-2"}) {
+		t.Fatalf("%q %v", text, linked)
+	}
+}
 
 func TestEveryEventKindHasWording(t *testing.T) {
 	kinds := core.EventKinds()

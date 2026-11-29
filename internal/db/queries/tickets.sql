@@ -61,6 +61,26 @@ SELECT t.id, p.key AS project_key, t.number FROM tickets t
 JOIN projects p ON p.id = t.project_id
 WHERE t.id IN (sqlc.slice('ids'));
 
+-- name: ListTicketsByKeys :many
+-- The tickets some typed keys ("VAQ-12", a JSON array) name (VAQ-226, AA-R11):
+-- the typed key, the ticket's key now, its title, and via_old (1 when the
+-- typed key is one the ticket had before it moved). One read for a whole
+-- page, through the projects' key and the (project, number) indexes; a
+-- caller keeps the current key's row when both exist.
+WITH k AS (SELECT CAST(value AS TEXT) AS typed FROM json_each(sqlc.arg(keys)))
+SELECT k.typed, p.key AS project_key, t.number, t.title, 0 AS via_old
+FROM k
+JOIN projects kp ON kp.key = substr(k.typed, 1, instr(k.typed, '-') - 1)
+JOIN tickets t ON t.project_id = kp.id AND t.number = CAST(substr(k.typed, instr(k.typed, '-') + 1) AS INTEGER)
+JOIN projects p ON p.id = t.project_id
+UNION ALL
+SELECT k.typed, p.key, t.number, t.title, 1
+FROM k
+JOIN projects kp ON kp.key = substr(k.typed, 1, instr(k.typed, '-') - 1)
+JOIN ticket_old_keys o ON o.project_id = kp.id AND o.number = CAST(substr(k.typed, instr(k.typed, '-') + 1) AS INTEGER)
+JOIN tickets t ON t.id = o.ticket_id
+JOIN projects p ON p.id = t.project_id;
+
 -- name: ListTicketBriefs :many
 -- The key and title of each given ticket that still exists, in one read
 -- (what a plan approval asked about).

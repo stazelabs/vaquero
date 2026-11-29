@@ -2,6 +2,7 @@ package templates
 
 import (
 	"context"
+	"net/url"
 	"sync"
 )
 
@@ -69,6 +70,20 @@ func ActorOf(ctx context.Context, id, name string) ActorView {
 func OwnerView(ctx context.Context) ActorView {
 	fs, _ := ctx.Value(facesKey{}).(faces)
 	return ActorOf(ctx, fs.owner, "Owner")
+}
+
+// ActorHref is where an actor's name links: Activity under the project,
+// filtered to that agent, or to the owner for a person ("" when the request
+// doesn't know the actor).
+func ActorHref(ctx context.Context, projectKey, id string) string {
+	f, ok := face(ctx, id)
+	if !ok || projectKey == "" {
+		return ""
+	}
+	if f.Kind == "agent" {
+		return "/p/" + projectKey + "/activity?who=" + url.QueryEscape("agent:"+f.Name)
+	}
+	return "/p/" + projectKey + "/activity?who=owner"
 }
 
 // AvatarURL is the address of actor id's uploaded avatar.

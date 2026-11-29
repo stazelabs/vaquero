@@ -40,7 +40,7 @@ func TestTicketPageShowsReadinessAndAsks(t *testing.T) {
 		t.Fatalf("%d open approvals", n)
 	}
 	page = c.Follow(r).Body
-	contains(t, page, "Approve the plan for VAQ-1", "data-decision", `action="/inbox/`, `value="Approve"`, `value="Request changes"`, `name="note"`)
+	contains(t, page, `Approve the plan for <a href="/t/VAQ-1"`, "data-decision", `action="/inbox/`, `value="Approve"`, `value="Request changes"`, `name="note"`)
 	lacks(t, page, `action="/t/VAQ-1/approval/ask"`)
 	contains(t, page, "You answer as the owner.") // VAQ-201, ruling U-R2
 
@@ -111,7 +111,7 @@ func TestAskOnTheEpicWhenReadinessSaysSo(t *testing.T) {
 	if r.Status != 303 {
 		t.Fatalf("%d", r.Status)
 	}
-	contains(t, c.Follow(r).Body, "Approve the plan for VAQ-1", "data-decision")
+	contains(t, c.Follow(r).Body, `Approve the plan for <a href="/t/VAQ-1"`, "data-decision")
 	if n := dbCount(t, e, `SELECT count(*) FROM decision_tickets dt JOIN decisions d ON d.id = dt.decision_id WHERE d.state = 'open' AND dt.ticket_id = ?`, epic.ID); n != 1 {
 		t.Fatalf("asked on the epic: %d", n)
 	}
@@ -207,7 +207,7 @@ func TestOpenApprovalShowsOnABacklogTicket(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := c.Get("/t/VAQ-1").Body
-	contains(t, page, "data-decision", "Approve the plan for VAQ-1?", `value="Approve"`, `action="/t/VAQ-1/approval/ask-again"`)
+	contains(t, page, "data-decision", `Approve the plan for <a href="/t/VAQ-1"`, `value="Approve"`, `action="/t/VAQ-1/approval/ask-again"`)
 	lacks(t, page, "Ask for plan approval.", `action="/t/VAQ-1/approval/ask"`, ">Ready<")
 	// Asking from the page is for todos alone: readiness says nothing to ask.
 	r := c.Post("/t/VAQ-1/approval/ask", nil)
