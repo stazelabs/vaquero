@@ -18,6 +18,11 @@
 // no id can collide with the page's own. Raw HTML is text and goldmark's
 // attribute syntax is off, so docIDs is the only source of ids; the doc
 // policy also allows an id only on h1 to h6 and only in that form.
+//
+// Parse, Found and HTML (links.go, VAQ-226) are Render with names linked:
+// ticket keys, project keys and decision ids the page resolved, and git
+// names as spans app.js looks up. Render is Parse then HTML with no links.
+// RenderDoc takes no links.
 package markdown
 
 import (
@@ -40,16 +45,27 @@ import (
 )
 
 var (
+	// md finds names as it parses (linker, links.go); a name renders as
+	// the text it was unless Doc.HTML is given its target.
 	md = goldmark.New(
 		goldmark.WithExtensions(extension.GFM),
-		goldmark.WithRendererOptions(renderer.WithNodeRenderers(util.Prioritized(rawAsText{}, 100), util.Prioritized(images{}, 100))),
+		goldmark.WithParserOptions(parser.WithASTTransformers(util.Prioritized(linker{}, 100))),
+		goldmark.WithRendererOptions(renderer.WithNodeRenderers(util.Prioritized(rawAsText{}, 100), util.Prioritized(images{}, 100), util.Prioritized(refs{}, 100))),
 	)
-	policy = func() *bluemonday.Policy {
+	// titleRe is a link's title: any text but control characters.
+	titleRe = regexp.MustCompile("^[^\x00-\x1f\x7f-\u009f]{0,500}$")
+	policy  = func() *bluemonday.Policy {
 		p := bluemonday.UGCPolicy()
 		p.RequireNoFollowOnLinks(true)
 		// Task-list checkboxes render read-only.
 		p.AllowAttrs("type").Matching(bluemonday.SpaceSeparatedTokens).OnElements("input")
 		p.AllowAttrs("checked", "disabled").OnElements("input")
+		// A linked name's title ("VAQ-12 · Its title"), which the UGC
+		// policy's global title pattern drops for its middle dot.
+		p.AllowAttrs("title").Matching(titleRe).OnElements("a")
+		// A git name for app.js to look up after the page loads (AA-R4).
+		p.AllowAttrs("data-git").Matching(gitKinds).OnElements("span")
+		p.AllowAttrs("data-git-ref").Matching(gitRefRe).OnElements("span")
 		return p
 	}()
 )
@@ -304,4 +320,167 @@ func plainText(source []byte, n ast.Node) []byte {
 		}
 	}
 	return b
+}
+
+// kindRef is the linker's inline node: a name, around the text (or code
+// span) it was found in.
+var kindRef = ast.NewNodeKind("Ref")
+
+type refNode struct {
+	ast.BaseInline
+	name name
+	code bool // around a code span
+	// Set by Doc.HTML before each render.
+	target Target
+	git    string
+}
+
+func (n *refNode) Kind() ast.NodeKind { return kindRef }
+
+func (n *refNode) Dump(source []byte, level int) {
+	ast.DumpHelper(n, source, level, map[string]string{"Value": n.name.value}, nil)
+}
+
+// refs renders a ref: a link when it has a target, a git span when it has
+// a git kind, else nothing around its children, which render as they
+// would without it.
+type refs struct{}
+
+func (refs) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
+	reg.Register(kindRef, renderRef)
+}
+
+func renderRef(w util.BufWriter, _ []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
+	n := node.(*refNode)
+	switch {
+	case n.target.Href != "":
+		if !entering {
+			_, _ = w.WriteString("</a>")
+			break
+		}
+		_, _ = w.WriteString(`<a href="`)
+		_, _ = w.Write(util.EscapeHTML(util.URLEscape([]byte(n.target.Href), false)))
+		if n.target.Title != "" {
+			_, _ = w.WriteString(`" title="`)
+			_, _ = w.WriteString(template.HTMLEscapeString(n.target.Title))
+		}
+		_, _ = w.WriteString(`">`)
+	case n.git != "" && gitRefRe.MatchString(n.name.value):
+		if !entering {
+			_, _ = w.WriteString("</span>")
+			break
+		}
+		_, _ = w.WriteString(`<span data-git="`)
+		_, _ = w.WriteString(n.git)
+		_, _ = w.WriteString(`" data-git-ref="`)
+		_, _ = w.WriteString(template.HTMLEscapeString(n.name.value))
+		_, _ = w.WriteString(`">`)
+	}
+	return ast.WalkContinue, nil
+}
+
+// linker finds names in a parsed text (AA-R2, AA-R3): each run of plain
+// text outside links, autolinks, images, raw HTML and code is cut into
+// text and refs, and a code span that is one git name is wrapped in a ref.
+// It moves text between nodes but never changes a segment's bytes, so the
+// text renders as before.
+type linker struct{}
+
+func (linker) Transform(doc *ast.Document, reader text.Reader, _ parser.Context) {
+	linkChildren(doc, reader.Source())
+}
+
+func linkChildren(p ast.Node, source []byte) {
+	for c := p.FirstChild(); c != nil; {
+		if t, ok := cuttable(c); ok {
+			run := []*ast.Text{t}
+			next := c.NextSibling()
+			for last := t; !last.SoftLineBreak() && !last.HardLineBreak(); {
+				nt, ok := cuttable(next)
+				if !ok || nt.Segment.Start != last.Segment.Stop {
+					break
+				}
+				run = append(run, nt)
+				last, next = nt, nt.NextSibling()
+			}
+			linkRun(p, run, source)
+			c = next
+			continue
+		}
+		next := c.NextSibling()
+		switch c.Kind() {
+		case ast.KindLink, ast.KindAutoLink, ast.KindImage, ast.KindRawHTML, ast.KindText, ast.KindString:
+		case ast.KindCodeSpan:
+			linkCode(p, c, source)
+		default:
+			linkChildren(c, source)
+		}
+		c = next
+	}
+}
+
+// cuttable is n as a text node the linker may cut: not raw, no padding.
+func cuttable(n ast.Node) (*ast.Text, bool) {
+	t, ok := n.(*ast.Text)
+	if !ok || t.IsRaw() || t.Segment.Padding != 0 {
+		return nil, false
+	}
+	return t, true
+}
+
+// linkRun replaces a run of adjacent text nodes with text and refs.
+func linkRun(p ast.Node, run []*ast.Text, source []byte) {
+	first, last := run[0], run[len(run)-1]
+	base := first.Segment.Start
+	spans := scan(string(source[base:last.Segment.Stop]))
+	if len(spans) == 0 {
+		return
+	}
+	textNode := func(start, stop int) *ast.Text {
+		return ast.NewTextSegment(text.NewSegment(base+start, base+stop))
+	}
+	var nodes []ast.Node
+	pos := 0
+	for _, sp := range spans {
+		if sp.start > pos {
+			nodes = append(nodes, textNode(pos, sp.start))
+		}
+		r := &refNode{name: sp.name}
+		r.AppendChild(r, textNode(sp.start, sp.end))
+		nodes = append(nodes, r)
+		pos = sp.end
+	}
+	end := last.Segment.Stop - base
+	tail := textNode(pos, end)
+	tail.SetSoftLineBreak(last.SoftLineBreak())
+	tail.SetHardLineBreak(last.HardLineBreak())
+	if pos < end || tail.SoftLineBreak() || tail.HardLineBreak() {
+		nodes = append(nodes, tail)
+	}
+	for _, n := range nodes {
+		p.InsertBefore(p, first, n)
+	}
+	for _, t := range run {
+		p.RemoveChild(p, t)
+	}
+}
+
+// linkCode wraps code span c in a ref when its content is one git name.
+func linkCode(p, c ast.Node, source []byte) {
+	var b strings.Builder
+	for t := c.FirstChild(); t != nil; t = t.NextSibling() {
+		tx, ok := t.(*ast.Text)
+		if !ok {
+			return
+		}
+		b.Write(tx.Segment.Value(source))
+	}
+	n := classifyCode(b.String())
+	if n.kind == kindNone {
+		return
+	}
+	r := &refNode{name: n, code: true}
+	p.InsertBefore(p, c, r)
+	p.RemoveChild(p, c)
+	r.AppendChild(r, c)
 }
