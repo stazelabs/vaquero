@@ -35,6 +35,15 @@ func (f SubForm) Val(name, def string) string {
 	return def
 }
 
+// TierRow is one harness of the tier map form, a model per tier ("" for
+// none). A blank row (no harness) is the form's "Add a harness".
+type TierRow struct {
+	Harness, Design, Light, Standard, Heavy string
+}
+
+// Models are the row's models in tier order: design, light, standard, heavy.
+func (r TierRow) Models() [4]string { return [4]string{r.Design, r.Light, r.Standard, r.Heavy} }
+
 // TagRow is one tag on the settings page: how many of the project's
 // tickets carry it.
 type TagRow struct {
@@ -55,9 +64,10 @@ type SettingsView struct {
 	Milestones []gen.Milestone
 	Tags       []TagRow
 	MergeInto  string
-	// TierMap is the effective tier map as indented JSON; TriageMissing
-	// the triage statuses to offer (only with the workflow on).
-	TierMap       string
+	// TierRows are the tier map form's rows, one per harness (the effective
+	// map, or what was typed when the form was refused); TriageMissing the
+	// triage statuses to offer (only with the workflow on).
+	TierRows      []TierRow
 	TriageMissing []string
 
 	// Workflow is the workflow form, set only when it was refused.

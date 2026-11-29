@@ -122,7 +122,7 @@ func TestSettingsRedirects(t *testing.T) {
 		to         string
 	}{
 		{"name", base, url.Values{"name": {"Vaquero 2"}, "description": {""}}, base + "/settings"},
-		{"workflow", base + "/workflow", url.Values{"workflow": {"on"}, "tier_map": {""}}, section("workflow")},
+		{"workflow", base + "/workflow", url.Values{"workflow": {"on"}}, section("workflow")},
 		{"triage", base + "/triage-statuses", nil, section("workflow")},
 		{"repo", base + "/repo", url.Values{"repo_path": {""}, "main_branch": {"main"}, "remote": {""}, "fetch_minutes": {"0"}}, section("repository")},
 		{"fetch", base + "/repo/fetch", nil, section("repository")},
@@ -172,7 +172,7 @@ func TestSettingsRedirects(t *testing.T) {
 		{"tag merge", base + "/tags/" + tagID["bug"] + "/rename", url.Values{"name": {"ui"}}, "tags", ""},
 		{"link", base + "/links", url.Values{"kind": {"depends on"}, "project": {"VAQ"}}, "links", ""},
 		{"repo", base + "/repo", url.Values{"repo_path": {""}, "main_branch": {"main"}, "remote": {""}, "fetch_minutes": {"lots"}}, "repository", "Fetch every 5 to 1440 minutes, or 0 for never."},
-		{"workflow", base + "/workflow", url.Values{"workflow": {"on"}, "tier_map": {"{nope"}}, "workflow", ""},
+		{"workflow", base + "/workflow", url.Values{"workflow": {"on"}, "harness": {""}, "light": {"m"}, "design": {""}, "standard": {""}, "heavy": {""}}, "workflow", "Name the harness."},
 		{"key", base + "/key", url.Values{"key": {"9"}}, "general", "Use 2 to 10 capital letters"},
 		{"name", base, url.Values{"name": {" "}, "description": {""}}, "general", "Enter a name."},
 	}

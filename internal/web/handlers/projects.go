@@ -177,7 +177,7 @@ func settingsPage(w http.ResponseWriter, r *http.Request, d Deps, p gen.Project,
 	for i, s := range statuses {
 		v.Statuses = append(v.Statuses, templates.StatusRow{Status: s, First: i == 0, Last: i == len(statuses)-1})
 	}
-	v.TierMap = core.EffectiveTierMap(p.TierMap).Indent()
+	v.TierRows = tierRowsOf(core.EffectiveTierMap(p.TierMap))
 	if _, err := d.R.GetProjectIconEtag(ctx, p.ID); err == nil {
 		v.HasIconImage = true
 	} else if !errors.Is(err, sql.ErrNoRows) {
@@ -356,9 +356,20 @@ func ProjectWorkflow(d Deps) http.HandlerFunc {
 			return
 		}
 		on := r.PostFormValue("workflow") == "on"
-		tierMap := r.PostFormValue("tier_map")
-		sf := templates.SubForm{Values: map[string]string{"workflow": r.PostFormValue("workflow"), "tier_map": tierMap}}
-		settingsForm(w, r, d, p, "workflow", "Workflow saved.", sf, func(v *templates.SettingsView, sf templates.SubForm) { v.Workflow = sf }, func() error {
+		rows := tierRowsPosted(r)
+		sf := templates.SubForm{Values: map[string]string{"workflow": r.PostFormValue("workflow"), "tier_map": ""}}
+		set := func(v *templates.SettingsView, sf templates.SubForm) { v.Workflow, v.TierRows = sf, rows }
+		var tierMap string
+		if r.PostFormValue("tier_map_default") == "" {
+			var errs map[string]string
+			if tierMap, errs = tierMapOf(rows); errs != nil {
+				sf.Errors = errs
+				settingsPage(w, r, d, p, "workflow", templates.ProjectForm{Key: p.Key, Name: p.Name, Description: p.Description}, http.StatusUnprocessableEntity,
+					func(v *templates.SettingsView) { set(v, sf) })
+				return
+			}
+		}
+		settingsForm(w, r, d, p, "workflow", "Workflow saved.", sf, set, func() error {
 			_, err := d.Core.UpdateProject(r.Context(), d.Actor.ID, p.ID, core.ProjectPatch{Workflow: &on, TierMap: &tierMap})
 			return err
 		})

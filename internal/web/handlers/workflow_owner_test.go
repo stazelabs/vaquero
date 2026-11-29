@@ -63,3 +63,25 @@ func TestAgentCantMoveOutOfTheWorkflow(t *testing.T) {
 		t.Fatalf("owner: %d %s", r.Status, r.Body)
 	}
 }
+
+// AA-R14: the tier map form adds no path around core's check. The owner's
+// form saves; an agent's change to that map, through the API, is still
+// refused, and the form's save is made as the owner acting directly.
+func TestTierMapFormOwnerOnly(t *testing.T) {
+	e, tok := moveEnv(t)
+	owner := e.Client()
+	f := tierForm(true, claudeRow, [5]string{"gemini", "", "", "gem-std", ""})
+	if r := owner.Post("/p/VAQ/workflow", f); r.Status != 303 {
+		t.Fatalf("owner's form: %d %s", r.Status, r.Body)
+	}
+	agent := e.Client()
+	agent.Agent = "builder"
+	r := agent.API("PATCH", "/api/v1/projects/VAQ", tok, map[string]any{"tier_map": map[string]any{"gemini": map[string]any{"light": "x"}}})
+	if r.Status != 422 || !strings.Contains(r.Body, "Only the owner changes the tier map.") {
+		t.Fatalf("agent: %d %s", r.Status, r.Body)
+	}
+	p, _ := e.Deps.R.GetProjectByKey(bg, "VAQ")
+	if !strings.Contains(p.TierMap, "gem-std") || strings.Contains(p.TierMap, `"x"`) {
+		t.Fatalf("%q", p.TierMap)
+	}
+}

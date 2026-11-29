@@ -371,13 +371,16 @@ templ workflowSection(v SettingsView) {
 			@helpLink("agent-workflow", "About the agent workflow")
 		</p>
 		<form method="post" action={ templ.SafeURL("/p/" + v.Project.Key + "/workflow") } class="mt-3 max-w-2xl space-y-4">
+			<button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save workflow</button>
 			<label class="flex items-center gap-2 text-sm text-ink">
 				<input type="checkbox" name="workflow" value="on" checked?={ v.Workflow.Val("workflow", workflowOn(v.Project)) == "on" } class="size-4 accent-accent"/>
 				Use the agent workflow in this project
 			</label>
-			@TextArea(InputProps{Name: "tier_map", ID: "f-tier-map", Label: "Tier map", Value: v.Workflow.Val("tier_map", v.TierMap), Rows: 14, Error: v.Workflow.Errors["tier_map"], Attrs: templ.Attributes{"spellcheck": "false"}})
-			<p class="-mt-2 text-xs text-muted">JSON: each harness names a model for any of design, light, standard and heavy. Empty it to go back to the defaults.</p>
-			<button type="submit" class={ btnSecondary }>Save workflow</button>
+			@tierMapTable(v)
+			<div class="flex flex-wrap gap-2">
+				<button type="submit" class={ btnSecondary }>Save workflow</button>
+				<button type="submit" name="tier_map_default" value="1" class={ btnSecondary }>Use the defaults</button>
+			</div>
 		</form>
 		if len(v.TriageMissing) > 0 {
 			<div class="mt-4 max-w-2xl rounded-md border border-line bg-paper-alt px-3 py-2 text-sm text-ink">
@@ -388,6 +391,34 @@ templ workflowSection(v SettingsView) {
 			</div>
 		}
 	</section>
+}
+
+// tierMapTable is the tier map as a form: a group per harness (its name and
+// a model for each tier) and one blank group to add another. The first
+// button of the form is a hidden Save, so Enter saves and never removes.
+templ tierMapTable(v SettingsView) {
+	<fieldset class="space-y-3" data-tier-map>
+		<legend class="text-sm font-medium text-ink">Tier map</legend>
+		<p class="text-xs text-muted">Each harness names a model for any of the four tiers. A tier left empty has no model there.</p>
+		for i, row := range tierFormRows(v.TierRows) {
+			<div class="rounded-md border border-line p-3" data-tier-row>
+				<div class="flex items-end gap-2">
+					<div class="min-w-0 flex-1">
+						@TextInput(InputProps{Name: "harness", ID: "f-tm-" + itoa(int64(i)) + "-harness", Label: tierRowLabel(row), Value: row.Harness, Error: v.Workflow.Errors["tier_map."+itoa(int64(i))], Attrs: templ.Attributes{"spellcheck": "false", "maxlength": "40"}})
+					</div>
+					if row.Harness != "" {
+						<button type="submit" name="remove" value={ itoa(int64(i)) } class={ btnDanger } data-confirm={ "Remove " + row.Harness + " from the tier map?" }>Remove</button>
+					}
+				</div>
+				<div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+					for j, tier := range tierNames {
+						@TextInput(InputProps{Name: tier, ID: "f-tm-" + itoa(int64(i)) + "-" + tier, Label: tierTitle(tier), Value: row.Models()[j], Attrs: templ.Attributes{"spellcheck": "false", "maxlength": "80"}})
+					}
+				</div>
+			</div>
+		}
+		@FieldError("f-tier-map-error", v.Workflow.Errors["tier_map"])
+	</fieldset>
 }
 
 // repoSection is the project's repository: where it is, its main branch,

@@ -32,7 +32,9 @@ package templates
 
 import (
 	"net/url"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/a-h/templ"
@@ -386,4 +388,27 @@ func pageName(title string) string {
 		return "Vaquero"
 	}
 	return title
+}
+
+// tierNames are the tier map form's four tiers, in the order of core.Tiers.
+var tierNames = []string{"design", "light", "standard", "heavy"}
+
+// tierTitle is a tier's name as a label.
+func tierTitle(tier string) string {
+	return strings.ToUpper(tier[:1]) + tier[1:]
+}
+
+// tierFormRows is the form's rows: the given ones, then a blank one to add
+// a harness with.
+func tierFormRows(rows []TierRow) []TierRow {
+	return append(slices.Clone(rows), TierRow{})
+}
+
+// tierRowLabel is a row's harness box label: "Add a harness" for a row with
+// nothing in it, else "Harness".
+func tierRowLabel(r TierRow) string {
+	if r == (TierRow{}) {
+		return "Add a harness"
+	}
+	return "Harness"
 }

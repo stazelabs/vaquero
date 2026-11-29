@@ -162,3 +162,59 @@ func TestE2ESettings(t *testing.T) {
 		}
 	})
 }
+
+// AA-R14, AA-R16: the tier map form saves a harness added in its blank row,
+// removing one asks first, and neither the form nor the overview's settings
+// table makes the page scroll sideways, at 375 px and wider, light and dark.
+func TestE2ETierMapAndOverview(t *testing.T) {
+	const save = `form[action="/p/TIE/workflow"] button:not([name]):not(.sr-only)`
+	for _, w := range []int64{375, 640, 768, 1280} {
+		for _, scheme := range []string{"light", "dark"} {
+			t.Run(fmt.Sprintf("%d-%s", w, scheme), func(t *testing.T) {
+				env := webtest.New(t)
+				f := newProject(t, env, "TIE")
+				p := open(t, env, w, 900)
+				p.scheme(scheme)
+				p.goTo("/p/TIE/settings/workflow")
+				p.typeInto("#f-tm-2-harness", "gemini")
+				p.typeInto("#f-tm-2-standard", "gem-std")
+				p.reloaded(func() { p.click(save) }, `document.getElementById("f-tm-2-harness") && document.getElementById("f-tm-2-harness").value === "gemini"`)
+				if sw := eval[int64](p, `document.documentElement.scrollWidth`); sw > w {
+					t.Fatalf("the form is %d px wide at %d px", sw, w)
+				}
+				got, err := env.Deps.R.GetProject(context.Background(), f.project.ID)
+				if err != nil || !strings.Contains(got.TierMap, `"gemini":{"standard":"gem-std"}`) {
+					t.Fatalf("%v %q", err, got.TierMap)
+				}
+
+				// Remove asks; Cancel keeps the row.
+				p.click(`button[name="remove"][value="2"]`)
+				p.until(`document.getElementById("vq-confirm").open`)
+				if msg := eval[string](p, `document.querySelector("[data-confirm-message]").textContent`); msg != "Remove gemini from the tier map?" {
+					t.Fatalf("asks %q", msg)
+				}
+				p.click("[data-confirm-cancel]")
+				p.until(`!document.getElementById("vq-confirm").open`)
+				if got, _ := env.Deps.R.GetProject(context.Background(), f.project.ID); !strings.Contains(got.TierMap, "gemini") {
+					t.Fatal("Cancel removed the row")
+				}
+				p.reloaded(func() {
+					p.click(`button[name="remove"][value="2"]`)
+					p.until(`document.getElementById("vq-confirm").open`)
+					p.click("[data-confirm-ok]")
+				}, `document.getElementById("f-tm-2-harness") && document.getElementById("f-tm-2-harness").value === ""`)
+				if got, _ := env.Deps.R.GetProject(context.Background(), f.project.ID); got.TierMap != "" {
+					t.Fatalf("%q", got.TierMap)
+				}
+
+				p.goTo("/admin")
+				if sw := eval[int64](p, `document.documentElement.scrollWidth`); sw > w {
+					t.Fatalf("the overview is %d px wide at %d px", sw, w)
+				}
+				if !eval[bool](p, `document.querySelectorAll("#settings tbody tr").length === 12`) {
+					t.Fatal("the settings table doesn't list the data directory and 11 settings")
+				}
+			})
+		}
+	}
+}

@@ -590,7 +590,7 @@ window.vqDragging = false;
 })();
 
 // Confirm before a destructive post: a form carrying data-confirm="question"
-// opens the Shell's #vq-confirm dialog instead of posting. Its confirm
+// (or a submit button carrying it) opens the Shell's #vq-confirm dialog instead of posting. Its confirm
 // button takes the label of the button that submitted the form; Cancel,
 // Escape or a click on the backdrop close it and nothing is posted; confirm
 // submits the original form, with its original submitter. Without this
@@ -609,7 +609,14 @@ window.vqDragging = false;
   // runs only for the confirmed submit.
   document.addEventListener("submit", function (ev) {
     var form = ev.target;
-    if (!form.matches || !form.matches("form[data-confirm]")) {
+    if (!form.matches || !form.matches("form")) {
+      return;
+    }
+    // The question is the submitter's own data-confirm (a form with several
+    // buttons, one of which removes something), else the form's.
+    var submitter = ev.submitter || null;
+    var question = (submitter && submitter.dataset && submitter.dataset.confirm) || form.dataset.confirm;
+    if (!question) {
       return;
     }
     if (form.dataset.confirmed === "1") {
@@ -618,9 +625,8 @@ window.vqDragging = false;
     }
     ev.preventDefault();
     ev.stopPropagation();
-    var submitter = ev.submitter || null;
     pending = { form: form, submitter: submitter };
-    message.textContent = form.dataset.confirm;
+    message.textContent = question;
     var label = submitter ? submitter.textContent.trim() : "";
     ok.textContent = label || "Confirm";
     dialog.showModal();
@@ -663,7 +669,7 @@ window.vqDragging = false;
       // A live refresh swapped the form out: submit its replacement, found
       // by its action, with the same button.
       var action = form.getAttribute("action");
-      var again = action ? document.querySelector('form[data-confirm][action="' + CSS.escape(action) + '"]') : null;
+      var again = action ? document.querySelector((form.hasAttribute("data-confirm") ? "form[data-confirm]" : "form") + '[action="' + CSS.escape(action) + '"]') : null;
       if (!again) {
         if (window.vqToast) {
           window.vqToast("That item changed; try again.");

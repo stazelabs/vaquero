@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -39,7 +40,11 @@ func AdminHome(d Deps) http.HandlerFunc {
 			Version: version.Line(), DataDir: d.Cfg.DataDir,
 			DBSize: units.SizeWords(fileSize(d.Cfg.DBPath)), WALSize: units.SizeWords(fileSize(d.Cfg.DBPath + "-wal")),
 			Schema: schema, Brew: d.BrewService != nil && d.BrewService(),
-			Storage: storageInfo(d.Cfg, totals),
+			Storage:  storageInfo(d.Cfg, totals),
+			Settings: settingsInfo(d.Cfg), EnvFile: config.EnvFilePath(d.Cfg.DataDir), Warnings: d.Cfg.Warnings,
+		}
+		if _, err := os.Stat(info.EnvFile); err == nil {
+			info.EnvFileExists = true
 		}
 		if !d.Started.IsZero() {
 			info.Uptime = timefmt.Duration(d.Now().Sub(d.Started))
@@ -57,33 +62,41 @@ func fileSize(p string) int64 {
 	return 0
 }
 
-// storageInfo is the Storage section: where attachments are kept, how many
-// there are, and each storage setting's value (through config.Redact, so a
-// key is never shown whole) and source.
+// storageInfo is the Storage section: where attachments are kept and how
+// many there are.
 func storageInfo(cfg config.Config, totals gen.AttachmentTotalsRow) templates.StorageInfo {
-	s := templates.StorageInfo{Backend: cfg.BlobBackend, Count: totals.Count, Size: units.SizeWords(totals.Size),
-		EnvFile: config.EnvFilePath(cfg.DataDir), Warnings: cfg.Warnings}
-	if _, err := os.Stat(s.EnvFile); err == nil {
-		s.EnvFileExists = true
-	}
-	values := map[string]string{"VQ_BLOB_STORE": cfg.BlobBackend}
-	keys := []string{"VQ_BLOB_STORE"}
+	s := templates.StorageInfo{Backend: cfg.BlobBackend, Count: totals.Count, Size: units.SizeWords(totals.Size)}
 	switch cfg.BlobBackend {
 	case "dir":
 		s.Location = cfg.BlobDir
-		keys = append(keys, "VQ_BLOB_DIR")
-		values["VQ_BLOB_DIR"] = cfg.BlobDir
 	case "s3":
 		s.Location = blobs.Location(cfg)
-		keys = append(keys, "VQ_S3_ENDPOINT", "VQ_S3_BUCKET", "VQ_S3_REGION", "VQ_S3_ACCESS_KEY_ID", "VQ_S3_SECRET_ACCESS_KEY")
-		values["VQ_S3_ENDPOINT"], values["VQ_S3_BUCKET"], values["VQ_S3_REGION"] = cfg.S3Endpoint, cfg.S3Bucket, cfg.S3Region
-		values["VQ_S3_ACCESS_KEY_ID"] = cfg.S3AccessKeyID
-		values["VQ_S3_SECRET_ACCESS_KEY"] = string(cfg.S3SecretAccessKey)
-	}
-	for _, k := range keys {
-		s.Settings = append(s.Settings, templates.SettingRow{Key: k, Value: config.Redact(k, values[k]), Source: cfg.Source(k)})
 	}
 	return s
+}
+
+// settingsInfo is the overview's Settings section (AA-R16): VQ_DATA_DIR,
+// then every config.Known key in its order, each value in effect (defaults
+// included) through config.Redact, "—" when there is none, with its source.
+func settingsInfo(cfg config.Config) []templates.SettingRow {
+	values := map[string]string{
+		"VQ_DATA_DIR": cfg.DataDir, "VQ_MODE": string(cfg.Mode), "VQ_ADDR": cfg.Addr,
+		"VQ_LOG_FORMAT": cfg.LogFormat, "VQ_LOG_LEVEL": cfg.LogLevel,
+		"VQ_BLOB_STORE": cfg.BlobBackend, "VQ_BLOB_DIR": cfg.BlobDir, "VQ_S3_REGION": cfg.S3Region,
+		"VQ_S3_SECRET_ACCESS_KEY": string(cfg.S3SecretAccessKey),
+	}
+	rows := make([]templates.SettingRow, 0, len(config.Known)+1)
+	for _, k := range append([]string{"VQ_DATA_DIR"}, config.Known...) {
+		v := values[k]
+		if v == "" {
+			v = strings.TrimSpace(cfg.Lookup(k))
+		}
+		if v = config.Redact(k, v); v == "" {
+			v = "—"
+		}
+		rows = append(rows, templates.SettingRow{Key: k, Value: v, Source: cfg.Source(k)})
+	}
+	return rows
 }
 
 func tokensPage(w http.ResponseWriter, r *http.Request, d Deps, status int, v templates.TokensView) {
