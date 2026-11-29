@@ -1105,7 +1105,14 @@ window.vqFocusTarget = function (card) {
     var git = document.getElementById("strip-git");
     kept = git && !git.hasAttribute("hx-get") ? git.innerHTML : "";
   }
-  function after() {
+  // Only the head's own swap puts the cells back: a live refresh swaps
+  // the tab counts and tabs out of band first (V-R37), and their swaps
+  // must leave what was kept alone.
+  function after(ev) {
+    var target = ev.detail && ev.detail.target;
+    if (!target || target.id !== "ticket-head") {
+      return;
+    }
     var git = document.getElementById("strip-git");
     if (kept && git && git.hasAttribute("hx-get")) {
       git.innerHTML = kept;

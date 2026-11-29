@@ -146,6 +146,41 @@ func TestE2EStripKeepsCellsThroughADescriptionSave(t *testing.T) {
 	p.until(`!document.querySelector("#strip-git[hx-get]") && ` + filled)
 }
 
+// The re-review's N1: a live head refresh also swaps the tab counts and
+// the tabs out of band (V-R37), before the head itself. The cells keep
+// what they showed right after the head swap, while their refill is held.
+func TestE2EStripKeepsCellsThroughALiveRefresh(t *testing.T) {
+	r := gittest.Repo(t)
+	r.WriteCommit("a.txt", "1\n", "One (STR-1)")
+	r.Tag("v0.1.0")
+	env := webtest.New(t)
+	f := newProject(t, env, "STR")
+	ctx := context.Background()
+	dir, main := r.Dir, "main"
+	if _, err := env.Deps.Core.UpdateProject(ctx, env.Deps.Actor.ID, f.project.ID, core.ProjectPatch{RepoPath: &dir, MainBranch: &main}); err != nil {
+		t.Fatal(err)
+	}
+	f.ticket("Strip it", "Todo")
+	p := open(t, env, 1280, 900)
+	p.srv.failWhen(func(r *http.Request) bool { return r.URL.Path == "/events/stream" })
+	p.goTo("/t/STR-1")
+	filled := `document.querySelector('[data-strip-cell="released"]').textContent.includes("v0.1.0") && document.querySelector('[data-strip-cell="commits"]').textContent.includes("1 commit")`
+	p.until(filled)
+	release := p.srv.holdWhen(t, func(r *http.Request) bool { return r.URL.Path == "/t/STR-1/commits" })
+	n := p.srv.requests("GET /t/STR-1/commits")
+	eval[bool](p, `(window.vqOld = document.getElementById("ticket-head"), htmx.trigger(window.vqOld, "vq:change"), true)`)
+	p.until(`document.getElementById("ticket-head") !== window.vqOld`)
+	if !eval[bool](p, filled) {
+		t.Fatalf("the cells fell back after the head swap: %s", eval[string](p, `document.getElementById("strip-git").textContent`))
+	}
+	p.srv.waitRequests(t, "GET /t/STR-1/commits", n)
+	if !eval[bool](p, filled) {
+		t.Fatalf("the cells fell back while their request was out: %s", eval[string](p, `document.getElementById("strip-git").textContent`))
+	}
+	release()
+	p.until(`!document.querySelector("#strip-git[hx-get]") && ` + filled)
+}
+
 // VAQ-174, VAQ-222: Go in a held Plan cell resumes the hold, and the cell
 // reads "rev 1 · approved".
 func TestE2EStripGoResumes(t *testing.T) {
