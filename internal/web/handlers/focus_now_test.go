@@ -179,8 +179,12 @@ func TestNowLastPrefersNewer(t *testing.T) {
 	repo.WriteCommit("a.txt", "a\n", "Core: an answer can hold") // a minute after the first
 	p := project(t, e)
 	setRepo(t, e, repo.Dir)
+	stored, err := e.Deps.R.GetProjectByKey(bg, "VAQ")
+	if err != nil {
+		t.Fatal(err)
+	}
 	tk := ticket(t, e, p, core.TicketInput{Title: "Hold"})
-	s := sessionAs(t, e, "claude", core.SessionInput{Branch: "feat"})
+	s := sessionAs(t, e, "claude", core.SessionInput{Branch: "feat", RepoRoot: stored.RepoPath + "/"})
 	claimIn(t, e, s, tk)
 	c := e.Client()
 	url := "/p/VAQ/now/" + s.ID + "/last"
@@ -203,6 +207,28 @@ func TestNowLastPrefersNewer(t *testing.T) {
 	got = c.Get(url)
 	contains(t, got.Body, "last:", `commit "Newer"`, "2m ago")
 	lacks(t, got.Body, "claimed")
+
+	// A session tied to the project by its claim but working in another
+	// repository: a branch of the same name here isn't its; the event
+	// alone (VAQ-233).
+	tk2 := ticket(t, e, p, core.TicketInput{Title: "Elsewhere"})
+	away := sessionAs(t, e, "codex", core.SessionInput{Branch: "feat", RepoRoot: t.TempDir()})
+	claimIn(t, e, away, tk2)
+	for range 5 {
+		*at = at.Add(time.Minute)
+		nowTouch(t, e, s, core.SessionState{})
+		nowTouch(t, e, away, core.SessionState{})
+	}
+	repo.WriteCommit("c.txt", "c\n", "Newest")
+	repo.Git("commit", "--amend", "-q", "--no-edit", "--date", at.Add(-time.Minute).Format(time.RFC3339))
+	// The session in this repository sees the commit, newer than its claim.
+	contains(t, c.Get(url).Body, `commit "Newest"`)
+	got = c.Get("/p/VAQ/now/" + away.ID + "/last")
+	if got.Status != http.StatusOK {
+		t.Fatalf("%d %s", got.Status, got.Body)
+	}
+	contains(t, got.Body, "last:", "claimed VAQ-2")
+	lacks(t, got.Body, "commit")
 }
 
 func TestNowLastWithoutRepo(t *testing.T) {

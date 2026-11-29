@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -102,10 +103,11 @@ func FocusFragment(d Deps) http.HandlerFunc {
 
 // NowLast is a Working now block's third line (VAQ-233): the session's
 // newest event, or the newest commit on its branch (main..branch) when
-// that is newer and the project has a repository. Focus loads it after
-// the page, so git never slows Focus. A session that isn't live in the
-// project is a 404; without a repository, git or a readable branch it is
-// the event alone.
+// that is newer and the session works in the project's repository (its
+// repo root is the project's repo_path). Focus loads it after the page, so
+// git never slows Focus. A session that isn't live in the project is a
+// 404; in another repository, or without a repository, git or a readable
+// branch, it is the event alone.
 func NowLast(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -133,7 +135,9 @@ func NowLast(d Deps) http.HandlerFunc {
 		}
 		s := mine[i]
 		var c *templates.NowCommit
-		if p.RepoPath != "" && s.Branch != "" && d.Git != nil {
+		// Only the project's own repository's branch is the session's: one
+		// tied here by a claim may work in another repository.
+		if p.RepoPath != "" && s.Branch != "" && d.Git != nil && s.RepoRoot != "" && filepath.Clean(p.RepoPath) == filepath.Clean(s.RepoRoot) {
 			if repo, fail := openRepo(ctx, d, p); fail == nil {
 				if cs, err := repo.BranchCommits(ctx, s.Branch, 1); err == nil && len(cs) > 0 {
 					c = &templates.NowCommit{Subject: cs[0].Subject, At: cs[0].At}

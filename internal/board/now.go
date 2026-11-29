@@ -39,7 +39,10 @@ const NowQuiet = 30 * time.Minute
 // NowSession is one live session as Now and Focus's Working now show it.
 type NowSession struct {
 	ID, Name, Branch, Doing string
-	State                   NowState
+	// RepoRoot is the main checkout the session works in, as it reported
+	// ("" outside git): its Branch is a branch of that repository.
+	RepoRoot string
+	State    NowState
 	// StartedAt, WaitingSince (zero when not waiting) and ActiveAt (the
 	// start when the session has done nothing since).
 	StartedAt, WaitingSince, ActiveAt time.Time
@@ -154,7 +157,7 @@ func LoadNow(ctx context.Context, q *gen.Queries, now time.Time) ([]NowSession, 
 
 	out := make([]NowSession, 0, len(rows))
 	for _, s := range rows {
-		n := NowSession{ID: s.ID, Name: s.Name, Branch: s.Branch, Doing: s.Doing, Ticket: claimOf[s.ID], Claims: claimsOf[s.ID], Last: lastOf[s.ID]}
+		n := NowSession{ID: s.ID, Name: s.Name, Branch: s.Branch, Doing: s.Doing, RepoRoot: s.RepoRoot, Ticket: claimOf[s.ID], Claims: claimsOf[s.ID], Last: lastOf[s.ID]}
 		n.StartedAt, _ = timefmt.Parse(s.StartedAt)
 		n.ActiveAt = n.StartedAt
 		if s.ActiveAt != "" {

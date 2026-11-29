@@ -84,7 +84,7 @@ While a session is live in a project, its Focus page's In flight lane becomes Wo
 
 - The first line has the dot, the session's name, the ticket it claims or waits on with its title, and how long it has been live.
 - The second line says what it is doing: its branch and the line the agent last set with `set_doing` or `vaquero session doing`, ending "quiet for 34m" when it has been quiet. When it waits on you it reads "Waiting on you: plan approval VAQ-12" with an Answer button, which opens the decision in the inbox, or "Waiting on you in the terminal", then how long it has waited.
-- On a wide screen a third line reads "last:" and the session's newest change, or the newest commit on its branch when that is newer (with a repository set for the project). It loads after the page, so reading git never slows Focus.
+- On a wide screen a third line reads "last:" and the session's newest change, or the newest commit on its branch when that is newer (when the session works in the project's repository). It loads after the page, so reading git never slows Focus.
 
 Under the sessions, In review lists the tickets in review, and In progress the tickets in progress that no live session claims. The blocks follow the sessions as they change, without a reload. With no session live, the lane is In flight as before.
 
