@@ -27,3 +27,10 @@ func NewWithVersionFunc(read func() string) *Repos {
 
 // FirstLine is firstLine, for the scrub test.
 func FirstLine(s string) string { return firstLine(s) }
+
+// SetDocsLimit shortens Docs' output cap, returning what to restore.
+func SetDocsLimit(n int) (restore func()) {
+	old := docsLimit
+	docsLimit = n
+	return func() { docsLimit = old }
+}

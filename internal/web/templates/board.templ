@@ -51,6 +51,7 @@ templ projectBar(p gen.Project, view string, f board.Filter) {
 		@viewTab(FilterHref("/p/"+p.Key, f.With("category", "")), "focus", "Focus", view == "focus")
 		@viewTab(FilterHref("/p/"+p.Key+"/board", f.With("category", "")), "board", "Board", view == "board")
 		@viewTab(FilterHref("/p/"+p.Key+"/list", f), "list", "List", view == "list")
+		@viewTab("/p/"+p.Key+"/docs", "docs", "Docs", view == "docs")
 		<a href={ templ.SafeURL("/p/" + p.Key + "/settings") } class={ barTab }>
 			@Icon("settings")
 			<span class="max-lg:sr-only">Settings</span>

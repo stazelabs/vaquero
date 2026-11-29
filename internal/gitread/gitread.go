@@ -28,8 +28,9 @@
 //
 // Only these subcommands run (Allowed): rev-parse, show, cat-file, log,
 // merge-base, tag (only with --list), rev-list, for-each-ref, remote (only
-// the list and get-url), ls-tree (only Blobs' one form: -z --full-tree, a
-// commit hash, then "--" and ValidPaths), config (only the one promisor
+// the list and get-url), ls-tree (only two forms: Blobs': -z --full-tree, a
+// commit hash, then "--" and ValidPaths; and Docs': exactly -r --name-only
+// -z --full-tree --end-of-options and a commit hash, nothing after it), config (only the one promisor
 // read, made at Open under a git older than 2.44, or at the first missing
 // file, then kept per git dir for the process) and diff, which read; and
 // fetch, which only Fetch runs, with the two fixed reads of the user's
@@ -486,7 +487,12 @@ func (r *Repos) check(ctx context.Context, dir string, args []string) error {
 			return fmt.Errorf("%w: git tag without --list", ErrRefused)
 		}
 	case "ls-tree":
-		// Only Blobs' form: -z --full-tree --end-of-options HASH -- PATH...
+		// Docs' form: -r --name-only -z --full-tree --end-of-options HASH,
+		// and nothing after the hash (VAQ-175).
+		if len(rest) == 6 && rest[0] == "-r" && rest[1] == "--name-only" && rest[2] == "-z" && rest[3] == "--full-tree" && rest[4] == "--end-of-options" && isHash(rest[5]) {
+			break
+		}
+		// Blobs' form: -z --full-tree --end-of-options HASH -- PATH...
 		if len(rest) < 6 || rest[0] != "-z" || rest[1] != "--full-tree" || rest[2] != "--end-of-options" || !isHash(rest[3]) || rest[4] != "--" {
 			return fmt.Errorf("%w: git ls-tree %q", ErrRefused, rest)
 		}

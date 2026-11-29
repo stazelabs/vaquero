@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	pathpkg "path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -324,6 +325,51 @@ func (g *Repo) Blobs(ctx context.Context, commit string, paths []string) (map[st
 		}
 	}
 	return out, nil
+}
+
+// MaxDocs is how many Markdown files Docs returns.
+const MaxDocs = 2000
+
+// docsLimit is the output cap of Docs' ls-tree (a variable for tests).
+var docsLimit = MaxOutput
+
+// Docs is the Markdown files (.md and .markdown, any case) on main's head,
+// sorted, at most MaxDocs; more says there were others, or that the tree
+// listing passed the output cap, in which case the whole entries read are
+// kept (V-R17). A path that isn't a ValidPath is left out.
+func (g *Repo) Docs(ctx context.Context) (paths []string, more bool, err error) {
+	head, err := g.Head(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	raw, err := g.repos.call(ctx, g.Path, "ls-tree", []string{"-r", "--name-only", "-z", "--full-tree", "--end-of-options", head}, docsLimit)
+	if err != nil {
+		if !errors.Is(err, ErrOutputLimit) {
+			if exitCode(err) == 128 && g.lacksTrees(ctx, head) {
+				return nil, false, ErrPartialRead
+			}
+			return nil, false, err
+		}
+		// Keep whole entries only: drop what follows the last NUL.
+		more = true
+		if i := bytes.LastIndexByte(raw, 0); i >= 0 {
+			raw = raw[:i+1]
+		} else {
+			raw = nil
+		}
+	}
+	for p := range strings.SplitSeq(string(raw), "\x00") {
+		ext := strings.ToLower(pathpkg.Ext(p))
+		if (ext != ".md" && ext != ".markdown") || !ValidPath(p) || oneLine(p) != p {
+			continue
+		}
+		paths = append(paths, p)
+	}
+	slices.Sort(paths)
+	if len(paths) > MaxDocs {
+		paths, more = paths[:MaxDocs], true
+	}
+	return paths, more, nil
 }
 
 // Show is path at rev. Past MaxShow the text is left out and TooLarge set.

@@ -647,7 +647,7 @@ window.vqFocusTarget = function (card) {
 };
 
 // Keyboard shortcuts (listed in the ? dialog): c new ticket, / search,
-// g f Focus, g b board, g l list, g i inbox, j/k next/previous card (enter
+// g f Focus, g b board, g l list, g d docs, g i inbox, j/k next/previous card (enter
 // on its focused link opens it), ? shortcuts.
 // Ignored while typing in a field, except Cmd+K or Ctrl+K, which focuses
 // the search box from anywhere.
@@ -728,6 +728,8 @@ window.vqFocusTarget = function (card) {
         window.location.href = p ? "/p/" + p + "/board" : "/";
       } else if (k === "l") {
         window.location.href = p ? "/p/" + p + "/list" : "/";
+      } else if (k === "d") {
+        window.location.href = p ? "/p/" + p + "/docs" : "/";
       } else if (k === "i") {
         window.location.href = "/inbox";
       }
@@ -820,7 +822,7 @@ window.vqFocusTarget = function (card) {
   var project = side.dataset.placeProject;
   var view = side.dataset.placeView;
   try {
-    if (project && (view === "focus" || view === "board" || view === "list")) {
+    if (project && (view === "focus" || view === "board" || view === "list" || view === "docs")) {
       localStorage.setItem("vq:last-view:" + project, view);
     } else if (project && side.querySelector("[data-last-view]")) {
       var last = localStorage.getItem("vq:last-view:" + project);

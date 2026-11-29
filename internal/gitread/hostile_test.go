@@ -154,6 +154,8 @@ func TestHostileRepoConfig(t *testing.T) {
 	check("Show", err)
 	_, err = g.Blob(ctx, c, "docs/a.md")
 	check("Blob", err)
+	_, _, err = g.Docs(ctx)
+	check("Docs", err)
 	_, _, err = g.Follow(ctx, "docs/a.md", c)
 	check("Follow", err)
 	_, err = g.PathLog(ctx, "docs/a.md", "", 10)

@@ -16,3 +16,12 @@ SELECT * FROM ticket_refs WHERE ticket_id = ? ORDER BY created_at, id;
 
 -- name: DeleteProjectRefs :exec
 DELETE FROM ticket_refs WHERE ticket_id IN (SELECT t.id FROM tickets t WHERE t.project_id = ?);
+
+-- name: ListProjectRepoRefs :many
+-- The repo paths a project's tickets reference (not the URLs), one row per
+-- path and ticket number, for the Docs page (VAQ-175).
+SELECT r.target, t.number FROM ticket_refs r
+JOIN tickets t ON t.id = r.ticket_id
+WHERE t.project_id = ? AND r.target NOT LIKE 'http://%' AND r.target NOT LIKE 'https://%'
+GROUP BY r.target, t.number
+ORDER BY r.target, t.number;

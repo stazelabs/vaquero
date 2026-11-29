@@ -105,6 +105,44 @@ func (q *Queries) GetTicketRef(ctx context.Context, id string) (TicketRef, error
 	return i, err
 }
 
+const listProjectRepoRefs = `-- name: ListProjectRepoRefs :many
+SELECT r.target, t.number FROM ticket_refs r
+JOIN tickets t ON t.id = r.ticket_id
+WHERE t.project_id = ? AND r.target NOT LIKE 'http://%' AND r.target NOT LIKE 'https://%'
+GROUP BY r.target, t.number
+ORDER BY r.target, t.number
+`
+
+type ListProjectRepoRefsRow struct {
+	Target string
+	Number int64
+}
+
+// The repo paths a project's tickets reference (not the URLs), one row per
+// path and ticket number, for the Docs page (VAQ-175).
+func (q *Queries) ListProjectRepoRefs(ctx context.Context, projectID string) ([]ListProjectRepoRefsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listProjectRepoRefs, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListProjectRepoRefsRow{}
+	for rows.Next() {
+		var i ListProjectRepoRefsRow
+		if err := rows.Scan(&i.Target, &i.Number); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTicketRefs = `-- name: ListTicketRefs :many
 SELECT id, ticket_id, kind, target, anchor, label, created_by, created_at FROM ticket_refs WHERE ticket_id = ? ORDER BY created_at, id
 `

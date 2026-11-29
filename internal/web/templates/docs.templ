@@ -1,0 +1,107 @@
+package templates
+
+import (
+	"strconv"
+
+	"github.com/stazelabs/vaquero/internal/board"
+	"github.com/stazelabs/vaquero/internal/db/gen"
+)
+
+// DocsView is a project's Docs page (VAQ-175): the Markdown files on main
+// by folder, then the repo paths its tickets reference. A repo's paths are
+// untrusted text: they are only ever escaped. Problem (git or the repo
+// can't be read) and NoRepo replace the file groups; Empty says main has
+// no Markdown file.
+type DocsView struct {
+	Project    gen.Project
+	Groups     []DocGroup
+	Referenced []DocRef
+	More       bool // the listing stopped at MaxDocs, or at the output cap
+	Max        int
+	NoRepo     bool
+	Empty      bool
+	Problem    string
+}
+
+// DocGroup is one folder's Markdown files; Dir is "" for the root.
+type DocGroup struct {
+	Dir   string
+	Files []DocFile
+}
+
+// DocFile is one Markdown file: its name in the folder and its link.
+type DocFile struct {
+	Name, Path, URL string
+}
+
+// DocRef is one repo path some tickets reference, with those tickets.
+type DocRef struct {
+	Path, URL string
+	Tickets   []DocTicket
+}
+
+// DocTicket is a ticket naming a path.
+type DocTicket struct {
+	Key, URL string
+}
+
+// DocsPage is /p/{key}/docs.
+templ DocsPage(v DocsView) {
+	@ShellWith(v.Project.Name+" docs", projectBar(v.Project, "docs", board.Filter{})) {
+		@archivedNotice(v.Project)
+		<div data-docs class="mt-2">
+			switch {
+				case v.NoRepo:
+					@emptyStateLink("docs", "Set this project's repository in settings to see its documents.", "/p/"+v.Project.Key+"/settings#repository", "Open settings")
+				case v.Problem != "":
+					@emptyState("docs", v.Problem)
+				case v.Empty:
+					@emptyState("docs", "No Markdown files on main.")
+				default:
+					for _, g := range v.Groups {
+						<section data-docs-group class="mt-6">
+							<h2 class={ h2Class + " break-all font-mono" }>
+								if g.Dir == "" {
+									<span class="font-sans">Top level</span>
+								} else {
+									{ g.Dir }
+								}
+							</h2>
+							<ul class="mt-2 border-t border-line">
+								for _, f := range g.Files {
+									<li class="border-b border-line">
+										<a href={ templ.SafeURL(f.URL) } title={ f.Path } class="flex min-w-0 items-center gap-2 px-1 py-2 text-sm text-ink hover:text-accent">
+											<span class="shrink-0 text-muted">
+												@Icon("markdown")
+											</span>
+											<span class="min-w-0 break-all">{ f.Name }</span>
+										</a>
+									</li>
+								}
+							</ul>
+						</section>
+					}
+					if v.More {
+						<p data-docs-more class="mt-4 text-sm text-muted">{ "Showing the first " + strconv.Itoa(v.Max) + "." }</p>
+					}
+			}
+			if len(v.Referenced) > 0 {
+				<section data-docs-referenced class="mt-8">
+					<h2 class={ h2Class }>Referenced by tickets</h2>
+					<ul class="mt-2 border-t border-line">
+						for _, r := range v.Referenced {
+							<li class="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line px-1 py-2 text-sm">
+								<a href={ templ.SafeURL(r.URL) } class="min-w-0 break-all font-mono text-ink hover:text-accent">{ r.Path }</a>
+								<span class="flex flex-wrap gap-x-2 text-muted">
+									for _, t := range r.Tickets {
+										<a href={ templ.SafeURL(t.URL) } class="font-mono hover:text-accent">{ t.Key }</a>
+									}
+								</span>
+							</li>
+						}
+					</ul>
+				</section>
+			}
+		</div>
+	}
+}

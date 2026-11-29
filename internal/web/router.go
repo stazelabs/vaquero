@@ -119,6 +119,7 @@ func NewRouter(d handlers.Deps) http.Handler {
 			r.Get("/board", handlers.ProjectBoard(d))
 			r.Get("/board/fragment", handlers.BoardFragment(d))
 			r.Get("/list", handlers.ProjectListView(d))
+			r.Get("/docs", handlers.Docs(d))
 			r.With(fs).Post("/", handlers.ProjectUpdate(d))
 			r.Get("/settings", handlers.ProjectSettings(d))
 			r.Get("/icon", handlers.ProjectIconServe(d))

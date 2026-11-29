@@ -25,6 +25,7 @@
     "decision": "scale",
     "delete": "trash-2",
     "description": "align-left",
+    "docs": "book-open",
     "edit": "pencil",
     "empty": "inbox",
     "error": "circle-alert",
