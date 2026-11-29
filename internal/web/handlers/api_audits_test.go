@@ -85,12 +85,17 @@ func TestAPIAudits(t *testing.T) {
 	}
 
 	// A second hygiene record: ?kind adds the history, limit bounds it.
-	if r := owner.API("POST", "/api/v1/projects/VAQ/audits", tok, map[string]any{"kind": "hygiene", "note": "again"}); r.Status != 201 {
+	if r := owner.API("POST", "/api/v1/projects/VAQ/audits", tok, map[string]any{"kind": "hygiene", "note": "again", "tickets": []string{"VAQ-1"}}); r.Status != 201 {
 		t.Fatalf("%d %s", r.Status, r.Body)
 	}
+	got = api.Audits{}
 	decode(t, owner.API("GET", "/api/v1/projects/VAQ/audits?kind=hygiene", tok, nil).Body, &got)
 	if len(got.History) != 2 || got.History[0].Note != "again" || got.History[1].Note != "swept" || len(got.Kinds) != 4 {
 		t.Fatalf("%+v", got)
+	}
+	// The latest record is also the history's first: both list its tickets.
+	if l := got.Kinds[1].Last; l == nil || len(l.Tickets) != 1 || l.Tickets[0] != "VAQ-1" || len(got.History[0].Tickets) != 1 {
+		t.Fatalf("last tickets with ?kind: %+v / %+v", got.Kinds[1].Last, got.History[0])
 	}
 	decode(t, owner.API("GET", "/api/v1/projects/VAQ/audits?kind=hygiene&limit=1", tok, nil).Body, &got)
 	if len(got.History) != 1 || got.History[0].Note != "again" {

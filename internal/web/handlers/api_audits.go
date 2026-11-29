@@ -41,10 +41,10 @@ func auditDTOs(ctx context.Context, d Deps, p gen.Project, rows []auditRow) ([]a
 		return out, nil
 	}
 	ids := make([]string, len(rows))
-	at := map[string]int{}
+	at := map[string][]int{}
 	for i, a := range rows {
 		ids[i] = a.ID
-		at[a.ID] = i
+		at[a.ID] = append(at[a.ID], i)
 		out[i] = api.Audit{ID: a.ID, Project: p.Key, Kind: a.Kind, At: a.At, By: a.by, Commit: a.CommitSha, Note: a.Note, Tickets: []string{}}
 	}
 	keys, err := d.R.ListAuditTicketKeys(ctx, ids)
@@ -52,8 +52,9 @@ func auditDTOs(ctx context.Context, d Deps, p gen.Project, rows []auditRow) ([]a
 		return nil, err
 	}
 	for _, k := range keys {
-		i := at[k.AuditID]
-		out[i].Tickets = append(out[i].Tickets, core.TicketKey{Project: k.ProjectKey, Number: k.Number}.String())
+		for _, i := range at[k.AuditID] {
+			out[i].Tickets = append(out[i].Tickets, core.TicketKey{Project: k.ProjectKey, Number: k.Number}.String())
+		}
 	}
 	return out, nil
 }
