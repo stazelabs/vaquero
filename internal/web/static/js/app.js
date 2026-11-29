@@ -320,6 +320,11 @@ window.vqDragging = false;
     if (el.querySelector("details[data-menu][open]")) {
       return true;
     }
+    // An open plan editor (VAQ-175) stays until it is saved or cancelled,
+    // even when nothing is typed in it yet.
+    if (el.querySelector("[data-plan-form]")) {
+      return true;
+    }
     // A refusal shown in place (an inbox card) waits to be read: the part
     // holds while focus is in it.
     var active = document.activeElement;
@@ -1608,6 +1613,14 @@ window.vqFocusTarget = function (card) {
       if (box) {
         box.focus();
         box.setSelectionRange(box.value.length, box.value.length);
+      }
+      return;
+    }
+    if (target.id === "plan") {
+      var pbox = document.querySelector("#plan [data-plan-form] textarea");
+      if (pbox) {
+        pbox.focus();
+        pbox.setSelectionRange(pbox.value.length, pbox.value.length);
       }
       return;
     }

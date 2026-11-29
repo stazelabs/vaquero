@@ -68,3 +68,47 @@ func hookAttrs(hook string) templ.Attributes {
 	}
 	return templ.Attributes{hook: true}
 }
+
+// planEditLabel is the plan button's words.
+func planEditLabel(p *PlanView) string {
+	if p == nil {
+		return "Write a plan"
+	}
+	return "Edit plan"
+}
+
+// planBase is the revision the editor was opened at, as the form sends it.
+func planBase(p *PlanView) string {
+	if p == nil {
+		return "0"
+	}
+	return strconv.FormatInt(p.Revision, 10)
+}
+
+// planRaw is the plan's Markdown, "" without one.
+func planRaw(p *PlanView) string {
+	if p == nil {
+		return ""
+	}
+	return p.Raw
+}
+
+// refTyped is what was typed in a reference box before a refusal, else def.
+func refTyped(v TicketView, name, def string) string {
+	if s, ok := v.RefTyped[name]; ok {
+		return s
+	}
+	return def
+}
+
+func refKindOptions() []Option {
+	return []Option{{"requirement", "Requirement"}, {"design", "Design"}, {"plan", "Plan"}, {"spec", "Spec"}, {"other", "Other"}}
+}
+
+// refTargetNote is the line under the Target box.
+func refTargetNote(repoPath string) string {
+	if repoPath == "" {
+		return "Only URLs are taken until this project's repository is set."
+	}
+	return "A path in the repository, or a URL."
+}

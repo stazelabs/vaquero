@@ -41,6 +41,8 @@ A plan says how a ticket, or an epic and its sub-tickets, will be done. It lives
 
 The ticket's page shows the current plan, with its revision, who wrote it and when; "Show changes" lists the lines changed since the revision before. Read and write plans with `vaquero plan show` and `vaquero plan save` (see [the command line](/help/cli)), the API's `/plan` routes (see [the API](/help/api#reading)) or the `get_plan` and `save_plan` tools.
 
+You can write a plan on the ticket's page too: the Plan tab's Write a plan (Edit plan, once there is one) opens a box in place, and Save plan writes the next revision as you. A save that changes nothing writes nothing. If the plan changed since you opened the box, nothing is saved: the page says "The plan changed since you opened it; revision N is shown. Saving again replaces it.", shows that revision above what you typed, and keeps your text, so you can merge and save again. Plans work with the workflow off too.
+
 A save sends the whole text and the revision it was based on, as ticket edits send their version. If someone saved in between, the save is refused with the plan as it is now, so no revision is lost: read it, merge, and save again. A ticket's history and the activity page record each new revision by number, never the text.
 
 ## Decisions

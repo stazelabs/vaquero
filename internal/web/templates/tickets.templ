@@ -59,6 +59,7 @@ type AttachmentRow struct {
 // and Diff, the lines changed since the previous revision (nil for the
 // first).
 type PlanView struct {
+	Raw      string // the Markdown, for the editor
 	Body     template.HTML
 	Revision int64
 	By, Ago  string
@@ -119,6 +120,11 @@ type TicketView struct {
 	// FieldErr is a refused field save's message by field, Typed what was
 	// typed in a box, kept across the refusal.
 	FieldErr, Typed map[string]string
+	// PlanNote is the stale-save sentence over the plan editor; RefErr and
+	// RefTyped are a refused reference's messages by field and what was
+	// typed (VAQ-175).
+	PlanNote         string
+	RefErr, RefTyped map[string]string
 	// SavedFrom is the version the page's own save was made from, set on
 	// the head that answers it (data-saved-from): app.js moves an open
 	// description editor still at that version to the head's, so the
@@ -657,35 +663,12 @@ templ ticketDoc(v TicketView) {
 			</div>
 		</section>
 		<section id="plan-tab" data-tab-panel="plan" role="tabpanel" aria-labelledby="tab-plan" class={ tabPanelClass }>
-			@panelHeading(planTitle(v.Plan))
-			@planSection(v.Key, v.Plan)
+			<h2 id="plan-heading" class={ h2Class + " mb-2 group-data-[tabbed]/tabs:sr-only" }>{ planTitle(v.Plan) }</h2>
+			@planSection(v)
 		</section>
 		<section id="references" data-tab-panel="references" role="tabpanel" aria-labelledby="tab-references" class={ tabPanelClass }>
 			@panelHeading("References")
-			if len(v.References) == 0 {
-				<p class="text-sm text-muted">No references yet.</p>
-			} else {
-				<ul class="space-y-1">
-					for _, r := range v.References {
-						<li class="flex items-start gap-3 text-sm">
-							<span class="min-w-0 break-words">
-								<span class="text-xs text-muted">{ r.Kind }</span>
-								if r.External {
-									<a href={ templ.SafeURL(r.Href) } target="_blank" rel="noopener noreferrer" class="break-all hover:text-accent">{ r.Title } @IconClass("external", "inline h-3 w-3 shrink-0")</a>
-								} else {
-									<a href={ templ.SafeURL(r.Href) } class="break-all hover:text-accent">{ r.Title }</a>
-								}
-								if r.Anchor != "" {
-									<span class="font-mono text-xs text-muted">#{ r.Anchor }</span>
-								}
-							</span>
-							<form method="post" action={ templ.SafeURL("/t/" + v.Key + "/refs/" + r.ID + "/delete") } data-confirm="Remove this reference?">
-								<button type="submit" class="text-xs text-muted hover:text-danger" aria-label={ "Remove reference " + r.Title }>Remove</button>
-							</form>
-						</li>
-					}
-				</ul>
-			}
+			@refPart(v)
 			<div class="mt-6">
 				@CommitsSection(v.Commits)
 			</div>
@@ -809,9 +792,7 @@ templ tabButton(name, panelID, label, n string, selected bool) {
 		class="-mb-px inline-flex h-8 shrink-0 items-center gap-1.5 border-b-2 border-transparent px-2 text-sm text-muted hover:text-ink aria-selected:border-accent aria-selected:font-semibold aria-selected:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
 	>
 		{ label }
-		if n != "" {
-			<span class="font-mono text-xs">{ n }</span>
-		}
+		<span id={ "tab-" + name + "-n" } class="font-mono text-xs empty:hidden">{ n }</span>
 	</button>
 }
 
@@ -890,17 +871,113 @@ templ attachmentsSection(v TicketView) {
 	</section>
 }
 
-// planSection is the ticket's plan, read-only: the current revision and,
-// folded, its changes from the one before; "No plan yet." without one.
-// It is live, so a plan written elsewhere appears.
-templ planSection(key string, p *PlanView) {
-	<div id="plan" hx-get={ "/t/" + key } hx-trigger="vq:change" hx-select="#plan" hx-swap="outerHTML" data-live>
-		if p != nil {
-			@planBody(*p)
+// planSection is the ticket's plan: the current revision and, folded, its
+// changes from the one before, with "No plan yet." without one; Write a plan
+// or Edit plan opens the editor in place (v.Edit "plan"). It is live, so a
+// plan written elsewhere appears; the busy rule leaves an open editor alone.
+templ planSection(v TicketView) {
+	<div id="plan" hx-get={ "/t/" + v.Key } hx-trigger="vq:change" hx-select="#plan" hx-swap="outerHTML" data-live>
+		if v.Edit == "plan" {
+			@planEditor(v)
 		} else {
-			<p class="text-sm text-muted">No plan yet.</p>
+			<div class="mb-2 flex justify-end">
+				<a href={ templ.SafeURL("/t/" + v.Key + "?edit=plan#plan-tab") } hx-get={ "/t/" + v.Key + "?edit=plan" } hx-select="#plan" hx-target="#plan" hx-swap="outerHTML" data-plan-edit class={ btnSecondary + " gap-1.5" }>
+					@Icon("edit")
+					{ planEditLabel(v.Plan) }
+				</a>
+			</div>
+			if v.Plan != nil {
+				@planBody(*v.Plan)
+			} else {
+				<p class="text-sm text-muted">No plan yet.</p>
+			}
 		}
 	</div>
+}
+
+// planEditor is the plan's box. base is the revision shown (0 with no
+// plan). After a stale save the current revision is shown above the typed
+// text, and base is that revision.
+templ planEditor(v TicketView) {
+	if v.PlanNote != "" && v.Plan != nil {
+		<div class="mb-3 rounded border border-line bg-paper-alt p-3">
+			@planBody(*v.Plan)
+		</div>
+	}
+	<form method="post" action={ templ.SafeURL("/t/" + v.Key + "/plan") } hx-post={ "/t/" + v.Key + "/plan" } hx-target="#plan" hx-select="#plan" hx-swap="outerHTML" data-plan-form class="space-y-2">
+		<input type="hidden" name="base" value={ planBase(v.Plan) }/>
+		if v.PlanNote != "" {
+			<p role="alert" class="text-sm text-danger">{ v.PlanNote }</p>
+		}
+		@TextArea(InputProps{Name: "body", Label: "Plan", Value: typed(v, "plan", planRaw(v.Plan)), Rows: 16, Placeholder: "Markdown works here.", Error: v.FieldErr["plan"], Markdown: true})
+		<div class="flex items-center gap-4">
+			<button type="submit" class={ btnPrimary }>Save plan</button>
+			<a href={ templ.SafeURL("/t/" + v.Key + "#plan-tab") } hx-get={ "/t/" + v.Key } hx-select="#plan" hx-target="#plan" hx-swap="outerHTML" data-plan-cancel class={ btnLink }>Cancel</a>
+		</div>
+	</form>
+}
+
+// PlanPart answers a plan save in place: the part, with the Plan tab's
+// count and heading out of band.
+templ PlanPart(v TicketView) {
+	@planSection(v)
+	<span id="tab-plan-n" hx-swap-oob="true" class="font-mono text-xs empty:hidden">{ planCount(v.Plan) }</span>
+	<h2 id="plan-heading" hx-swap-oob="true" class={ h2Class + " mb-2 group-data-[tabbed]/tabs:sr-only" }>{ planTitle(v.Plan) }</h2>
+}
+
+// refPart is the References tab's list and its add form. Remove asks in the
+// confirm dialog.
+templ refPart(v TicketView) {
+	<div id="ref-part">
+		if len(v.References) == 0 {
+			<p class="text-sm text-muted">No references yet.</p>
+		} else {
+			<ul class="space-y-1">
+				for _, r := range v.References {
+					<li class="flex items-start gap-3 text-sm">
+						<span class="min-w-0 break-words">
+							<span class="text-xs text-muted">{ r.Kind }</span>
+							if r.External {
+								<a href={ templ.SafeURL(r.Href) } target="_blank" rel="noopener noreferrer" class="break-all hover:text-accent">{ r.Title } @IconClass("external", "inline h-3 w-3 shrink-0")</a>
+							} else {
+								<a href={ templ.SafeURL(r.Href) } class="break-all hover:text-accent">{ r.Title }</a>
+							}
+							if r.Anchor != "" {
+								<span class="font-mono text-xs text-muted">#{ r.Anchor }</span>
+							}
+						</span>
+						<form method="post" action={ templ.SafeURL("/t/" + v.Key + "/refs/" + r.ID + "/delete") } data-confirm="Remove this reference?">
+							<button type="submit" class="text-xs text-muted hover:text-danger" aria-label={ "Remove reference " + r.Title }>Remove</button>
+						</form>
+					</li>
+				}
+			</ul>
+		}
+		<details data-ref-add open?={ len(v.RefErr) > 0 } class="mt-3 group">
+			<summary class={ btnSecondary + " w-fit cursor-pointer list-none gap-1.5 group-open:hidden [&::-webkit-details-marker]:hidden" }>
+				@Icon("plus")
+				Add reference
+			</summary>
+			<form method="post" action={ templ.SafeURL("/t/" + v.Key + "/refs") } hx-post={ "/t/" + v.Key + "/refs" } hx-target="#ref-part" hx-select="#ref-part" hx-swap="outerHTML" class="mt-2 grid max-w-xl gap-3">
+				@Select(SelectProps{Name: "kind", Label: "Kind", Selected: refTyped(v, "kind", "spec"), Error: v.RefErr["kind"], Options: refKindOptions()})
+				<div>
+					@TextInput(InputProps{Name: "target", Label: "Target", Value: refTyped(v, "target", ""), Placeholder: "docs/spec.md or https://…", Required: true, Error: v.RefErr["target"]})
+					<p class="mt-1 text-xs text-muted">{ refTargetNote(v.Project.RepoPath) }</p>
+				</div>
+				@TextInput(InputProps{Name: "anchor", Label: "Anchor", Value: refTyped(v, "anchor", ""), Placeholder: "a heading, as lower-case-with-hyphens", Error: v.RefErr["anchor"]})
+				@TextInput(InputProps{Name: "label", Label: "Label", Value: refTyped(v, "label", ""), Error: v.RefErr["label"]})
+				<div>
+					<button type="submit" class={ btnPrimary }>Add reference</button>
+				</div>
+			</form>
+		</details>
+	</div>
+}
+
+// RefPart answers a reference add in place, with the tab's count out of band.
+templ RefPart(v TicketView) {
+	@refPart(v)
+	<span id="tab-references-n" hx-swap-oob="true" class="font-mono text-xs empty:hidden">{ count(v.RefCount) }</span>
 }
 
 templ planBody(p PlanView) {

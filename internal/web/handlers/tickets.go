@@ -243,6 +243,8 @@ func ticketView(r *http.Request, d Deps, t gen.Ticket, p gen.Project) (templates
 		v.Edit = "title"
 	case "description":
 		v.Edit = "body"
+	case "plan":
+		v.Edit = "plan"
 	}
 	var err error
 	if v.Choices, err = fieldChoices(ctx, d, p, t.MilestoneID.String); err != nil {

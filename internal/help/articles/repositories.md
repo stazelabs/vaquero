@@ -27,6 +27,8 @@ Each reference has a kind and, if you like, a label (shown instead of the target
 
 The ticket page lists them under References: a repo path opens the file view, a URL opens in a new tab, and Remove asks before it deletes. References move with a ticket to another project; a repo path is then read against the new project's repository.
 
+On the ticket's page, the References tab's Add reference opens a form: the kind, the target, an anchor and a label. Until the project's repository is set, only URLs are taken, and a refused field says why under its box with what you typed kept. Remove asks first.
+
 From the command line, `vaquero ref new TICKET KIND TARGET --anchor A --label L` and `vaquero ref delete TICKET ID`; `vaquero ticket show` lists a ticket's references with their ids. Agents use the `create_reference` and `delete_reference` [tools](/help/mcp). The [API](/help/api) has `POST /api/v1/tickets/{ticket}/refs` and `DELETE /api/v1/tickets/{ticket}/refs/{id}`, and a ticket's answer has `references`.
 
 ## Reading files and commits
