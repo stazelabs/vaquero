@@ -8,7 +8,6 @@ import (
 	"github.com/a-h/templ"
 
 	"github.com/stazelabs/vaquero/internal/board"
-	"github.com/stazelabs/vaquero/internal/db/gen"
 	"github.com/stazelabs/vaquero/internal/timefmt"
 )
 
@@ -134,11 +133,27 @@ func ClaimNote(claimantID, claimant, expires, viewerID string, now time.Time, en
 }
 
 // listPageHref is the address of a list group's next page.
-func listPageHref(p gen.Project, f board.Filter, g ListGroup) string {
+func listPageHref(base string, f board.Filter, g ListGroup) string {
 	q := f.Query()
 	q.Set("group", g.Group.ID)
 	q.Set("offset", strconv.Itoa(g.Next))
-	return "/p/" + p.Key + "/list?" + q.Encode()
+	return base + "?" + q.Encode()
+}
+
+// ListBase is the list's address without a query: the project's, or /list.
+func (v ListView) ListBase() string {
+	if v.Spanning {
+		return "/list"
+	}
+	return "/p/" + v.Project.Key + "/list"
+}
+
+// StorageName names the list in the browser's open-groups key (AB-R11).
+func (v ListView) StorageName() string {
+	if v.Spanning {
+		return "all"
+	}
+	return v.Project.Key
 }
 
 // cardAttrs are the attributes every drawing of a ticket carries, card or

@@ -103,6 +103,7 @@ func NewRouter(d handlers.Deps) http.Handler {
 		r.Post("/inbox/{id}/withdraw", handlers.InboxWithdraw(d))
 		r.Post("/inbox/{id}/go", handlers.InboxGo(d))
 		r.Get("/my", handlers.MyWork(d))
+		r.Get("/list", handlers.AllListView(d))
 		r.Get("/live", handlers.Live(d))
 		r.Get("/live/fragment", handlers.LiveFragment(d))
 		r.Get("/activity", handlers.Activity(d))

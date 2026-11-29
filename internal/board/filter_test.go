@@ -1,7 +1,9 @@
 package board_test
 
 import (
+	"fmt"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -28,7 +30,7 @@ func TestParseFilterOddInput(t *testing.T) {
 	}
 	for raw, want := range cases {
 		q, _ := url.ParseQuery(raw)
-		if got := board.ParseFilter(q); got != want {
+		if got := board.ParseFilter(q); !reflect.DeepEqual(got, want) {
 			t.Errorf("%q → %+v, want %+v", raw, got, want)
 		}
 	}
@@ -40,7 +42,7 @@ func TestParseFilterOddInput(t *testing.T) {
 
 func TestFilterRoundTrip(t *testing.T) {
 	f := board.Filter{Mine: true, Tag: "ui", Priority: 2, Milestone: "none", Assignee: "a1"}
-	if got := board.ParseFilter(f.Query()); got != f {
+	if got := board.ParseFilter(f.Query()); !reflect.DeepEqual(got, f) {
 		t.Fatalf("%+v → %v → %+v", f, f.Query().Encode(), got)
 	}
 	if (board.Filter{Priority: -1}).Query().Encode() != "" {
@@ -126,5 +128,47 @@ func TestFilterByAndSort(t *testing.T) {
 		if g := board.ParseFilter(q); g.By != "" || g.Sort != "" {
 			t.Errorf("%s: %+v", raw, g)
 		}
+	}
+}
+
+func TestFilterProjects(t *testing.T) {
+	q, _ := url.ParseQuery("project=B2&project=A1&project=B2&tag=ui&status=S1&milestone=M1")
+	f := board.ParseFilter(q)
+	if len(f.Projects) != 2 || f.Projects[0] != "B2" || f.Projects[1] != "A1" {
+		t.Fatalf("repeated and deduplicated: %v", f.Projects)
+	}
+	// Query sorts them, so one set is one address.
+	if got := f.Query().Encode(); got != "milestone=M1&project=A1&project=B2&status=S1&tag=ui" {
+		t.Errorf("query %q", got)
+	}
+	// At most 50.
+	raw := url.Values{}
+	for i := range 60 {
+		raw.Add("project", fmt.Sprintf("P%02d", i))
+	}
+	if n := len(board.ParseFilter(raw).Projects); n != 50 {
+		t.Errorf("%d projects kept", n)
+	}
+	// Focus and the board drop them; they don't count as filtering.
+	if b := f.ForBoard(); len(b.Projects) != 0 || b.Tag != "ui" {
+		t.Errorf("ForBoard %+v", b)
+	}
+	if (board.Filter{Priority: -1, Projects: []string{"A1"}}).Active() {
+		t.Error("projects alone is a filter")
+	}
+	// A spanning list drops the status filter and any milestone but none.
+	s := f.ForSpanning()
+	if s.Status != "" || s.Milestone != "" || s.Tag != "ui" || len(s.Projects) != 2 {
+		t.Errorf("ForSpanning %+v", s)
+	}
+	if g := (board.Filter{Priority: -1, Milestone: "none"}).ForSpanning(); g.Milestone != "none" {
+		t.Errorf("milestone none dropped: %+v", g)
+	}
+	// With sets and clears the list.
+	if g := f.WithProjects([]string{"Z9"}); len(g.Projects) != 1 || g.Projects[0] != "Z9" || g.Tag != "ui" {
+		t.Errorf("WithProjects %+v", g)
+	}
+	if g := f.WithProjects(nil); len(g.Projects) != 0 {
+		t.Errorf("WithProjects(nil) %+v", g)
 	}
 }

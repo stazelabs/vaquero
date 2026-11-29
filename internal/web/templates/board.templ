@@ -23,6 +23,9 @@ type ListView struct {
 	Filter  board.Filter
 	Groups  []ListGroup
 	Bar     FilterBar
+	// Spanning is a list across projects (AB-R7): the page is "Tickets",
+	// with no project bar, and Project is unused.
+	Spanning bool
 }
 
 // ListGroup is one group of the list (a status, a priority, an assignee, a
@@ -314,7 +317,11 @@ templ rowLink(k board.Card, reason string, full, claim bool) {
 					<span class="sr-only">{ PriorityLabel(k.Priority) }</span>
 				}
 			</span>
-			<span class="min-w-8 shrink-0 font-mono text-xs text-muted"><span class="sr-only">{ keyPrefix(k.Key) }</span>{ keyNumber(k.Key) }</span>
+			if k.Spanning {
+				<span class="shrink-0 font-mono text-xs text-muted">{ k.Key }</span>
+			} else {
+				<span class="min-w-8 shrink-0 font-mono text-xs text-muted"><span class="sr-only">{ keyPrefix(k.Key) }</span>{ keyNumber(k.Key) }</span>
+			}
 			<span class={ rowTitle }>{ k.Title }</span>
 			<span class={ rowMeta }>
 				if reason != "" {
@@ -425,9 +432,20 @@ templ milestoneLinks(b board.Board) {
 // each status a disclosure (app.js remembers which are open, per project).
 // Done and cancelled statuses start closed and show 50 at a time.
 templ ListPage(v ListView) {
-	@ShellWith(v.Project.Name, projectBar(v.Project, "list", v.Filter)) {
-		@archivedNotice(v.Project)
-		<div class="flex flex-wrap items-start justify-between gap-4">
+	if v.Spanning {
+		@Shell("Tickets") {
+			@listBody(v)
+		}
+	} else {
+		@ShellWith(v.Project.Name, projectBar(v.Project, "list", v.Filter)) {
+			@archivedNotice(v.Project)
+			@listBody(v)
+		}
+	}
+}
+
+templ listBody(v ListView) {
+	<div class="flex flex-wrap items-start justify-between gap-4">
 			@filterBar(v.Bar)
 			<div class="mt-4">
 				@helpLink("the-board#the-list-view", "About the list")
@@ -438,15 +456,14 @@ templ ListPage(v ListView) {
 		} else {
 			@listSection(v)
 		}
-	}
 }
 
 // listSection is the list's live part.
 templ listSection(v ListView) {
 		<div
 			id="list"
-			data-list-project={ v.Project.Key }
-			hx-get={ FilterHref("/p/"+v.Project.Key+"/list", v.Filter) }
+			data-list-project={ v.StorageName() }
+			hx-get={ FilterHref(v.ListBase(), v.Filter) }
 			hx-trigger="vq:change"
 			data-live
 			hx-select="#list"
@@ -474,7 +491,7 @@ templ listSection(v ListView) {
 							</span>
 						</summary>
 						<ul class="mt-1 border-t border-line">
-							@ListRows(v.Project, v.Filter, g)
+							@ListRows(v.ListBase(), v.Filter, g)
 						</ul>
 					</details>
 				}
@@ -507,7 +524,7 @@ templ groupIcon(g board.Group, by string) {
 // ListRows is a list group's rows and, when more are left, its "Show 50
 // more" row: the list page renders it, and so does the next page's
 // request (?group=STATUS&offset=N), which replaces that row.
-templ ListRows(p gen.Project, f board.Filter, g ListGroup) {
+templ ListRows(base string, f board.Filter, g ListGroup) {
 	for _, k := range g.Shown {
 		@listRow(k)
 	}
@@ -515,7 +532,7 @@ templ ListRows(p gen.Project, f board.Filter, g ListGroup) {
 		<li data-list-more class="px-3 py-2 text-center">
 			<button
 				type="button"
-				hx-get={ listPageHref(p, f, g) }
+				hx-get={ listPageHref(base, f, g) }
 				hx-target="closest li"
 				hx-swap="outerHTML"
 				class="text-sm text-muted hover:text-accent"

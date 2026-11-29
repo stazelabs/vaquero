@@ -27,7 +27,17 @@ type FilterBar struct {
 	StatusName string
 	// Arrange adds the Group and Sort menus: the list's (AB-R5).
 	Arrange bool
+	// Spanning is a list across projects (AB-R7): no Milestone menu, and
+	// the Projects menu toggles projects in and out. ProjectChoices are the
+	// projects the menu offers (not archived, plus any the filter names);
+	// CurrentProject is the project id of a single project's list.
+	Spanning       bool
+	ProjectChoices []ProjectChoice
+	CurrentProject string
 }
+
+// ProjectChoice is a project in the Projects menu.
+type ProjectChoice struct{ ID, Key string }
 
 // MenuOption is one choice in a filter menu: the filter value and its words.
 type MenuOption struct{ Value, Label string }
@@ -219,3 +229,72 @@ func (b FilterBar) fieldItems(fields []MenuOption, key, current string) []MenuIt
 // current one is marked, and the default clears its key.
 func (b FilterBar) groupItems() []MenuItem { return b.fieldItems(groupFields, "by", b.Filter.By) }
 func (b FilterBar) sortItems() []MenuItem  { return b.fieldItems(sortFields, "sort", b.Filter.Sort) }
+
+// showProjects says whether the Projects menu is drawn: on a list, with
+// more than one project to choose from.
+func (b FilterBar) showProjects() bool { return b.Arrange && len(b.ProjectChoices) > 1 }
+
+// coveredProjects is the set of project ids the list covers: the page's
+// project, the filter's, else every project offered (not archived).
+func (b FilterBar) coveredProjects() []string {
+	switch {
+	case b.CurrentProject != "":
+		return []string{b.CurrentProject}
+	case len(b.Filter.Projects) > 0:
+		return b.Filter.Projects
+	}
+	ids := make([]string, len(b.ProjectChoices))
+	for i, c := range b.ProjectChoices {
+		ids[i] = c.ID
+	}
+	return ids
+}
+
+// projectsSummary is the Projects menu's button: "Projects: VAQ",
+// "Projects: OTH, VAQ" or "Projects: All" (a list across every project not
+// archived).
+func (b FilterBar) projectsSummary() string {
+	if b.CurrentProject == "" && len(b.Filter.Projects) == 0 {
+		return "Projects: All"
+	}
+	var keys []string
+	for _, id := range b.coveredProjects() {
+		if i := slices.IndexFunc(b.ProjectChoices, func(c ProjectChoice) bool { return c.ID == id }); i >= 0 {
+			keys = append(keys, b.ProjectChoices[i].Key)
+		}
+	}
+	slices.Sort(keys)
+	return "Projects: " + strings.Join(keys, ", ")
+}
+
+// projectItems are "All projects" and one item per project. Each links to
+// /list with the project toggled in or out of the covered set, the status
+// and milestone filters dropped (they are one project's); the last project
+// can't be toggled out.
+func (b FilterBar) projectItems() []MenuItem {
+	base := b.Filter.ForSpanning()
+	covered := b.coveredProjects()
+	implicit := b.CurrentProject == "" && len(b.Filter.Projects) == 0
+	out := []MenuItem{{Label: "All projects", Href: FilterHref("/list", base.WithProjects(nil)), On: implicit}}
+	for _, c := range b.ProjectChoices {
+		in := slices.Contains(covered, c.ID)
+		next := append(slices.Clone(covered), c.ID)
+		if in {
+			next = slices.DeleteFunc(slices.Clone(covered), func(id string) bool { return id == c.ID })
+		}
+		href := b.href(b.Filter)
+		if len(next) > 0 {
+			href = FilterHref("/list", base.WithProjects(next))
+		}
+		out = append(out, MenuItem{Label: c.Key, Href: href, On: in && !implicit})
+	}
+	return out
+}
+
+// projectWords is where a missing tag is missing from.
+func (b FilterBar) projectWords() string {
+	if b.Spanning {
+		return "these projects"
+	}
+	return "this project"
+}

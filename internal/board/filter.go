@@ -25,7 +25,14 @@ type Filter struct {
 	// rows by "priority", "status", "assignee" or "milestone" ("" is board
 	// order). Neither narrows anything.
 	By, Sort string
+	// Projects are the project ids a list across projects covers (AB-R7;
+	// the list only, `project=` repeated, at most MaxProjects). None means
+	// the one project of the page, or on /list every project not archived.
+	Projects []string
 }
+
+// MaxProjects bounds Filter.Projects.
+const MaxProjects = 50
 
 // maxValue bounds a filter value read from a URL, in characters.
 const maxValue = 100
@@ -49,6 +56,12 @@ func ParseFilter(q url.Values) Filter {
 	}
 	if v := q.Get("sort"); validSort(v) {
 		f.Sort = v
+	}
+	for _, id := range q["project"] {
+		id = clip(id)
+		if id != "" && !slices.Contains(f.Projects, id) && len(f.Projects) < MaxProjects {
+			f.Projects = append(f.Projects, id)
+		}
 	}
 	if c := q.Get("category"); slices.Contains(core.Categories, c) {
 		f.Category = c
@@ -90,6 +103,11 @@ func (f Filter) Query() url.Values {
 	if f.Status != "" {
 		q.Set("status", f.Status)
 	}
+	if len(f.Projects) > 0 {
+		ids := slices.Clone(f.Projects)
+		slices.Sort(ids)
+		q["project"] = ids
+	}
 	if f.By != "" {
 		q.Set("by", f.By)
 	}
@@ -114,7 +132,25 @@ func (f Filter) With(key, value string) Filter {
 // ForBoard is the filter as Focus and the board read it: without the
 // list's By and Sort (and, with lists across projects, their projects).
 func (f Filter) ForBoard() Filter {
-	f.By, f.Sort = "", ""
+	f.By, f.Sort, f.Projects = "", "", nil
+	return f
+}
+
+// ForSpanning is the filter as a list across projects reads it (AB-R7): a
+// status is one project's and a milestone too, so both go, except "no
+// milestone", which means the same everywhere.
+func (f Filter) ForSpanning() Filter {
+	f.Status = ""
+	if f.Milestone != "none" {
+		f.Milestone = ""
+	}
+	return f
+}
+
+// WithProjects is the filter covering exactly ids ("" or none: the page's
+// default projects).
+func (f Filter) WithProjects(ids []string) Filter {
+	f.Projects = slices.Clone(ids)
 	return f
 }
 

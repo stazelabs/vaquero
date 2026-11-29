@@ -69,6 +69,9 @@ type Card struct {
 	StatusPosition                       int64
 	Position                             float64
 	ProjectKey                           string
+	// Spanning marks a card of a list across projects (AB-R7): its row
+	// shows the full key.
+	Spanning bool
 }
 
 // Column is one status and its cards, top to bottom.

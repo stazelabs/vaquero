@@ -9,10 +9,15 @@ templ filterBar(b FilterBar) {
 		@toggleChip(b.toggle("Mine", "mine", b.Filter.Mine))
 		@toggleChip(b.toggle("Agents", "agents", b.Filter.Agents))
 		@filterMenu("priority", "Priority", b.priorityItems(), false)
-		@filterMenu("milestone", "Milestone", b.milestoneItems(), false)
+		if !b.Spanning {
+			@filterMenu("milestone", "Milestone", b.milestoneItems(), false)
+		}
 		@filterMenu("tags", "Tags", b.tagItems(), true)
 		if b.Categories {
 			@filterMenu("category", "Status", b.categoryItems(), false)
+		}
+		if b.showProjects() {
+			@filterMenuAs("projects", b.projectsSummary(), b.Spanning, b.projectItems(), false)
 		}
 		if b.Arrange {
 			@filterMenuAs("group", "Group: "+b.groupName(), b.Filter.By != "", b.groupItems(), false)
@@ -33,7 +38,7 @@ templ filterBar(b FilterBar) {
 // noTagNotice stands in for a page's tickets when the tag filter names no
 // tag in the project.
 templ noTagNotice(b FilterBar) {
-	@emptyStateLink("tag", "No tag "+b.MissingTag()+" in this project.", b.clearTag(), "Clear the tag filter")
+	@emptyStateLink("tag", "No tag "+b.MissingTag()+" in "+b.projectWords()+".", b.clearTag(), "Clear the tag filter")
 }
 
 templ toggleChip(c Chip) {

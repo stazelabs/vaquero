@@ -249,7 +249,7 @@ func flatten(cols []board.Column) []board.Card {
 // more" row. Bad input answers no rows: an offset that isn't a number from
 // 0 to the group's size, or a group that isn't one of groups' paged ones
 // (an unknown id, an open one, or one the filter leaves out).
-func listPage(w http.ResponseWriter, r *http.Request, d Deps, p gen.Project, f board.Filter, groups []board.Group, group, offsetText string) {
+func listPage(w http.ResponseWriter, r *http.Request, d Deps, base string, f board.Filter, groups []board.Group, group, offsetText string) {
 	i := slices.IndexFunc(groups, func(g board.Group) bool { return g.ID == group && g.Closed })
 	offset, err := strconv.Atoi(offsetText)
 	if i < 0 || err != nil || offset < 0 || offset > len(groups[i].Cards) {
@@ -263,7 +263,34 @@ func listPage(w http.ResponseWriter, r *http.Request, d Deps, p gen.Project, f b
 		g.Next = end
 		g.More = min(ListPageSize, len(c.Cards)-end)
 	}
-	render(w, r, d, http.StatusOK, templates.ListRows(p, f, g))
+	render(w, r, d, http.StatusOK, templates.ListRows(base, f, g))
+}
+
+// listGroups turns arranged groups into the page's: open, except the
+// closed ones, which show ListPageSize rows at a time (more when the page
+// says it shows more: shown=ID:N) and are forced open when the list is
+// filtered to a category or status.
+func listGroups(q url.Values, f board.Filter, arranged []board.Group) []templates.ListGroup {
+	shown := listShown(q)
+	groups := make([]templates.ListGroup, 0, len(arranged))
+	for _, a := range arranged {
+		g := templates.ListGroup{Group: a, Shown: a.Cards, Open: true}
+		if a.Closed {
+			g.Paged = true
+			g.Forced = f.Category != "" || f.Status != ""
+			g.Open = g.Forced
+			n := ListPageSize
+			if want := shown[a.ID]; want > n {
+				n = (want + ListPageSize - 1) / ListPageSize * ListPageSize
+			}
+			if n < len(a.Cards) {
+				g.Shown, g.Next = a.Cards[:n], n
+				g.More = min(ListPageSize, len(a.Cards)-n)
+			}
+		}
+		groups = append(groups, g)
+	}
+	return groups
 }
 
 // ProjectListView lists every status (or, by `by=`, every priority,
@@ -287,35 +314,101 @@ func ProjectListView(d Deps) http.HandlerFunc {
 		}
 		arranged := board.Arrange(flatten(cols), f.Arrangement(false))
 		if q.Has("group") {
-			listPage(w, r, d, p, f, arranged, q.Get("group"), q.Get("offset"))
+			listPage(w, r, d, projectPath(p, "/list"), f, arranged, q.Get("group"), q.Get("offset"))
 			return
 		}
-		shown := listShown(q)
-		groups := make([]templates.ListGroup, 0, len(arranged))
-		for _, a := range arranged {
-			g := templates.ListGroup{Group: a, Shown: a.Cards, Open: true}
-			if a.Closed {
-				g.Paged = true
-				g.Forced = f.Category != "" || f.Status != ""
-				g.Open = g.Forced
-				n := ListPageSize
-				if want := shown[a.ID]; want > n {
-					n = (want + ListPageSize - 1) / ListPageSize * ListPageSize
-				}
-				if n < len(a.Cards) {
-					g.Shown, g.Next = a.Cards[:n], n
-					g.More = min(ListPageSize, len(a.Cards)-n)
-				}
-			}
-			groups = append(groups, g)
-		}
+		groups := listGroups(q, f, arranged)
 		bar, err := filterBar(r, d, p, projectPath(p, "/list"), f, true, tags)
 		if err != nil {
 			serverError(w, r, d, err)
 			return
 		}
 		bar.Arrange = true
+		if err := projectsMenu(r, d, &bar, p.ID, f); err != nil {
+			serverError(w, r, d, err)
+			return
+		}
 		render(w, r, d, http.StatusOK, templates.ListPage(templates.ListView{Project: p, Filter: f, Groups: groups, Bar: bar}))
+	}
+}
+
+// projectsMenu gives a list's filter bar the Projects menu's choices: the
+// projects not archived, plus any the filter names (AB-R7). current is the
+// project of a single project's list, "" for /list.
+func projectsMenu(r *http.Request, d Deps, bar *templates.FilterBar, current string, f board.Filter) error {
+	all, err := d.R.ListProjects(r.Context())
+	if err != nil {
+		return err
+	}
+	bar.CurrentProject = current
+	bar.ProjectChoices = nil
+	for _, p := range listedProjects(all, f.Projects, current) {
+		bar.ProjectChoices = append(bar.ProjectChoices, templates.ProjectChoice{ID: p.ID, Key: p.Key})
+	}
+	return nil
+}
+
+// listedProjects are the projects a Projects menu offers: not archived, or
+// named by the filter or the page, sorted by key.
+func listedProjects(all []gen.ListProjectsRow, named []string, current string) []gen.Project {
+	var out []gen.Project
+	for _, p := range all {
+		if !p.ArchivedAt.Valid || slices.Contains(named, p.ID) || p.ID == current {
+			out = append(out, projectOf(p))
+		}
+	}
+	slices.SortFunc(out, func(a, b gen.Project) int { return strings.Compare(a.Key, b.Key) })
+	return out
+}
+
+// AllListView is the list over several projects (AB-R7): GET /list, the
+// projects named by repeated project=ids, else every project not archived.
+// One project left answers 302 to its own list, with the rest of the
+// filter; none, the page with no tickets. It reads each project once
+// (board.LoadSpanning), through board.Arrange with Spanning.
+func AllListView(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		f := board.ParseFilter(q).ForSpanning()
+		all, err := d.R.ListProjects(r.Context())
+		if err != nil {
+			serverError(w, r, d, err)
+			return
+		}
+		var covered []gen.Project
+		for _, p := range all {
+			named := slices.Contains(f.Projects, p.ID)
+			if named || (len(f.Projects) == 0 && !p.ArchivedAt.Valid) {
+				covered = append(covered, projectOf(p))
+			}
+		}
+		if len(covered) == 1 && !q.Has("group") {
+			rest := f.WithProjects(nil)
+			http.Redirect(w, r, templates.FilterHref("/p/"+covered[0].Key+"/list", rest), http.StatusFound)
+			return
+		}
+		cards, tags, err := board.LoadSpanning(r.Context(), d.R, d.files(), covered, d.Actor, f)
+		if err != nil {
+			serverError(w, r, d, err)
+			return
+		}
+		arranged := board.Arrange(cards, f.Arrangement(true))
+		if q.Has("group") {
+			listPage(w, r, d, "/list", f, arranged, q.Get("group"), q.Get("offset"))
+			return
+		}
+		groups := listGroups(q, f, arranged)
+		bar := templates.FilterBar{Base: "/list", Filter: f, Categories: true, Tags: tags, Arrange: true, Spanning: true}
+		if f.Assignee != "" {
+			if a, err := d.R.GetActor(r.Context(), f.Assignee); err == nil {
+				bar.AssigneeName = core.ActorName(a)
+			}
+		}
+		if err := projectsMenu(r, d, &bar, "", f); err != nil {
+			serverError(w, r, d, err)
+			return
+		}
+		render(w, r, d, http.StatusOK, templates.ListPage(templates.ListView{Filter: f, Groups: groups, Bar: bar, Spanning: true}))
 	}
 }
 
@@ -385,5 +478,15 @@ func TicketMove(d Deps) http.HandlerFunc {
 		}
 		q, _ := url.ParseQuery(r.PostFormValue("filter"))
 		boardFragment(w, r, d, p, board.ParseFilter(q).ForBoard())
+	}
+}
+
+// projectOf is a project row's project.
+func projectOf(r gen.ListProjectsRow) gen.Project {
+	return gen.Project{
+		ID: r.ID, Key: r.Key, Name: r.Name, Description: r.Description, NextNumber: r.NextNumber,
+		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, ArchivedAt: r.ArchivedAt, Workflow: r.Workflow,
+		TierMap: r.TierMap, IconKind: r.IconKind, IconGlyph: r.IconGlyph, RepoPath: r.RepoPath,
+		MainBranch: r.MainBranch, Remote: r.Remote, FetchMinutes: r.FetchMinutes,
 	}
 }
