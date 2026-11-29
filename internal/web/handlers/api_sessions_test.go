@@ -643,6 +643,20 @@ func TestHookPinsOnlyFromNearAncestors(t *testing.T) {
 	if h := hook(t, e, tok, "300,200,100", ev("n", "SessionEnd", `,"reason":"other"`)); h.Matched || ended() {
 		t.Fatalf("deep end: %+v ended=%v", h, ended())
 	}
+
+	// Position 1 (the harness is the hook's grandparent, as through a
+	// shell): matches and pins, the boundary of the ruling (VAQ-245).
+	b := startAs(t, e, tok, "codex", map[string]any{"harness_pid": 400, "worktree": "/src/w", "repo_root": "/src/w", "branch": "main"}).Session
+	if h := hook(t, e, tok, "200,400", ev("p", "UserPromptSubmit", "")); !h.Matched {
+		t.Fatalf("near hook: %+v", h)
+	}
+	if got, err := e.Deps.R.GetSession(bg, b.ID); err != nil || got.HarnessSession != "p" {
+		t.Fatalf("position 1 didn't pin: %q %v", got.HarnessSession, err)
+	}
+	// Pinned to "p": another id at the harness itself no longer matches.
+	if h := hook(t, e, tok, "400", ev("b", "UserPromptSubmit", "")); h.Matched {
+		t.Fatalf("after the pin: %+v", h)
+	}
 }
 
 // VAQ-233, ruling Z-R8: a touch carries the branch now and whether the
