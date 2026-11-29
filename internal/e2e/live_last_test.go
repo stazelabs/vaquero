@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/stazelabs/vaquero/internal/core"
+	"github.com/stazelabs/vaquero/internal/gitread/gittest"
 	"github.com/stazelabs/vaquero/internal/web/webtest"
 )
 
@@ -81,5 +82,61 @@ func TestE2ELiveOneRefreshPerChange(t *testing.T) {
 	time.Sleep(700 * time.Millisecond)
 	if got := rec.requests("GET /live/fragment") - before; got != 1 {
 		t.Fatalf("%d fragment requests for one session start, want 1", got)
+	}
+}
+
+// With a repository, the last line is the newer of the session's event and
+// its branch's newest commit (round 2's rule, app.js's apply): an older
+// event gives way to the fetched commit, and an event newer than the cached
+// commit is never put back under it.
+func TestE2ELiveLastCommitVersusEvent(t *testing.T) {
+	r := gittest.Repo(t)
+	r.WriteCommit("README.md", "# Readme\n", "first")
+	r.Branch("feature")
+	r.WriteCommit("a.md", "a", "work on the feature")
+	r.Checkout("main")
+	env := webtest.New(t)
+	ctx := context.Background()
+	var secs atomic.Int64
+	// The commits are at FixedTime +1 and +2 minutes; the clock starts
+	// before them and later passes them.
+	clock := func() time.Time { return gittest.FixedTime.Add(time.Duration(secs.Load()) * time.Second) }
+	env.Deps.Now, env.Deps.Core.Now = clock, clock
+	env.Rebuild()
+	f := newProject(t, env, "VAQ")
+	dir, main := r.Dir, "main"
+	if _, err := env.Deps.Core.UpdateProject(ctx, env.Deps.Actor.ID, f.project.ID, core.ProjectPatch{RepoPath: &dir, MainBranch: &main}); err != nil {
+		t.Fatal(err)
+	}
+	one, two := f.ticket("First", ""), f.ticket("Second", "")
+	agent, err := env.Deps.Core.EnsureAgent(ctx, env.Deps.Actor.ID, "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secs.Store(10)
+	s, err := env.Deps.Core.StartSession(ctx, agent.ID, core.SessionInput{RepoRoot: r.Dir, Worktree: r.Dir, Branch: "feature"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	as := core.WithOrigin(ctx, core.Origin{SessionID: s.Session.ID})
+	secs.Store(30)
+	if _, err := env.Deps.Core.Claim(as, agent.ID, one.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	pg := open(t, env, 1280, 900)
+	pg.goTo("/live")
+	last := `document.querySelector("[data-live-working] [data-now-last]").textContent`
+	// The commit (12:02:00) is newer than the event (12:00:30): it replaces it.
+	pg.until(last + `.includes('commit "work on the feature"')`)
+
+	// An event at 12:02:05 is newer than the cached commit: it shows and the
+	// commit does not come back over it.
+	secs.Store(125)
+	if _, err := env.Deps.Core.Claim(as, agent.ID, two.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	pg.until(last + `.includes("VAQ-2")`)
+	if eval[bool](pg, last+`.includes("commit")`) {
+		t.Error("the cached commit was put back over a newer event")
 	}
 }
