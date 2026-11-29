@@ -54,6 +54,9 @@ type Deps struct {
 	// (readiness.NewFiles over Git, kept for its cache); nil makes one
 	// over Git each time it is asked for.
 	Files readiness.Files
+	// Commits keeps the ticket page's commits answers while main stays
+	// put (NewCommitsCache, ruling V-R38); nil keeps none.
+	Commits *CommitsCache
 
 	// Shutdown closes when the server starts shutting down, ending open
 	// live-update streams. StreamPoll is how often a stream checks for

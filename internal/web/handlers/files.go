@@ -131,7 +131,7 @@ func loadCommits(ctx context.Context, d Deps, t gen.Ticket, p gen.Project) (temp
 		v.Problem = f.Message
 		return v, nil, nil
 	}
-	tc, err := ticketCommits(ctx, d, repo, t, p)
+	tc, rm, err := commitsFor(ctx, d, repo, t, p)
 	if err != nil {
 		return v, nil, err
 	}
@@ -157,11 +157,7 @@ func loadCommits(ctx context.Context, d Deps, t gen.Ticket, p gen.Project) (temp
 		g.Commits = templates.StripCell{Value: word + " · +" + strconv.Itoa(v.Added) + " −" + strconv.Itoa(v.Removed), Href: "#commits", Stage: "done"}
 		g.Merged = templates.StripCell{Value: "main ✓", Href: "#commits", Stage: "done"}
 		if repo.Remote != "" {
-			on, known, err := repo.OnRemoteMain(ctx, tc.Commits[0].Hash)
-			if err != nil {
-				return v, nil, err
-			}
-			switch {
+			switch on, known := rm.on, rm.known; {
 			case !known:
 				g.Merged.Value, g.Merged.Stage = "main ✓ · unknown until fetched", "open"
 			case on:

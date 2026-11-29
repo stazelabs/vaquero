@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stazelabs/vaquero/internal/core"
+	"github.com/stazelabs/vaquero/internal/gitread"
 	"github.com/stazelabs/vaquero/internal/gitread/gittest"
 	"github.com/stazelabs/vaquero/internal/web/webtest"
 )
@@ -215,4 +216,38 @@ func TestCommitsAnswersStripOOB(t *testing.T) {
 	repo.WriteCommit("a.txt", "1\n", "one (VAQ-1)")
 	frag := c.Get("/t/VAQ-1/commits").Body
 	contains(t, frag, `id="strip-git"`, `hx-swap-oob="true"`, `id="commits"`)
+}
+
+// V-R38: the commits answer is kept per repo and ticket keys while main's
+// head and the repo's refs stay put. A head refresh then reads main's head
+// and nothing else: no log, diff, tag or merge-base. A tag or a push with
+// main unmoved, and a new commit on main, each read again.
+func TestCommitsCachedWhileMainStays(t *testing.T) {
+	e, c, repo := remoteWorld(t)
+	repo.WriteCommit("a.txt", "1\n", "one (VAQ-1)")
+	contains(t, c.Get("/t/VAQ-1/commits").Body, "1 commit", "main ✓ · origin not yet", "—")
+	rec := gittest.Record(e.Deps.Git)
+	contains(t, c.Get("/t/VAQ-1/commits").Body, "1 commit", "main ✓ · origin not yet")
+	for _, call := range rec.Calls() {
+		if sub := gitread.Subcommand(call); sub != "rev-parse" && sub != "remote" {
+			t.Errorf("a refresh with main unmoved ran git %s", sub)
+		}
+	}
+	if n := rec.Count("rev-parse"); n != 2 {
+		t.Errorf("%d rev-parse, want 2 (the open and main's head)", n)
+	}
+
+	// A tag with main unmoved: Released reads again.
+	repo.Tag("v0.3.0")
+	contains(t, c.Get("/t/VAQ-1/commits").Body, "v0.3.0")
+	// A push with main unmoved: Merged reads again.
+	repo.Git("push", "-q", "origin", "main")
+	contains(t, c.Get("/t/VAQ-1/commits").Body, "main ✓ · origin ✓")
+	// A new commit on main.
+	repo.WriteCommit("b.txt", "2\n", "two (VAQ-1)")
+	before := rec.Count("log")
+	contains(t, c.Get("/t/VAQ-1/commits").Body, "2 commits")
+	if rec.Count("log") == before {
+		t.Error("main moved and the commits weren't read again")
+	}
 }

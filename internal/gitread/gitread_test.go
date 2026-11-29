@@ -752,3 +752,46 @@ func TestScrubURLsThroughAQuote(t *testing.T) {
 		}
 	}
 }
+
+// RefStamp moves with a tag, a push (the remote's main) and packed refs,
+// in the main checkout and in a linked worktree, and stays put otherwise.
+func TestRefStamp(t *testing.T) {
+	bare := gittest.Bare(t)
+	seed := gittest.Clone(t, bare)
+	seed.WriteCommit("a", "1", "one")
+	seed.Git("push", "-q", "origin", "main")
+	r := gittest.Clone(t, bare)
+	rs, g := open(t, r)
+	s0 := g.RefStamp()
+	if s0 == "" || g.RefStamp() != s0 {
+		t.Fatalf("an unsteady stamp: %q", s0)
+	}
+	r.Tag("v1.0.0")
+	s1 := g.RefStamp()
+	if s1 == s0 {
+		t.Fatal("a tag left the stamp")
+	}
+	r.WriteCommit("b", "2", "two")
+	r.Git("push", "-q", "origin", "main")
+	s2 := g.RefStamp()
+	if s2 == s1 {
+		t.Fatal("a push left the stamp")
+	}
+	r.Git("pack-refs", "--all")
+	if g.RefStamp() == s2 {
+		t.Fatal("packing the refs left the stamp")
+	}
+
+	// A linked worktree reads the refs where they live.
+	wt := t.TempDir() + "/wt"
+	r.Git("worktree", "add", "-q", "-b", "side", wt)
+	w, err := rs.Open(t.Context(), wt, "main", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := w.RefStamp()
+	r.Tag("v1.1.0")
+	if w.RefStamp() == before {
+		t.Fatal("a tag left the worktree's stamp")
+	}
+}

@@ -1077,23 +1077,29 @@ window.vqFocusTarget = function (card) {
 // The ticket's lifecycle strip (VAQ-174): a head refresh redraws the git
 // cells unfilled, and their own request fills them again. Until it does,
 // the cells keep what they showed, so they never flash back to "…".
+// The head comes back as a swap of its own (a chip, a live refresh) or out
+// of band (a description save), and both keep the cells.
 (function () {
   var kept = "";
-  document.body.addEventListener("htmx:beforeSwap", function (ev) {
+  function before(ev) {
     var target = ev.detail && ev.detail.target;
     if (!target || target.id !== "ticket-head" || !ev.detail.shouldSwap) {
       return;
     }
     var git = document.getElementById("strip-git");
     kept = git && !git.hasAttribute("hx-get") ? git.innerHTML : "";
-  });
-  document.body.addEventListener("htmx:afterSwap", function () {
+  }
+  function after() {
     var git = document.getElementById("strip-git");
     if (kept && git && git.hasAttribute("hx-get")) {
       git.innerHTML = kept;
     }
     kept = "";
-  });
+  }
+  document.body.addEventListener("htmx:beforeSwap", before);
+  document.body.addEventListener("htmx:oobBeforeSwap", before);
+  document.body.addEventListener("htmx:afterSwap", after);
+  document.body.addEventListener("htmx:oobAfterSwap", after);
 })();
 
 // Focus and the inbox: a live refresh replaces #focus or #inbox, and the

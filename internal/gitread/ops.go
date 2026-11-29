@@ -885,6 +885,43 @@ func (g *Repo) RemoteURL(ctx context.Context) (string, error) {
 	return DisplayURL(u), err
 }
 
+// RefStamp changes when the repo's tags or its remote's branches may have
+// changed (a tag made, a push, a fetch, refs packed), read without running
+// git: the modification times and sizes of the refs/tags and
+// refs/remotes/{remote} directories (the one holding main), packed-refs and a reftable's
+// tables.list, in the common git directory. A ref written in place is
+// renamed over its lock file, so its directory's time moves. It is for
+// caching answers that depend on those refs while main's head stays put
+// (V-R38); "" when the repo wasn't opened.
+func (g *Repo) RefStamp() string {
+	if g.gitDir == "" {
+		return ""
+	}
+	common := g.gitDir
+	if b, err := os.ReadFile(filepath.Join(g.gitDir, "commondir")); err == nil {
+		if c := strings.TrimSpace(string(b)); c != "" {
+			if !filepath.IsAbs(c) {
+				c = filepath.Join(g.gitDir, c)
+			}
+			common = filepath.Clean(c)
+		}
+	}
+	paths := []string{"packed-refs", "refs/tags", "reftable/tables.list"}
+	if g.Remote != "" {
+		// The directory that holds the remote's main (main may have a slash).
+		paths = append(paths, pathpkg.Dir("refs/remotes/"+g.Remote+"/"+g.Main))
+	}
+	var b strings.Builder
+	for _, rel := range paths {
+		b.WriteString(rel)
+		if fi, err := os.Stat(filepath.Join(common, filepath.FromSlash(rel))); err == nil {
+			b.WriteString(" " + strconv.FormatInt(fi.ModTime().UnixNano(), 10) + " " + strconv.FormatInt(fi.Size(), 10))
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
 // LastFetch is when the repo last fetched (FETCH_HEAD's modification
 // time), by Vaquero or anyone; false when it never has.
 func (g *Repo) LastFetch() (time.Time, bool) {

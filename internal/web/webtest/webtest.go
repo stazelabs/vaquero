@@ -126,6 +126,7 @@ func New(t testing.TB, opts ...func(*config.Config)) *Env {
 		Instance:   Instance,
 		Git:        c.Git,
 		Files:      readiness.NewFiles(c.Git),
+		Commits:    handlers.NewCommitsCache(),
 	}
 	e := &Env{DB: d, Deps: deps, t: t, shutdown: shutdown}
 	e.serve()

@@ -179,11 +179,16 @@ func ticketKeys(ctx context.Context, d Deps, t gen.Ticket, p gen.Project) ([]str
 // maxTicketCommits, with their diffstat and the first version tag that
 // contains the newest.
 func ticketCommits(ctx context.Context, d Deps, repo *gitread.Repo, t gen.Ticket, p gen.Project) (api.TicketCommits, error) {
-	out := api.TicketCommits{Commits: []api.Commit{}, Diffstat: api.Diffstat{Files: []string{}}}
 	keys, err := ticketKeys(ctx, d, t, p)
 	if err != nil {
-		return out, err
+		return api.TicketCommits{Commits: []api.Commit{}, Diffstat: api.Diffstat{Files: []string{}}}, err
 	}
+	return readCommits(ctx, repo, keys)
+}
+
+// readCommits is ticketCommits for the ticket's keys.
+func readCommits(ctx context.Context, repo *gitread.Repo, keys []string) (api.TicketCommits, error) {
+	out := api.TicketCommits{Commits: []api.Commit{}, Diffstat: api.Diffstat{Files: []string{}}}
 	// The main branch may be gone since the settings were saved: ErrNoRev.
 	if _, err := repo.Head(ctx); err != nil {
 		return out, err

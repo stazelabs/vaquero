@@ -5,6 +5,7 @@ package e2e
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"testing"
 
 	"github.com/stazelabs/vaquero/internal/core"
@@ -98,6 +99,41 @@ func TestE2EStripSurvivesHeadRefresh(t *testing.T) {
 	if !eval[bool](p, `document.querySelectorAll("#commits").length === 1 && !!document.querySelector("#commits [data-diffstat]")`) {
 		t.Fatal("the Commits section lost its commits")
 	}
+}
+
+// The final review's minor 11: a description save answers the head out of
+// band, and the git cells keep what they showed until their request
+// answers (held here), as for any other head swap.
+func TestE2EStripKeepsCellsThroughADescriptionSave(t *testing.T) {
+	r := gittest.Repo(t)
+	r.WriteCommit("a.txt", "1\n", "One (STR-1)")
+	r.Tag("v0.1.0")
+	env := webtest.New(t)
+	f := newProject(t, env, "STR")
+	ctx := context.Background()
+	dir, main := r.Dir, "main"
+	if _, err := env.Deps.Core.UpdateProject(ctx, env.Deps.Actor.ID, f.project.ID, core.ProjectPatch{RepoPath: &dir, MainBranch: &main}); err != nil {
+		t.Fatal(err)
+	}
+	f.ticket("Strip it", "Todo")
+	p := open(t, env, 1280, 900)
+	p.srv.failWhen(func(r *http.Request) bool { return r.URL.Path == "/events/stream" })
+	p.goTo("/t/STR-1")
+	filled := `document.querySelector('[data-strip-cell="released"]').textContent.includes("v0.1.0") && document.querySelector('[data-strip-cell="commits"]').textContent.includes("1 commit")`
+	p.until(filled)
+	release := p.srv.holdWhen(t, func(r *http.Request) bool { return r.URL.Path == "/t/STR-1/commits" })
+	n := p.srv.requests("GET /t/STR-1/commits")
+	p.click(`[data-desc-edit]`)
+	p.until(`!!document.querySelector("#ticket-desc textarea")`)
+	p.typeInto(`#ticket-desc textarea`, "Described.")
+	p.click(`[data-desc-form] button[type="submit"]`)
+	p.until(`!document.querySelector("#ticket-desc textarea") && document.getElementById("ticket-desc").textContent.includes("Described.")`)
+	p.srv.waitRequests(t, "GET /t/STR-1/commits", n)
+	if !eval[bool](p, filled) {
+		t.Fatalf("the cells fell back while their request was out: %s", eval[string](p, `document.getElementById("strip-git").textContent`))
+	}
+	release()
+	p.until(`!document.querySelector("#strip-git[hx-get]") && ` + filled)
 }
 
 // VAQ-174, VAQ-222: Go in a held Plan cell resumes the hold, and the cell
