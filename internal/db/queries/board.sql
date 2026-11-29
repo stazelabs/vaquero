@@ -2,9 +2,10 @@
 -- A project's tickets for the board and list views. Every filter is
 -- optional (NULL means any). ready: a todo ticket, unassigned and unclaimed, with no open
 -- blocker, no open sub-ticket and no ancestor with an open blocker. epic_ready
--- (V-R19, Work this): the same, but with open sub-tickets, none of them
--- blocked by an open ticket outside the epic (one of its sub-tickets is
--- inside). ticket_id and parent_id narrow it to one
+-- (V-R19, Work this): the same, but with open sub-tickets, none of the
+-- open ones under it, at any depth up to 16 (sub), blocked by an open ticket
+-- outside the epic (a blocker anywhere in its subtree is inside; VAQ-256).
+-- ticket_id and parent_id narrow it to one
 -- ticket or one ticket's sub-tickets, for the API's ticket answer.
 WITH RECURSIVE down(id, depth, root, blocker_id) AS (
     -- Ruling S-R3 (VAQ-239): every ticket under an open one (root) with an
@@ -24,6 +25,19 @@ WITH RECURSIVE down(id, depth, root, blocker_id) AS (
     SELECT c.id, d.depth + 1, d.root, d.blocker_id
     FROM tickets c JOIN down d ON c.parent_id = d.id
     WHERE d.depth < 16
+),
+sub(root, id, depth) AS (
+    -- VAQ-256: every descendant of a todo ticket (root), at most 16 levels
+    -- down, the same bound as down.
+    SELECT p.id, c.id, 1
+    FROM tickets p
+    JOIN statuses ps ON ps.id = p.status_id
+    JOIN tickets c ON c.parent_id = p.id
+    WHERE p.project_id = sqlc.arg(project_id) AND ps.category = 'todo'
+    UNION
+    SELECT s.root, c.id, s.depth + 1
+    FROM tickets c JOIN sub s ON c.parent_id = s.id
+    WHERE s.depth < 16
 ),
 under_blocked(id, depth, blocker_id) AS (
     -- A blocker inside the blocked ticket's own subtree (a sub-ticket to
@@ -61,14 +75,15 @@ SELECT t.id, t.number, t.title, t.priority, t.status_id, t.position, t.status_ch
                 JOIN statuses cs ON cs.id = ct.status_id
                 WHERE ct.parent_id = t.id AND cs.category NOT IN ('done', 'cancelled'))
             AND NOT EXISTS (
-                SELECT 1 FROM tickets ct
+                SELECT 1 FROM sub u
+                JOIN tickets ct ON ct.id = u.id
                 JOIN statuses cs ON cs.id = ct.status_id
                 JOIN ticket_links l ON l.to_id = ct.id AND l.kind = 'blocks'
                 JOIN tickets bt ON bt.id = l.from_id
                 JOIN statuses bs ON bs.id = bt.status_id
-                WHERE ct.parent_id = t.id AND cs.category NOT IN ('done', 'cancelled')
+                WHERE u.root = t.id AND cs.category NOT IN ('done', 'cancelled')
                   AND bs.category NOT IN ('done', 'cancelled')
-                  AND bt.parent_id IS NOT t.id)
+                  AND bt.id NOT IN (SELECT x.id FROM sub x WHERE x.root = t.id))
             AND t.id NOT IN (SELECT id FROM under_blocked)
        AS BOOLEAN) AS epic_ready
 FROM tickets t
