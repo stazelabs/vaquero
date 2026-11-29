@@ -636,7 +636,10 @@ func (g *Repo) BranchHead(ctx context.Context, branch string) (string, error) {
 
 // IsAncestor reports whether commit is of or one of its ancestors. Both
 // must be commit hashes (resolved already), so the answer for a pair never
-// changes and callers may keep it.
+// changes and callers may keep it. A hash the repo hasn't got (a commit a
+// force-push left behind and gc pruned) is ErrNoRev, found by one
+// rev-parse of each after merge-base fails, so a caller can tell it from a
+// repo it can't read.
 func (g *Repo) IsAncestor(ctx context.Context, commit, of string) (bool, error) {
 	if !isHash(commit) || !isHash(of) {
 		return false, ErrInvalid
@@ -647,6 +650,11 @@ func (g *Repo) IsAncestor(ctx context.Context, commit, of string) (bool, error) 
 		return true, nil
 	case exitCode(err) == 1:
 		return false, nil
+	}
+	for _, h := range []string{commit, of} {
+		if _, cerr := g.commit(ctx, h); errors.Is(cerr, ErrNoRev) {
+			return false, cerr
+		}
 	}
 	return false, err
 }

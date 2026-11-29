@@ -397,6 +397,39 @@ func TestForcePushAfterApprove(t *testing.T) {
 	}
 }
 
+// A force-pushed approved head that git has since pruned is a fact of that
+// run alone: it reads In review with its note, the project's other runs
+// still read their state, and the sweep follows them.
+func TestPrunedApprovedHead(t *testing.T) {
+	c, _, f := newFixture(t)
+	r := gitOn(t, c, f)
+	runFor(t, c, f, "run-a", f.T1.ID)
+	runFor(t, c, f, "run-b", f.T2.ID)
+	a := approveMerge(t, c, f, "run-a")
+	approveMerge(t, c, f, "run-b")
+	r.Checkout("run-a")
+	r.Git("reset", "-q", "--hard", "main")
+	r.WriteCommit("rewritten.md", "x\n", "rewritten")
+	r.Checkout("main")
+	mergeIntoMain(t, r, "run-b")
+	r.Git("reflog", "expire", "--expire=now", "--all")
+	r.Git("gc", "-q", "--prune=now")
+	if _, err := r.Try("cat-file", "-e", a.Head); err == nil {
+		t.Fatal("the approved commit wasn't pruned; the test proves nothing")
+	}
+	va := loadRun(t, c, f, "run-a")
+	want := "Approved at " + runs.Short(a.Head) + "; not in main yet. The approved commit " + runs.Short(a.Head) + " isn't on run-a any more."
+	if va.State != runs.InReview || va.GitProblem != "" || va.Note != want {
+		t.Fatalf("run-a: %s %q %q", va.State, va.GitProblem, va.Note)
+	}
+	if vb := loadRun(t, c, f, "run-b"); vb.State != runs.Merged || vb.GitProblem != "" {
+		t.Fatalf("run-b: %s %q", vb.State, vb.GitProblem)
+	}
+	if n, err := c.FollowRuns(bg); n != 1 || err != nil {
+		t.Fatalf("%d %v", n, err)
+	}
+}
+
 // W-R16, Review focus 3: a release approval names its tag and merged runs
 // of its own project, and pins each run's merged head.
 func TestReleaseAsk(t *testing.T) {

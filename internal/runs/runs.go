@@ -230,6 +230,16 @@ func readGit(ctx context.Context, g *Git, p gen.Project, views []View) string {
 	if err != nil {
 		return problem(err)
 	}
+	// ancestor is IsAncestor, a commit the repo no longer has (pruned
+	// after a force-push) reading as not there: a fact of that run, not a
+	// problem of the repo.
+	ancestor := func(commit, of string) (bool, error) {
+		in, err := g.IsAncestor(ctx, repo, commit, of)
+		if errors.Is(err, gitread.ErrNoRev) {
+			return false, nil
+		}
+		return in, err
+	}
 	heads, err := repo.RefTips(ctx, "refs/heads/")
 	if err != nil {
 		return problem(err)
@@ -242,12 +252,12 @@ func readGit(ctx context.Context, g *Git, p gen.Project, views []View) string {
 	for i := range views {
 		f := &views[i].Facts
 		if f.ApprovedHead != "" && f.MergedHead == "" {
-			if f.HeadInMain, err = g.IsAncestor(ctx, repo, f.ApprovedHead, main); err != nil {
+			if f.HeadInMain, err = ancestor(f.ApprovedHead, main); err != nil {
 				return problem(err)
 			}
 			if tip, ok := heads[views[i].Run.Branch]; ok {
 				if f.HeadOnBranch = tip == f.ApprovedHead; !f.HeadOnBranch {
-					if f.HeadOnBranch, err = g.IsAncestor(ctx, repo, f.ApprovedHead, tip); err != nil {
+					if f.HeadOnBranch, err = ancestor(f.ApprovedHead, tip); err != nil {
 						return problem(err)
 					}
 				}
@@ -263,7 +273,7 @@ func readGit(ctx context.Context, g *Git, p gen.Project, views []View) string {
 			tip, ok := tags[r.Tag]
 			r.TagExists = ok
 			if ok {
-				if r.Contains, err = g.IsAncestor(ctx, repo, r.Head, tip); err != nil {
+				if r.Contains, err = ancestor(r.Head, tip); err != nil {
 					return problem(err)
 				}
 			}

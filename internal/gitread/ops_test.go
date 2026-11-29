@@ -91,6 +91,33 @@ func TestDocsRefusedForms(t *testing.T) {
 	}
 }
 
+// A commit the repo no longer has (unreachable and pruned after a
+// force-push) is ErrNoRev to IsAncestor, either way round, not a failure
+// of the repo.
+func TestIsAncestorPrunedCommit(t *testing.T) {
+	r := gittest.Repo(t)
+	base := r.WriteCommit("a.md", "a\n", "one")
+	r.Branch("feat")
+	gone := r.WriteCommit("b.md", "b\n", "feat")
+	r.Git("reset", "-q", "--hard", base)
+	r.Checkout("main")
+	r.Git("branch", "-D", "feat")
+	r.Git("reflog", "expire", "--expire=now", "--all")
+	r.Git("gc", "-q", "--prune=now")
+	if _, err := r.Try("cat-file", "-e", gone); err == nil {
+		t.Fatal("the commit wasn't pruned; the test proves nothing")
+	}
+	_, g := open(t, r)
+	for _, pair := range [][2]string{{gone, base}, {base, gone}} {
+		if _, err := g.IsAncestor(t.Context(), pair[0], pair[1]); !errors.Is(err, gitread.ErrNoRev) {
+			t.Errorf("IsAncestor %v: %v", pair, err)
+		}
+	}
+	if in, err := g.IsAncestor(t.Context(), base, base); err != nil || !in {
+		t.Fatalf("%v %v", in, err)
+	}
+}
+
 // BranchHead is a branch's commit (ErrNoRev once it is gone); IsAncestor
 // compares two hashes either way and refuses anything else; RefTips lists
 // a prefix's refs with their commits, an annotated tag peeled.
