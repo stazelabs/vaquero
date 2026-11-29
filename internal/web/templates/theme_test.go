@@ -184,7 +184,9 @@ const insetMark = "data-current:shadow-[inset_2px_0_0_var(--color-accent)]"
 
 // forbiddenLook returns the tokens in src that break the tight look
 // (VAQ-218, T2-R10): any shadow, a radius over rounded-md, a size over
-// text-lg. Tokens are separated by white space or a quote; a variant prefix
+// text-lg. The one stated exception is wall mode's text-wall, text-wall-num
+// and h-wall-row (X-R11, X-R17), which this function doesn't list because
+// TestWallTokensOnlyInWall confines them to wall mode. Tokens are separated by white space or a quote; a variant prefix
 // (md:, max-md:, hover:) is ignored.
 func forbiddenLook(src string) []string {
 	var bad []string
@@ -208,6 +210,82 @@ func forbiddenLook(src string) []string {
 	return bad
 }
 
+// wallTokens are wall mode's sizes (X-R11, X-R17): the one stated exception
+// to "no text over text-lg". They belong to Live's wall variant alone.
+var wallTokens = []string{"text-wall-num", "text-wall", "h-wall-row"}
+
+// wallTokenUses returns "decl: token" for each wall token used inside a
+// declaration (a line starting templ, func, const or var) whose name does
+// not start with wall or Wall. Tokens before any declaration count too.
+func wallTokenUses(src string) []string {
+	var bad []string
+	decl := ""
+	for _, line := range strings.Split(src, "\n") {
+		for _, kw := range []string{"templ ", "func ", "const ", "var "} {
+			if strings.HasPrefix(line, kw) {
+				name := strings.TrimPrefix(line, kw)
+				if kw == "func " && strings.HasPrefix(name, "(") { // a method: skip the receiver
+					if i := strings.Index(name, ") "); i >= 0 {
+						name = name[i+2:]
+					}
+				}
+				decl = name
+				if i := strings.IndexAny(decl, "( ="); i >= 0 {
+					decl = decl[:i]
+				}
+			}
+		}
+		if strings.HasPrefix(decl, "wall") || strings.HasPrefix(decl, "Wall") ||
+			strings.HasPrefix(strings.TrimSpace(line), "//") {
+			continue
+		}
+		for _, tok := range strings.FieldsFunc(line, func(r rune) bool {
+			return r == ' ' || r == '\t' || r == '"' || r == '\'' || r == '`'
+		}) {
+			base := tok[strings.LastIndex(tok, ":")+1:]
+			for _, w := range wallTokens {
+				if base == w {
+					bad = append(bad, decl+": "+tok)
+				}
+			}
+		}
+	}
+	return bad
+}
+
+func TestWallTokensOnlyInWall(t *testing.T) {
+	files, _ := filepath.Glob("*.templ")
+	goFiles, _ := filepath.Glob("*.go")
+	files = append(files, goFiles...)
+	files = append(files, filepath.Join("..", "static", "js", "app.js"))
+	for _, f := range files {
+		if strings.HasSuffix(f, "_templ.go") || strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, u := range wallTokenUses(string(b)) {
+			t.Errorf("%s uses a wall token outside wall mode (%s); the wall tokens are the one exception to no text over text-lg and belong to wallSection, the wall* helpers and WallShell", f, u)
+		}
+	}
+}
+
+func TestWallTokensOnlyInWallCatches(t *testing.T) {
+	bad := "templ other() {\n\t<p class=\"md:text-wall h-wall-row\">x</p>\n}\n"
+	if got := wallTokenUses(bad); len(got) != 2 {
+		t.Errorf("caught %v", got)
+	}
+	ok := "templ wallCount() {\n\t<p class=\"text-wall-num\">x</p>\n}\nconst wallHeading = \"text-wall\"\nfunc wallRow() string { return \"h-wall-row\" }\ntempl WallShell(t string) {\n\t<body class=\"text-wall\">\n}\n"
+	if got := wallTokenUses(ok); len(got) != 0 {
+		t.Errorf("wrongly caught %v", got)
+	}
+	if got := wallTokenUses("templ x() {\n<p class=\"text-wallpaper\">\n}\n"); len(got) != 0 {
+		t.Errorf("prefix caught %v", got)
+	}
+}
+
 func TestNoShadowsOrBigRadii(t *testing.T) {
 	files, _ := filepath.Glob("*.templ")
 	goFiles, _ := filepath.Glob("*.go")
@@ -222,7 +300,7 @@ func TestNoShadowsOrBigRadii(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, tok := range forbiddenLook(string(b)) {
-			t.Errorf("%s uses %s; the look has no shadows, no radius over rounded-md and no text over text-lg", f, tok)
+			t.Errorf("%s uses %s; the look has no shadows, no radius over rounded-md and no text over text-lg (wall mode's tokens excepted, TestWallTokensOnlyInWall)", f, tok)
 		}
 	}
 }
