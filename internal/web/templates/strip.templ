@@ -102,6 +102,12 @@ templ StripGitCells(s StripView, oob bool) {
 		if oob {
 			hx-swap-oob="true"
 		}
+		if s.Cells == nil {
+			hx-get={ "/t/" + s.Key + "/commits" }
+			hx-trigger="load"
+			hx-target="#commits"
+			hx-swap="outerHTML"
+		}
 	>
 		if s.Cells == nil {
 			@stripCell("commits", "Commits", StripCell{Value: "…", Href: "#commits", Stage: "later"})

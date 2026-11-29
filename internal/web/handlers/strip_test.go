@@ -49,8 +49,18 @@ func TestStripCells(t *testing.T) {
 	page := c.Get("/t/VAQ-1").Body
 	contains(t, page, `id="strip-git"`, "…")
 	lacks(t, page, "v0.2.0", "2 commits")
+	// One request fills the cells and the Commits section, on the first
+	// load and after every head refresh: the cells carry it, the section
+	// has no trigger of its own.
+	if n := strings.Count(page, `hx-get="/t/VAQ-1/commits"`); n != 1 {
+		t.Fatalf("%d commits requests drawn, want 1", n)
+	}
+	i := strings.Index(page, `id="strip-git"`)
+	contains(t, page[i:i+400], `hx-get="/t/VAQ-1/commits"`, `hx-trigger="load"`, `hx-target="#commits"`)
 
 	frag := c.Get("/t/VAQ-1/commits").Body
+	j := strings.Index(frag, `id="strip-git"`)
+	lacks(t, frag[j:j+200], "hx-get")
 	contains(t, frag, "2 commits", "main ✓ · origin not yet", "v0.2.0", `href="#commits"`)
 
 	repo.Git("push", "-q", "origin", "main")

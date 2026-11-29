@@ -1027,6 +1027,28 @@ window.vqFocusTarget = function (card) {
   });
 })();
 
+// The ticket's lifecycle strip (VAQ-174): a head refresh redraws the git
+// cells unfilled, and their own request fills them again. Until it does,
+// the cells keep what they showed, so they never flash back to "…".
+(function () {
+  var kept = "";
+  document.body.addEventListener("htmx:beforeSwap", function (ev) {
+    var target = ev.detail && ev.detail.target;
+    if (!target || target.id !== "ticket-head" || !ev.detail.shouldSwap) {
+      return;
+    }
+    var git = document.getElementById("strip-git");
+    kept = git && !git.hasAttribute("hx-get") ? git.innerHTML : "";
+  });
+  document.body.addEventListener("htmx:afterSwap", function () {
+    var git = document.getElementById("strip-git");
+    if (kept && git && git.hasAttribute("hx-get")) {
+      git.innerHTML = kept;
+    }
+    kept = "";
+  });
+})();
+
 // Focus and the inbox: a live refresh replaces #focus or #inbox, and the
 // disclosures that were open ("N more ready", "M waiting", a group's "N
 // more"; a ruling, Show plan, Answered today) stay open.

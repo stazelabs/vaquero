@@ -60,6 +60,46 @@ func TestE2EStripFills(t *testing.T) {
 	}
 }
 
+// VAQ-174: the head refreshes (a field saved in place, a change made
+// elsewhere) and the git cells stay filled: they never fall back to "…" for
+// good, and the Commits section keeps its commits.
+func TestE2EStripSurvivesHeadRefresh(t *testing.T) {
+	r := gittest.Repo(t)
+	r.WriteCommit("a.txt", "1\n", "One (STR-1)")
+	r.Tag("v0.1.0")
+	env := webtest.New(t)
+	f := newProject(t, env, "STR")
+	ctx := context.Background()
+	dir, main := r.Dir, "main"
+	if _, err := env.Deps.Core.UpdateProject(ctx, env.Deps.Actor.ID, f.project.ID, core.ProjectPatch{RepoPath: &dir, MainBranch: &main}); err != nil {
+		t.Fatal(err)
+	}
+	tk := f.ticket("Strip it", "Todo")
+	rec := record(t, env)
+	p := open(t, env, 1280, 900)
+	p.goTo("/t/STR-1")
+	filled := `document.querySelector('[data-strip-cell="released"]').textContent.includes("v0.1.0") && document.querySelector('[data-strip-cell="commits"]').textContent.includes("1 commit")`
+	p.until(filled)
+	if n := rec.requests("GET /t/STR-1/commits"); n != 1 {
+		t.Fatalf("%d commits requests for the first load, want 1", n)
+	}
+	// A field saved in place answers the head again.
+	p.openDetails(`details[data-menu="field-status"]`)
+	p.click(`details[data-menu="field-status"] button[value="` + f.status["In progress"].ID + `"]`)
+	p.until(chip("status") + ` === "In progress" && ` + noMenuOpen)
+	p.until(filled)
+	// A change made elsewhere refreshes the head through the live stream.
+	title := "Strip it, renamed"
+	if _, err := env.Deps.Core.PatchTicket(ctx, env.Deps.Actor.ID, tk.ID, core.TicketPatch{Title: &title}, 0); err != nil {
+		t.Fatal(err)
+	}
+	p.until(`document.querySelector("[data-title]").textContent.includes("renamed")`)
+	p.until(filled)
+	if !eval[bool](p, `document.querySelectorAll("#commits").length === 1 && !!document.querySelector("#commits [data-diffstat]")`) {
+		t.Fatal("the Commits section lost its commits")
+	}
+}
+
 // VAQ-174, VAQ-222: Go in a held Plan cell resumes the hold, and the cell
 // reads "rev 1 · approved".
 func TestE2EStripGoResumes(t *testing.T) {

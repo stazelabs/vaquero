@@ -162,7 +162,7 @@ type CommitFile struct {
 // GET /t/{ticket}/commits answers.
 templ CommitsSection(v CommitsView) {
 	if v.Lazy {
-		<section id="commits" hx-get={ v.URL } hx-trigger="load" hx-swap="outerHTML">
+		<section id="commits" data-commits-url={ v.URL }>
 			@commitsHeading()
 			<p class="mt-2 text-sm text-muted">Reading commits…</p>
 			<noscript><p class="mt-1 text-sm text-muted">{ "Commits need JavaScript here; run vaquero commits " + v.Key + "." }</p></noscript>
