@@ -158,6 +158,14 @@ func TestRenderDocAtRevision(t *testing.T) {
 	if got := string(markdown.RenderDoc("[a](b.md)", markdown.AtRevision("a b&c"))); !strings.Contains(got, `href="b.md?at=a&#43;b%26c"`) && !strings.Contains(got, `href="b.md?at=a+b%26c"`) {
 		t.Errorf("revision not escaped: %s", got)
 	}
+	// Fix wave: a relative image (shown as a link) keeps the revision; a
+	// link naming its own at= keeps it alone.
+	got = string(markdown.RenderDoc("![pic](img/a.png) [pinned](b.md?at=v0#x)", markdown.AtRevision("v1")))
+	for _, want := range []string{`href="img/a.png?at=v1"`, `href="b.md?at=v0#x"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("lacks %s:\n%s", want, got)
+		}
+	}
 	if got := string(markdown.RenderDoc("# Title\n\n[a](b.md)", markdown.AtRevision("v1"))); !strings.Contains(got, `id="doc-title"`) {
 		t.Errorf("heading ids lost: %s", got)
 	}

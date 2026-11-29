@@ -89,8 +89,9 @@ type DocOption func(*docOptions)
 type docOptions struct{ at string }
 
 // AtRevision keeps a document read at revision rev there (S-R2, VAQ-188):
-// every relative link (no scheme or host, not starting with / or #) gets
-// at=rev in its query, before its fragment. "" leaves links as written,
+// every relative link or image (no scheme or host, not starting with / or
+// #, and naming no at= of its own) gets at=rev in its query, before its
+// fragment. "" leaves links as written,
 // as at main.
 func AtRevision(rev string) DocOption { return func(o *docOptions) { o.at = rev } }
 
@@ -110,7 +111,13 @@ func RenderDoc(src string, opts ...DocOption) template.HTML {
 	doc := docMD.Parser().Parse(text.NewReader(source), parser.WithContext(ctx))
 	if o.at != "" {
 		_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
-			if l, ok := n.(*ast.Link); ok && entering {
+			if !entering {
+				return ast.WalkContinue, nil
+			}
+			switch l := n.(type) {
+			case *ast.Link:
+				l.Destination = atRevision(l.Destination, o.at)
+			case *ast.Image: // shown as a link to the file unless an attachment
 				l.Destination = atRevision(l.Destination, o.at)
 			}
 			return ast.WalkContinue, nil
@@ -130,7 +137,7 @@ func atRevision(dest []byte, rev string) []byte {
 		return dest
 	}
 	u, err := url.Parse(d)
-	if err != nil || u.Scheme != "" || u.Host != "" || u.Opaque != "" {
+	if err != nil || u.Scheme != "" || u.Host != "" || u.Opaque != "" || u.Query().Has("at") {
 		return dest
 	}
 	base, frag, hasFrag := strings.Cut(d, "#")
