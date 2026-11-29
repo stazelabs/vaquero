@@ -450,7 +450,7 @@ func TestRemoveRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := askMerge(t, c, f, "run-w", f.T1.ID)
+	m := askMerge(t, c, f, "run-w")
 	err = c.RemoveRun(bg, f.Owner.ID, w.ID)
 	fieldErr(t, err, "name", "Withdraw run-w's merge approval first.")
 	if err := c.WithdrawDecision(bg, f.Owner.ID, m.ID); err != nil {

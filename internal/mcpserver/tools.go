@@ -171,7 +171,7 @@ type (
 		Recommended    string           `json:"recommended,omitempty" jsonschema:"The label of the option you recommend; it must be one of the options."`
 		Recommendation string           `json:"recommendation,omitempty" jsonschema:"Why you recommend it."`
 		Why            string           `json:"why,omitempty" jsonschema:"Why the decision matters."`
-		Run            string           `json:"run,omitempty" jsonschema:"The run it was made in. A merge approval needs it: Vaquero pins the run's branch head."`
+		Run            string           `json:"run,omitempty" jsonschema:"The run it was made in. A merge approval needs it: Vaquero pins the run's branch head, and the approval covers all of the run's open tickets, so leave tickets out."`
 		Runs           []string         `json:"runs,omitempty" jsonschema:"For a release approval: the merged runs it covers, 1 to 50."`
 		Tag            string           `json:"tag,omitempty" jsonschema:"For a release approval: the version tag, such as v0.1.11."`
 		Answer         string           `json:"answer,omitempty" jsonschema:"For a ruling only: the option you chose, by label, or your answer in words."`

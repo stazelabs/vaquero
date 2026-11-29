@@ -240,13 +240,18 @@ func recordRuns(ctx context.Context, q *gen.Queries, d *gen.Decision, p gen.Proj
 				return nil, nil, invalid("tickets", TicketKey{Project: p.Key, Number: t.Number}.String()+" isn't in "+r.Name+".")
 			}
 		}
-		if len(tickets) == 0 {
-			for _, t := range rows {
-				if t.Category != "done" && t.Category != "cancelled" {
-					tickets = append(tickets, t.ID)
-				}
+		// W-R34: the approval covers all of the run's open tickets; a list
+		// given must be exactly those.
+		var open []string
+		for _, t := range rows {
+			if t.Category != "done" && t.Category != "cancelled" {
+				open = append(open, t.ID)
 			}
 		}
+		if len(tickets) > 0 && !sameIDs(tickets, open) {
+			return nil, nil, invalid("tickets", "A merge approval covers all of "+r.Name+"'s open tickets; leave the tickets out.")
+		}
+		tickets = open
 		var moved []MovedTicket
 		for _, row := range rows {
 			if row.Category != "backlog" && row.Category != "todo" && row.Category != "in_progress" {

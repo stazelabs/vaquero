@@ -420,3 +420,22 @@ func distinct(ids []string) []string {
 	}
 	return out
 }
+
+// sameIDs reports whether a and b hold the same ids, in any order and
+// counting repeats once.
+func sameIDs(a, b []string) bool {
+	a, b = distinct(a), distinct(b)
+	if len(a) != len(b) {
+		return false
+	}
+	in := map[string]bool{}
+	for _, id := range a {
+		in[id] = true
+	}
+	for _, id := range b {
+		if !in[id] {
+			return false
+		}
+	}
+	return true
+}

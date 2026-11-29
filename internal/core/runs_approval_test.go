@@ -332,6 +332,35 @@ func TestMergeApprovalRefusals(t *testing.T) {
 	}
 }
 
+// W-R34: a merge approval covers all of its run's open tickets. A list
+// that isn't exactly those (some of them, or a done one too) is refused and
+// writes nothing; the open ones in any order, or none, ask.
+func TestMergeAskCoversOpenTickets(t *testing.T) {
+	c, d, f := newFixture(t)
+	branchOn(t, c, f, "run-w")
+	done := newTicketIn(t, c, f, "Finished", "done")
+	if _, err := c.CreateRun(bg, f.Owner.ID, f.Project.ID, core.RunInput{Name: "run-w", TicketIDs: []string{f.T1.ID, f.T2.ID, done.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	const all = "A merge approval covers all of run-w's open tickets; leave the tickets out."
+	snap := snapshot(t, d)
+	_, err := c.AskDecision(bg, f.Owner.ID, mergeInput(f, "run-w", f.T1.ID))
+	fieldErr(t, err, "tickets", all)
+	_, err = c.AskDecision(bg, f.Owner.ID, mergeInput(f, "run-w", f.T1.ID, f.T2.ID, done.ID))
+	fieldErr(t, err, "tickets", all)
+	if !maps.Equal(snapshot(t, d), snap) {
+		t.Fatal("a refused ask wrote")
+	}
+	m, err := c.AskDecision(bg, f.Owner.ID, mergeInput(f, "run-w", f.T2.ID, f.T1.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids, err := gen.New(c.DB).ListDecisionTicketIDs(bg, m.ID)
+	if err != nil || !sameSet(ids, []string{f.T1.ID, f.T2.ID}) {
+		t.Fatalf("%v %v", ids, err)
+	}
+}
+
 // approveMerge asks and approves a merge of run and returns the head.
 func approveMerge(t *testing.T, c *core.Core, f fixture, run string) gen.Decision {
 	t.Helper()
