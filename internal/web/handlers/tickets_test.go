@@ -422,6 +422,34 @@ func TestTicketPageWorkLog(t *testing.T) {
 	contains(t, c.Get("/activity").Body, "logged 3 entries on VAQ-1")
 }
 
+// Without JavaScript every panel shows, stacked, each with its heading:
+// the page draws no panel hidden and no group tabbed, and each panel can
+// take the focus (tabindex 0, the tabs pattern).
+func TestTicketPagePanelsShowWithoutJS(t *testing.T) {
+	e := webtest.New(t)
+	p := project(t, e)
+	ticket(t, e, p, core.TicketInput{Title: "Stacked"})
+	page := e.Client().Get("/t/VAQ-1").Body
+	lacks(t, page, "data-tabbed")
+	sections := regexp.MustCompile(`<section [^>]*data-tab-panel="([a-z-]+)"[^>]*>`).FindAllStringSubmatch(page, -1)
+	var names []string
+	for _, s := range sections {
+		names = append(names, s[1])
+		if strings.Contains(s[0], " hidden") {
+			t.Errorf("the %s panel is drawn hidden", s[1])
+		}
+		if !strings.Contains(s[0], `tabindex="0"`) {
+			t.Errorf("the %s panel can't take the focus", s[1])
+		}
+	}
+	if got := strings.Join(names, " "); got != "description plan references links comments work-log history" {
+		t.Fatalf("panels %q", got)
+	}
+	for _, h := range []string{"Description", "References", "Links", "Comments", "Work log", "History"} {
+		contains(t, page, ">"+h+"</h2>")
+	}
+}
+
 // A tab with something counts it; one with nothing has no count and its
 // empty state.
 func TestTicketPageTabCounts(t *testing.T) {

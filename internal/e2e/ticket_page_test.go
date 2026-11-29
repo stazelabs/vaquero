@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/cdproto/browser"
+	"github.com/chromedp/chromedp/kb"
 
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/web/webtest"
@@ -108,5 +109,32 @@ func TestE2ETicketPageTabs(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestE2ETicketTabsKeyboard: the arrow keys, Home and End move between a
+// group's tabs (wrapping round), each panel takes the focus with Tab, and
+// an address's hash is read in any case (#Plan).
+func TestE2ETicketTabsKeyboard(t *testing.T) {
+	env := webtest.New(t)
+	f := newProject(t, env, "TAB")
+	f.ticket("Keys", "")
+	p := open(t, env, 1280, 900)
+	p.goTo("/t/TAB-1#Plan")
+	p.until(selectedTab("#ticket-doc") + ` === "plan" && ` + shown("plan"))
+	focused := `(document.activeElement && document.activeElement.getAttribute("data-tab"))`
+	eval[bool](p, `(document.getElementById("tab-plan").focus(), true)`)
+	for _, step := range []struct{ key, want string }{
+		{kb.ArrowRight, "references"},
+		{kb.End, "links"},
+		{kb.ArrowRight, "description"},
+		{kb.ArrowLeft, "links"},
+		{kb.Home, "description"},
+	} {
+		p.key(step.key)
+		p.until(selectedTab("#ticket-doc") + ` === ` + js(step.want) + ` && ` + focused + ` === ` + js(step.want) + ` && ` + shown(step.want))
+	}
+	if got := eval[string](p, `document.querySelector('[data-tab-panel="description"]').getAttribute("tabindex")`); got != "0" {
+		t.Errorf("the panel's tabindex is %q, want 0", got)
 	}
 }

@@ -636,7 +636,7 @@ templ ticketDoc(v TicketView) {
 			@tabButton("references", "references", "References", count(v.RefCount), false)
 			@tabButton("links", "links", "Links", count(v.LinkCount), false)
 		</div>
-		<section id="description" data-tab-panel="description" role="tabpanel" aria-labelledby="tab-description" class={ tabPanelClass }>
+		<section id="description" data-tab-panel="description" role="tabpanel" tabindex="0" aria-labelledby="tab-description" class={ tabPanelClass }>
 			@panelHeading("Description")
 			@TicketDesc(v)
 			<div data-sub-tickets class="mt-6">
@@ -663,18 +663,18 @@ templ ticketDoc(v TicketView) {
 				@attachmentsSection(v)
 			</div>
 		</section>
-		<section id="plan-tab" data-tab-panel="plan" role="tabpanel" aria-labelledby="tab-plan" class={ tabPanelClass }>
+		<section id="plan-tab" data-tab-panel="plan" role="tabpanel" tabindex="0" aria-labelledby="tab-plan" class={ tabPanelClass }>
 			<h2 id="plan-heading" class={ h2Class + " mb-2 group-data-[tabbed]/tabs:sr-only" }>{ planTitle(v.Plan) }</h2>
 			@planSection(v)
 		</section>
-		<section id="references" data-tab-panel="references" role="tabpanel" aria-labelledby="tab-references" class={ tabPanelClass }>
+		<section id="references" data-tab-panel="references" role="tabpanel" tabindex="0" aria-labelledby="tab-references" class={ tabPanelClass }>
 			@panelHeading("References")
 			@refPart(v)
 			<div class="mt-6">
 				@CommitsSection(v.Commits)
 			</div>
 		</section>
-		<section id="links" data-tab-panel="links" role="tabpanel" aria-labelledby="tab-links" class={ tabPanelClass }>
+		<section id="links" data-tab-panel="links" role="tabpanel" tabindex="0" aria-labelledby="tab-links" class={ tabPanelClass }>
 			@panelHeading("Links")
 			@linksPart(v)
 		</section>
@@ -726,7 +726,7 @@ templ ticketTalk(v TicketView) {
 			@tabButton("work-log", "work-log", "Work log", count(v.WorkLogCount), false)
 			@tabButton("history", "history", "History", count(v.EventCount), false)
 		</div>
-		<section id="comments" data-tab-panel="comments" role="tabpanel" aria-labelledby="tab-comments" class={ tabPanelClass }>
+		<section id="comments" data-tab-panel="comments" role="tabpanel" tabindex="0" aria-labelledby="tab-comments" class={ tabPanelClass }>
 			@panelHeading("Comments")
 			@latestWork(v)
 			if len(v.Comments) == 0 {
@@ -742,11 +742,11 @@ templ ticketTalk(v TicketView) {
 				<button type="submit" class={ btnPrimary }>Add comment</button>
 			</form>
 		</section>
-		<section id="work-log" data-tab-panel="work-log" role="tabpanel" aria-labelledby="tab-work-log" class={ tabPanelClass }>
+		<section id="work-log" data-tab-panel="work-log" role="tabpanel" tabindex="0" aria-labelledby="tab-work-log" class={ tabPanelClass }>
 			@panelHeading("Work log")
 			@workLogPart(v)
 		</section>
-		<section id="history" data-tab-panel="history" role="tabpanel" aria-labelledby="tab-history" class={ tabPanelClass }>
+		<section id="history" data-tab-panel="history" role="tabpanel" tabindex="0" aria-labelledby="tab-history" class={ tabPanelClass }>
 			@panelHeading("History")
 			<ul class="space-y-1">
 				for _, e := range v.Events {

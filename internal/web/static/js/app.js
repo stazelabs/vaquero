@@ -1492,7 +1492,7 @@ window.vqFocusTarget = function (card) {
     }
     var p = el && el.closest("[data-tab-panel]");
     if (!p) {
-      p = document.querySelector('[data-tab-panel="' + id.replace(/[^a-z0-9-]/g, "") + '"]');
+      p = document.querySelector('[data-tab-panel="' + id.toLowerCase().replace(/[^a-z0-9-]/g, "") + '"]');
     }
     return p ? { group: p.closest("[data-tabs]"), name: p.getAttribute("data-tab-panel"), el: el } : null;
   }
