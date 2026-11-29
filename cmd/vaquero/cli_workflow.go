@@ -46,10 +46,11 @@ func argUsage(a workflow.Arg) string {
 
 // cmdWorkflow is `vaquero workflow`: the workflow prompts listed, one
 // printed with its arguments (the text MCP's prompts/get answers, byte for
-// byte), or an audit pack template printed as written. It needs no
-// server and touches no network or data directory.
+// byte), an audit pack template printed as written, or the workflow
+// settings template (VAQ-186, AC-R15). It needs no server and touches no
+// network or data directory.
 func cmdWorkflow(_ context.Context, stdout, stderr io.Writer, args []string) int {
-	const usage = "vaquero workflow [NAME --ARG VALUE...] | pack KIND"
+	const usage = "vaquero workflow [NAME --ARG VALUE...] | pack KIND | settings"
 	c := newCmd(stdout, stderr, usage)
 	flags := workflowFlags()
 	values := map[string]*string{}
@@ -80,6 +81,16 @@ func cmdWorkflow(_ context.Context, stdout, stderr io.Writer, args []string) int
 			return exitUsage
 		}
 		fmt.Fprint(stdout, b)
+		return exitOK
+	case "settings":
+		_, err := c.parse(rest, 0, 0)
+		if err == nil {
+			err = c.only("settings")
+		}
+		if err != nil {
+			return c.finish(err)
+		}
+		fmt.Fprint(stdout, workflow.SettingsTemplate())
 		return exitOK
 	}
 	p, ok := workflow.Get(name)
@@ -151,6 +162,7 @@ func listWorkflow(c *cmd) int {
 		fmt.Fprintln(c.stdout)
 		fmt.Fprintln(c.stdout, "Print one with: vaquero workflow NAME and its arguments")
 		fmt.Fprintf(c.stdout, "Print an audit pack template with: vaquero workflow pack KIND (%s)\n", workflow.Allowed(workflow.Packs()))
+		fmt.Fprintln(c.stdout, "Print the workflow settings template with: vaquero workflow settings")
 	})
 	return exitOK
 }

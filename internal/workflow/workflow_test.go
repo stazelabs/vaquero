@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/stazelabs/vaquero/internal/core"
 )
 
 // R-R1: the shipped prompts, in the ruling's order (plan, work, triage,
@@ -805,5 +807,235 @@ func TestHandMovesCatches(t *testing.T) {
 	}
 	if bad := handMoves(out); len(bad) != 0 {
 		t.Errorf("the shipped prompt: %q", bad)
+	}
+}
+
+// validSettings is a filled-in settings file, the base each refusal case
+// changes one section of.
+const validSettings = "# Workflow settings\n\nContext.\n\n" +
+	"## Gate\n\n```\nmake test\n```\n\nRun make e2e too for a page.\n\n" +
+	"## Branches\n\n- Ticket: `{key}-{number}-{slug}`\n- Epic: `{run}`\n\n" +
+	"## Commits\n\n- Subject: `{Area}: {summary} ({ticket})`\n- Signed-off-by: A Person\n\n" +
+	"## Merge\n\nmerge\n\n" +
+	"## Hard stops\n\n- pushing\n- tagging a release\n\n" +
+	"## Audits\n\n| Audit | Merged runs | Days |\n|---|---|---|\n| qa | 3 | 7 |\n| hygiene | 5 | 14 |\n| continuity | 5 | 14 |\n| docs | 0 | 0 |\n"
+
+// section replaces the body of the ## name section of src with body.
+func section(t *testing.T, src, name, body string) string {
+	t.Helper()
+	head := "## " + name + "\n"
+	i := strings.Index(src, head)
+	if i < 0 {
+		t.Fatalf("no section %s", name)
+	}
+	rest := src[i+len(head):]
+	end := strings.Index(rest, "\n## ")
+	if end < 0 {
+		end = len(rest)
+	} else {
+		end++
+	}
+	return src[:i+len(head)] + "\n" + body + "\n\n" + rest[end:]
+}
+
+// VAQ-186, AC-R10, AC-R11: the settings reader.
+func TestParseSettings(t *testing.T) {
+	s, problems := ParseSettings(validSettings)
+	if len(problems) != 0 {
+		t.Fatalf("valid: %+v", problems)
+	}
+	want := Settings{
+		Gate: "make test", GateNotes: "Run make e2e too for a page.",
+		TicketBranch: "{key}-{number}-{slug}", EpicBranch: "{run}",
+		CommitSubject: "{Area}: {summary} ({ticket})", CommitTrailers: []string{"Signed-off-by: A Person"},
+		Merge: "merge", HardStops: []string{"pushing", "tagging a release"},
+		Audits: map[string]Cadence{"qa": {3, 7}, "hygiene": {5, 14}, "continuity": {5, 14}, "docs": {0, 0}},
+	}
+	if fmt.Sprintf("%+v", s) != fmt.Sprintf("%+v", want) {
+		t.Fatalf("got  %+v\nwant %+v", s, want)
+	}
+
+	// The template parses with every section unfilled.
+	_, problems = ParseSettings(SettingsTemplate())
+	var unfilled []string
+	for _, p := range problems {
+		if p.Say != "missing or unfilled" || p.Line == 0 {
+			t.Errorf("template: %+v", p)
+		}
+		unfilled = append(unfilled, p.Section)
+	}
+	if !slices.Equal(unfilled, SettingsSections) {
+		t.Errorf("template unfilled: %v", unfilled)
+	}
+
+	// none for Hard stops is an empty list; fast-forward is a merge.
+	s, problems = ParseSettings(section(t, section(t, validSettings, "Hard stops", "none"), "Merge", "`fast-forward`"))
+	if len(problems) != 0 || s.HardStops == nil || len(s.HardStops) != 0 || s.Merge != "fast-forward" {
+		t.Fatalf("none: %+v %+v", s, problems)
+	}
+
+	for _, c := range []struct {
+		name, sect, body, say string
+	}{
+		{"two blocks", "Gate", "```\nmake test\n```\n\n```\nmake e2e\n```", "there are 2 fenced code blocks; keep one, holding the command"},
+		{"no block", "Gate", "make test", "there is no fenced code block holding the command"},
+		{"empty block", "Gate", "```\n```", "the code block is empty"},
+		{"two lines", "Gate", "```\nmake gen\nmake test\n```", "the code block holds more than one line; put the command on one line"},
+		{"unclosed", "Gate", "```\nmake test", "a fenced code block isn't closed"},
+		{"unknown placeholder", "Branches", "- Ticket: `{key}-{foo}`\n- Epic: `{run}`", "{foo} isn't a placeholder of the Ticket pattern; use {key}, {number} and {slug}"},
+		{"ticket needs number", "Branches", "- Ticket: `{key}-{slug}`\n- Epic: `{run}`", "the Ticket pattern needs {number}, so each ticket gets its own branch"},
+		{"bad branch character", "Branches", "- Ticket: `{key} {number}`\n- Epic: `{run}`", "the Ticket pattern holds a character a branch name can't: use letters, digits, ., _, / and -"},
+		{"no epic", "Branches", "- Ticket: `{key}-{number}`", "there is no Epic item"},
+		{"unknown item", "Branches", "- Ticket: `{key}-{number}`\n- Epic: `{run}`\n- Hotfix: `x`", "Hotfix isn't an item here; use Ticket and Epic"},
+		{"no ticket in subject", "Commits", "- Subject: `{Area}: {summary}`", "the subject needs ({ticket}), so a ticket's commits can be found by its key"},
+		{"unknown in subject", "Commits", "- Subject: `{area}: {summary} ({ticket})`", "{area} isn't a placeholder of the subject; use {Area}, {summary} and {ticket}"},
+		{"no subject", "Commits", "- Signed-off-by: A Person", "there is no Subject item"},
+		{"squash", "Merge", "squash", "squash isn't allowed: Vaquero records a run's merge only when its approved head reaches main; use merge or fast-forward"},
+		{"rebase", "Merge", "rebase", "rebase isn't allowed: Vaquero records a run's merge only when its approved head reaches main; use merge or fast-forward"},
+		{"other merge", "Merge", "octopus", "use merge or fast-forward, not octopus"},
+		{"two words", "Merge", "merge always", "use merge or fast-forward, not merge always"},
+		{"no stops", "Hard stops", "Ask first.", "list the hard stops, or write none"},
+		{"unknown kind", "Audits", "| Audit | Merged runs | Days |\n|---|---|---|\n| qa | 3 | 7 |\n| hygiene | 5 | 14 |\n| continuity | 5 | 14 |\n| docs | 5 | 14 |\n| perf | 1 | 1 |", "perf isn't an audit kind; use qa, hygiene, continuity and docs"},
+		{"missing kind", "Audits", "| Audit | Merged runs | Days |\n|---|---|---|\n| qa | 3 | 7 |\n| hygiene | 5 | 14 |\n| continuity | 5 | 14 |", "there is no row for docs"},
+		{"twice", "Audits", "| Audit | Merged runs | Days |\n|---|---|---|\n| qa | 3 | 7 |\n| qa | 3 | 7 |\n| hygiene | 5 | 14 |\n| continuity | 5 | 14 |\n| docs | 5 | 14 |", "qa has two rows"},
+		{"minus one", "Audits", "| Audit | Merged runs | Days |\n|---|---|---|\n| qa | 3 | -1 |\n| hygiene | 5 | 14 |\n| continuity | 5 | 14 |\n| docs | 5 | 14 |", "qa's Days is -1; use a whole number from 0 to 1000"},
+		{"too many", "Audits", "| Audit | Merged runs | Days |\n|---|---|---|\n| qa | 3 | 1001 |\n| hygiene | 5 | 14 |\n| continuity | 5 | 14 |\n| docs | 5 | 14 |", "qa's Days is 1001; use a whole number from 0 to 1000"},
+		{"bad header", "Audits", "| Kind | Runs | Days |\n|---|---|---|\n| qa | 3 | 7 |", "the table's header isn't | Audit | Merged runs | Days |"},
+		{"no table", "Audits", "Every week.", "there is no table with the header | Audit | Merged runs | Days |"},
+		{"short row", "Audits", "| Audit | Merged runs | Days |\n|---|---|---|\n| qa | 3 |\n| hygiene | 5 | 14 |\n| continuity | 5 | 14 |\n| docs | 5 | 14 |", "a row has 2 cells, not 3"},
+	} {
+		src := section(t, validSettings, c.sect, c.body)
+		_, problems := ParseSettings(src)
+		if len(problems) != 1 || problems[0].Section != c.sect || problems[0].Say != c.say || problems[0].Line == 0 {
+			t.Errorf("%s: %+v", c.name, problems)
+			continue
+		}
+		// The line named is in the section.
+		lines := strings.Split(src, "\n")
+		start := slices.Index(lines, "## "+c.sect) + 1
+		if problems[0].Line <= start || problems[0].Line > len(lines) {
+			t.Errorf("%s: line %d, the section starts at %d", c.name, problems[0].Line, start)
+		}
+	}
+
+	// Sections out of order are still found, and the missing are named.
+	parts := strings.Split(validSettings, "\n## ")
+	shuffled := parts[0] + "\n## " + parts[6] + "\n## " + parts[3] + "\n## " + parts[1] + "\n"
+	s, problems = ParseSettings(shuffled)
+	var missing []string
+	for _, p := range problems {
+		if p.Say != "missing or unfilled" || p.Line != 0 {
+			t.Errorf("shuffled: %+v", p)
+		}
+		missing = append(missing, p.Section)
+	}
+	if !slices.Equal(missing, []string{"Branches", "Hard stops", "Merge"}) && !slices.Equal(missing, []string{"Branches", "Merge", "Hard stops"}) {
+		t.Errorf("missing %v", missing)
+	}
+	if s.Gate != "make test" || s.CommitSubject == "" || len(s.Audits) != 4 {
+		t.Errorf("shuffled: %+v", s)
+	}
+
+	// A ## inside a code block isn't a section; ### is context; an
+	// unknown ## section is left alone; a section twice is refused.
+	s, problems = ParseSettings(section(t, validSettings, "Gate", "### Why\n\nNotes.\n\n```\nmake test\n```") + "\n## Later\n\nAnything.\n")
+	if len(problems) != 0 || s.Gate != "make test" {
+		t.Errorf("context: %+v %+v", s, problems)
+	}
+	_, problems = ParseSettings(validSettings + "\n## Merge\n\nmerge\n")
+	if len(problems) != 1 || problems[0].Section != "Merge" || problems[0].Say != "the section appears twice" {
+		t.Errorf("twice: %+v", problems)
+	}
+
+	// Untrusted text: bounded and plain.
+	_, problems = ParseSettings(strings.Repeat("x", MaxSettings+1))
+	if len(problems) != 1 || problems[0].Section != "" || problems[0].Say != "the file is over 64 KiB" {
+		t.Errorf("large: %+v", problems)
+	}
+	_, problems = ParseSettings(strings.Repeat("\n", MaxSettingsLines+1))
+	if len(problems) != 1 || problems[0].Say != "the file has more than 2,000 lines" {
+		t.Errorf("long: %+v", problems)
+	}
+	_, problems = ParseSettings(section(t, validSettings, "Hard stops", "- push\x1b[2J"))
+	if len(problems) != 1 || problems[0].Section != "Hard stops" || problems[0].Say != "a line holds a control character" {
+		t.Errorf("control: %+v", problems)
+	}
+	_, problems = ParseSettings(section(t, validSettings, "Gate", "```\n"+strings.Repeat("y", 501)+"\n```"))
+	if len(problems) != 1 || problems[0].Say != "the command is over 500 characters" {
+		t.Errorf("long gate: %+v", problems)
+	}
+	if _, problems = ParseSettings(strings.ReplaceAll(validSettings, "\n", "\r\n")); len(problems) != 0 {
+		t.Errorf("CRLF: %+v", problems)
+	}
+	// The Audits rows are core's audit kinds.
+	if !slices.Equal(Packs(), core.AuditKinds) {
+		t.Errorf("kinds %v, core's %v", Packs(), core.AuditKinds)
+	}
+}
+
+// VAQ-186: the template's sections are SettingsSections in order, each
+// with a placeholder to fill, and no exclamation point.
+func TestSettingsTemplate(t *testing.T) {
+	tmpl := SettingsTemplate()
+	if got := packHeadings(tmpl); !slices.Equal(got, SettingsSections) {
+		t.Fatalf("headings %v", got)
+	}
+	for i, part := range strings.Split(tmpl, "\n## ")[1:] {
+		if !unfilledRE.MatchString(part) {
+			t.Errorf("section %s has no <…>", SettingsSections[i])
+		}
+	}
+	intro, _, _ := strings.Cut(tmpl, "\n## ")
+	for _, want := range []string{"from main", "stop"} {
+		if !strings.Contains(intro, want) {
+			t.Errorf("the intro doesn't say %q", want)
+		}
+	}
+	if strings.Contains(tmpl, "!") {
+		t.Error("an exclamation point")
+	}
+}
+
+// VAQ-186: Vaquero's own .vaquero/workflow.md reads clean, keeps nothing
+// of the template's, and has no <…> outside code and no exclamation point.
+func TestVaqueroWorkflowSettings(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", ".vaquero", "workflow.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := string(b)
+	s, problems := ParseSettings(file)
+	if len(problems) != 0 {
+		t.Fatalf("%+v", problems)
+	}
+	if s.Gate != "make gen && make fmt && make vet && make lint && VQ_GIT_REQUIRE=1 make test" || s.Merge != "merge" ||
+		s.TicketBranch != "{key}-{number}-{slug}" || s.EpicBranch != "{run}" || s.CommitSubject != "{Area}: {summary} ({ticket})" ||
+		len(s.HardStops) < 4 || s.Audits["qa"] != (Cadence{3, 7}) || s.Audits["docs"] != (Cadence{5, 14}) {
+		t.Errorf("%+v", s)
+	}
+	if !strings.Contains(s.GateNotes, "VQ_E2E_REQUIRE_CHROME=1 make e2e") || !strings.Contains(s.GateNotes, "make ci") {
+		t.Errorf("notes: %q", s.GateNotes)
+	}
+	angle := regexp.MustCompile(`<[^<>\n]+>`)
+	for _, p := range angle.FindAllString(SettingsTemplate(), -1) {
+		if strings.Contains(file, p) {
+			t.Errorf("still holds the template's %s", p)
+		}
+	}
+	spans := regexp.MustCompile("`[^`\n]*`")
+	fenced := false
+	for n, line := range strings.Split(file, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			fenced = !fenced
+			continue
+		}
+		if !fenced {
+			if m := angle.FindString(spans.ReplaceAllString(line, "")); m != "" {
+				t.Errorf("line %d: %s outside code", n+1, m)
+			}
+		}
+	}
+	if strings.Contains(file, "!") {
+		t.Error("an exclamation point")
 	}
 }

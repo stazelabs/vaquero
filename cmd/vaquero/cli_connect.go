@@ -17,6 +17,7 @@ import (
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/gitread"
 	"github.com/stazelabs/vaquero/internal/version"
+	"github.com/stazelabs/vaquero/internal/workflow"
 )
 
 func init() {
@@ -82,12 +83,13 @@ type connectResult struct {
 }
 
 // cmdConnect is vaquero connect: it wires the repository it runs in to
-// Vaquero for a coding agent, writing .mcp.json (the vaquero mcp server)
-// and .claude/settings.json (the session hooks) into the main checkout
+// Vaquero for a coding agent, writing .mcp.json (the vaquero mcp server),
+// .claude/settings.json (the session hooks) and, only when it is missing,
+// .vaquero/workflow.md (the workflow settings template) into the main checkout
 // (a linked worktree reads its own copies, so it is connected once its
 // branch has the committed files), and says which project uses the
-// repository. Both files are merged into, keeping everything Vaquero
-// doesn't own, and checked before either is written; a run that would
+// repository. The two JSON files are merged into, keeping everything
+// Vaquero doesn't own, and every file is checked before any is written; a run that would
 // change nothing writes nothing.
 func cmdConnect(ctx context.Context, stdout, stderr io.Writer, args []string) int {
 	c := newCmd(stdout, stderr, connectUsage)
@@ -162,7 +164,11 @@ func (c *cmd) runConnect(ctx context.Context, agent, key string, dry bool) error
 	if err != nil {
 		return err
 	}
-	res := connectResult{Root: root, DryRun: dry, Files: []connectFile{mcp, settings}}
+	sets, err := planSettingsFile(root, shown)
+	if err != nil {
+		return err
+	}
+	res := connectResult{Root: root, DryRun: dry, Files: []connectFile{mcp, settings, sets}}
 
 	// Which project uses the repository: asked before writing, so an
 	// unknown key writes nothing; a server that can't be reached doesn't
@@ -207,6 +213,9 @@ func (c *cmd) runConnect(ctx context.Context, agent, key string, dry bool) error
 			}
 			fmt.Fprintf(c.stdout, "%s %s: %s.\n", verb, f.shown, f.Change)
 		}
+		if sets.Changed && !dry {
+			fmt.Fprintf(c.stdout, "Fill in %s and commit it; the workflow prompts stop until main has it filled in.\n", sets.shown)
+		}
 		if !changed {
 			fmt.Fprintln(c.stdout, "Already connected.")
 		}
@@ -214,7 +223,7 @@ func (c *cmd) runConnect(ctx context.Context, agent, key string, dry bool) error
 			fmt.Fprintln(c.stdout, note)
 		}
 		if wrote {
-			fmt.Fprintln(c.stdout, "Commit both files so every clone and worktree is connected.")
+			fmt.Fprintln(c.stdout, "Commit these files so every clone and worktree is connected.")
 		}
 		if changed && worktree {
 			fmt.Fprintln(c.stdout, "This worktree reads them once its branch has the committed files.")
@@ -337,6 +346,25 @@ func planConnectFile(root, rel string, shown func(string) string, merge func(doc
 	}
 	if change != "" {
 		f.Changed, f.Change, f.body = true, change, encodeOrdered(doc)
+	}
+	return f, nil
+}
+
+// planSettingsFile is the workflow settings file (VAQ-186, AC-R14): the
+// template when the repository has none, and nothing at all when it has
+// one, whatever it holds, so a filled-in file is never merged or
+// rewritten. A path that is there but can't be read (a directory, say) is
+// left alone too, and reported as there.
+func planSettingsFile(root string, shown func(string) string) (connectFile, error) {
+	rel := filepath.FromSlash(workflow.SettingsPath)
+	f := connectFile{Path: rel, shown: shown(rel), mode: 0o644}
+	switch _, err := os.Lstat(filepath.Join(root, rel)); {
+	case errors.Is(err, os.ErrNotExist):
+		f.Changed, f.Change, f.body = true, "the workflow settings template", []byte(workflow.SettingsTemplate())
+	case err != nil:
+		return f, err
+	default:
+		f.Existed = true
 	}
 	return f, nil
 }

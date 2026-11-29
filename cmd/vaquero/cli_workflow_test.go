@@ -43,7 +43,7 @@ func TestWorkflowList(t *testing.T) {
 	noListener(t)
 	out := mustCLI(t, "workflow")
 	for _, want := range []string{"NAME", "plan", "Plan a ticket", "--ticket TICKET", "work", "Work a ticket", "audit", "--project KEY", "--kind qa|hygiene|continuity|docs",
-		"vaquero workflow NAME", "vaquero workflow pack KIND"} {
+		"vaquero workflow NAME", "vaquero workflow pack KIND", "Print the workflow settings template with: vaquero workflow settings"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("list lacks %q:\n%s", want, out)
 		}
@@ -95,6 +95,10 @@ func TestWorkflowMatchesPromptsGet(t *testing.T) {
 			t.Errorf("pack %s: %q", strings.ToUpper(k), got)
 		}
 	}
+	// VAQ-186, AC-R15: the settings template, as written.
+	if got := mustCLI(t, "workflow", "settings"); got != workflow.SettingsTemplate() {
+		t.Errorf("settings: %q", got)
+	}
 	if entries, _ := os.ReadDir(data); len(entries) != 0 {
 		t.Fatalf("the data directory was touched: %v", entries)
 	}
@@ -134,6 +138,8 @@ func TestWorkflowRefusals(t *testing.T) {
 		{[]string{"audit", "--kind", "qa"}, "Give --project.\n"},
 		{[]string{"pack", "perf"}, "Give a pack kind: qa, hygiene, continuity or docs.\n"},
 		{[]string{"pack"}, "usage: "},
+		{[]string{"settings", "--kind", "qa"}, "settings doesn't take --kind"},
+		{[]string{"settings", "extra"}, "usage: "},
 		{[]string{"nope"}, "no workflow prompt called \"nope\"; run vaquero workflow to list them\n"},
 		{[]string{"triage", "--project", "VAQ"}, "no workflow prompt called \"triage\""},
 		{[]string{"work", "--project", "VAQ"}, "work doesn't take --project"},
@@ -196,6 +202,12 @@ func TestWorkflowTextsNameOnlyWhatExists(t *testing.T) {
 		b, _ := workflow.Pack(k)
 		texts = append(texts, b)
 	}
+	// VAQ-186: the settings template and Vaquero's own settings file.
+	own, err := os.ReadFile("../../.vaquero/workflow.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	texts = append(texts, workflow.SettingsTemplate(), string(own))
 	var total [3]int
 	for _, text := range texts {
 		missing, counts := ex.check(text)

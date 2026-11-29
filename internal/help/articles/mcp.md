@@ -88,7 +88,7 @@ The server tells clients the working loop: take a ticket from `ready_tickets`, `
 
 ## Prompts
 
-The server also offers the [workflow prompts](/help/agent-workflow#workflow-prompts): instructions for a longer job, filled in with your arguments, which a client lists and starts as it does any MCP prompt. They are text shipped in Vaquero, not tools; starting one reads and changes nothing.
+The server also offers the [workflow prompts](/help/agent-workflow#workflow-prompts): instructions for a longer job, filled in with your arguments, which a client lists and starts as it does any MCP prompt. They are text shipped in Vaquero, not tools; starting one reads and changes nothing. Each prompt reads the repository's [workflow settings](/help/agent-workflow#workflow-settings), `.vaquero/workflow.md` on main, when it starts, and stops while a section it uses is missing or unfilled.
 
 | Prompt | Arguments |
 |---|---|

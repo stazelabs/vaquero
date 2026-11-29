@@ -93,7 +93,7 @@ With the workflow off, tickets carry no `readiness`, and ready means what the bo
 
 An audit record says that a kind of audit (QA, hygiene, continuity or docs) ran on a project: when, who recorded it, the commit it looked at, a short note and the tickets it filed. Any actor records one, the owner or an agent, with the workflow on or off, through `vaquero audit record`, the `record_audit` tool or `POST /api/v1/projects/{key}/audits`. The audit prompt records one when it finishes a run.
 
-A record gates nothing. `vaquero audits KEY` (or `list_audits`) says for each kind when it last ran, the days since and the runs merged since. Whether an audit is due is not decided here: the cadence lives in the project's workflow settings in the repository. A record shows in the project's history, under the Runs and audits kind, and on each ticket it filed.
+A record gates nothing. `vaquero audits KEY` (or `list_audits`) says for each kind when it last ran, the days since and the runs merged since. Whether an audit is due is not decided here: the cadence lives in the project's [workflow settings](#workflow-settings) in the repository. A record shows in the project's history, under the Runs and audits kind, and on each ticket it filed.
 
 ## Workflow prompts
 
@@ -114,3 +114,32 @@ To start one in Claude Code, with Vaquero connected as an MCP server called `vaq
 `vaquero workflow` lists the prompts, and needs no server. An audit follows the project's audit pack for its kind, kept in the project's repository at `.vaquero/audits/KIND.md` (or `.claude/agent-workflow/audits/KIND.md`); without one it stops and says how to start one. `vaquero workflow pack KIND` prints Vaquero's template, with its headings to fill in:
 
     vaquero workflow pack hygiene > .vaquero/audits/hygiene.md
+
+## Workflow settings
+
+The workflow prompts take a repository's own rules from one file, `.vaquero/workflow.md` at its root, beside the audit packs: the gate to pass, the branch names, the commit subject, how to merge, what waits for your yes and how often each audit is due. `vaquero connect` writes the template there when the file is missing, and `vaquero workflow settings` prints it:
+
+    vaquero workflow settings > .vaquero/workflow.md
+
+Fill it in and commit it. Every prompt reads it from main, through Vaquero (as `read_file` does), when it starts. Text before the first section is context, and so is a `###` heading inside one. A section still holding a placeholder in angle brackets is unfilled. The six sections, found by their exact headings:
+
+| Section | What it holds |
+|---|---|
+| Gate | One fenced code block with the one command that must pass before a merge. Prose after it is notes, quoted to whoever runs the gate |
+| Branches | Two list items, `- Ticket:` and `- Epic:`, each a pattern in backticks. `{key}` is the project key in lower case, `{number}` the ticket's number, `{slug}` a few words of its title joined by hyphens, and `{run}` the run's name. A ticket's pattern needs `{number}` |
+| Commits | `- Subject:` with `{Area}`, `{summary}` and `{ticket}`. It must hold `({ticket})`, because a ticket's commits are found by its key in parentheses. Further list items are trailers, written as they stand |
+| Merge | One word: `merge` (a merge commit) or `fast-forward`. Squash and rebase are refused: Vaquero records a run's merge only when its approved head reaches main |
+| Hard stops | A list of actions, in your words, that wait for your yes, or the word `none`. Anything destructive, and changing a document the work answers to, always wait, so they aren't listed |
+| Audits | A table with the header `\| Audit \| Merged runs \| Days \|` and a row for each kind, `qa`, `hygiene`, `continuity` and `docs`: an audit is due every so many merged runs or days, whichever comes first. Each is a whole number from 0 to 1000; 0 turns that part off, and both 0 turns the kind off |
+
+Each prompt reads only the sections it uses: `plan` the Gate (its plan's verification quotes it); `work` the Gate, Branches, Commits, Merge and Hard stops; `audit` the Hard stops, and the Commits for the docs audit's commit; `triage` the Hard stops and Audits. So a project with its Audits section unfilled can still plan and work. A prompt never guesses: it stops, changing nothing, when the project has no repository, when the file isn't on main, when a section it uses is missing or unfilled ("The workflow settings' Gate section is missing or unfilled: fill it in .vaquero/workflow.md and commit it."), or when a value is outside the format ("The workflow settings' Merge section can't be read: squash isn't allowed: …"). It doesn't fall back to any other file or a value it remembers.
+
+A repository with a `.claude/agent-workflow/profile.json` moves its settings here; that file isn't read. Its keys map to these sections:
+
+| Profile key | Section |
+|---|---|
+| `gate.command` | Gate |
+| `repo.branchPattern` | Branches |
+| `repo.commitFormat` | Commits |
+| `repo.mergeStyle` | Merge |
+| `hardStops` | Hard stops |
