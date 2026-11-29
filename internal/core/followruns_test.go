@@ -121,6 +121,46 @@ func TestFollowRuns(t *testing.T) {
 	}
 }
 
+// W-R28: a merge approval answered Approve and held is not followed until
+// the owner's Go: no run.merged and no ticket moved, even with its head in
+// main; the run reads approved, on hold, and a release can't name it. Go
+// lets the next sweep follow it.
+func TestFollowRunsWaitsForGo(t *testing.T) {
+	c, d, f := newFixture(t)
+	if _, err := c.UpdateProject(bg, f.Owner.ID, f.Project.ID, core.ProjectPatch{Workflow: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	r := gitOn(t, c, f)
+	runFor(t, c, f, "run-w", f.T1.ID)
+	m := askMerge(t, c, f, "run-w")
+	if _, err := c.AnswerDecision(bg, f.Owner.ID, m.ID, core.Answer{Option: "Approve", Hold: true}); err != nil {
+		t.Fatal(err)
+	}
+	mergeIntoMain(t, r, "run-w")
+	before := eventCount(t, d)
+	if n, err := c.FollowRuns(bg); n != 0 || err != nil || eventCount(t, d) != before {
+		t.Fatalf("followed a held approval: %d %v", n, err)
+	}
+	if statusCategory(t, c, f.T1.ID) != "in_review" {
+		t.Fatal("a held approval's ticket moved")
+	}
+	v := loadRun(t, c, f, "run-w")
+	if v.State != runs.InReview || v.Note != "Approved at "+runs.Short(m.Head)+"; on hold until Go." {
+		t.Fatalf("%s %q", v.State, v.Note)
+	}
+	_, err := c.AskDecision(bg, f.Owner.ID, core.DecisionInput{ProjectID: f.Project.ID, Kind: core.DecisionApproval, Subject: "release", Question: "Release?", Tag: "v1", Runs: []string{"run-w"}})
+	fieldErr(t, err, "runs", "run-w isn't merged.")
+	if _, err := c.GoDecision(bg, f.Owner.ID, m.ID, core.Answer{}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := c.FollowRuns(bg); n != 1 || err != nil {
+		t.Fatalf("after Go: %d %v", n, err)
+	}
+	if statusCategory(t, c, f.T1.ID) != "done" {
+		t.Fatal("Go didn't let the run follow")
+	}
+}
+
 // Vaquero never merges, tags or pushes: asking, answering, following and
 // loading runs read only (rev-parse, merge-base, for-each-ref, and Open's
 // remote get-url).

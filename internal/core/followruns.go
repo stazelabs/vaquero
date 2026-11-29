@@ -12,7 +12,8 @@ import (
 // FollowRuns records the runs whose approved head has reached main (W-R14,
 // Follow the run): every sweep tick, for each unmerged run in a
 // non-archived project with a repo whose latest answered merge approval
-// was answered Approve with a head (ListFollowCandidates), it asks git,
+// was answered Approve with a head and isn't held (W-R28: a held approval
+// waits for the owner's Go) (ListFollowCandidates), it asks git,
 // outside any transaction, whether that head is in main (runs.Git's kept
 // answers). For each that is, one transaction reads the candidate again,
 // sets runs.merged_head, moves the run's tickets that aren't done or

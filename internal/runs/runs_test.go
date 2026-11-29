@@ -26,6 +26,7 @@ func TestStateOf(t *testing.T) {
 		{"approved, not in main yet", git(runs.Facts{Categories: []string{"in_review"}, ApprovedHead: head, HeadOnBranch: true}), runs.InReview},
 		{"approved, git unknown", runs.Facts{Categories: []string{"in_progress"}, ApprovedHead: head}, runs.InReview},
 		{"approved head in main", git(runs.Facts{Categories: []string{"in_review"}, ApprovedHead: head, HeadInMain: true}), runs.Merged},
+		{"approved, held, in main (W-R28)", git(runs.Facts{Categories: []string{"in_review"}, ApprovedHead: head, ApprovedHeld: true, HeadInMain: true}), runs.InReview},
 		{"in main but git unknown", runs.Facts{Categories: []string{"in_review"}, ApprovedHead: head, HeadInMain: true}, runs.InReview},
 		{"merged_head without git", runs.Facts{Categories: []string{"done"}, MergedHead: head}, runs.Merged},
 		{"merged_head with git", git(runs.Facts{MergedHead: head}), runs.Merged},

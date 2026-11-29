@@ -946,7 +946,7 @@ JOIN decisions d ON d.id = (
       AND d2.kind = 'approval' AND d2.subject = 'merge' AND d2.state = 'answered'
     ORDER BY d2.answered_at DESC, d2.id DESC LIMIT 1)
 WHERE r.merged_head = '' AND p.archived_at IS NULL AND p.repo_path <> ''
-  AND d.head <> '' AND d.answer = 'Approve' COLLATE NOCASE
+  AND d.head <> '' AND d.answer = 'Approve' COLLATE NOCASE AND d.held = 0
   AND (?1 IS NULL OR r.id = ?1)
 ORDER BY r.id
 `
@@ -966,7 +966,8 @@ type ListFollowCandidatesRow struct {
 
 // The runs the sweep follows (W-R14): unmerged, in a non-archived project
 // with a repo, whose latest answered merge approval was answered Approve
-// and pinned a head. With run, that run alone (the transaction's re-read).
+// and pinned a head, not held (W-R28: a held approval waits for Go). With
+// run, that run alone (the transaction's re-read).
 func (q *Queries) ListFollowCandidates(ctx context.Context, run interface{}) ([]ListFollowCandidatesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listFollowCandidates, run)
 	if err != nil {

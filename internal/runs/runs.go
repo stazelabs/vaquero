@@ -58,6 +58,10 @@ type Facts struct {
 	// when it was answered Approve; MergedHead the commit the sweep found
 	// in main ('' while unmerged).
 	ApprovedHead, MergedHead string
+	// ApprovedHeld says that Approve is held for the owner's Go (W-R28):
+	// it isn't a go, so git finding its head in main doesn't make the run
+	// Merged; only the sweep's record after Go does.
+	ApprovedHeld bool
 	// GitKnown says the repo was read; HeadInMain that the approved head
 	// is in main, HeadOnBranch that it is still on the run's branch.
 	GitKnown, HeadInMain, HeadOnBranch bool
@@ -75,7 +79,7 @@ type ReleaseFact struct {
 
 // StateOf is a run's state: Released when git shows a release's tag holds
 // its pinned head; Merged when the sweep recorded the merge or git shows
-// the approved head in main; In review while a merge approval is open,
+// the approved head, not held, in main; In review while a merge approval is open,
 // once a merge is approved, or when every ticket that isn't cancelled is
 // In review or Done (and there is one); Working otherwise.
 func StateOf(f Facts) State {
@@ -86,7 +90,7 @@ func StateOf(f Facts) State {
 			}
 		}
 	}
-	if f.MergedHead != "" || f.GitKnown && f.ApprovedHead != "" && f.HeadInMain {
+	if f.MergedHead != "" || f.GitKnown && f.ApprovedHead != "" && !f.ApprovedHeld && f.HeadInMain {
 		return Merged
 	}
 	if f.OpenMerge || f.ApprovedHead != "" {
@@ -120,7 +124,8 @@ type Ticket struct {
 
 // View is a run with its state. ApprovedHead is the head of its approved
 // merge, if any. Note explains an approved head that isn't in main ("Approved
-// at 1a2b3c4; not in main yet.", plus "The approved commit 1a2b3c4 isn't on
+// at 1a2b3c4; not in main yet.", or "Approved at 1a2b3c4; on hold until
+// Go." while the Approve is held, plus "The approved commit 1a2b3c4 isn't on
 // run-w any more." after a force-push). GitProblem is "Can't check the
 // branch: {why}." when git was asked and couldn't answer; it is "" when git
 // wasn't asked (withGit false).
@@ -188,7 +193,7 @@ func Load(ctx context.Context, q *gen.Queries, g *Git, p gen.Project, list []gen
 	views := make([]View, len(list))
 	for i, r := range list {
 		m := merge[r.ID]
-		f := Facts{OpenMerge: m.OpenMerges > 0, ApprovedHead: m.ApprovedHead, MergedHead: r.MergedHead, Releases: releases[r.ID]}
+		f := Facts{OpenMerge: m.OpenMerges > 0, ApprovedHead: m.ApprovedHead, ApprovedHeld: m.ApprovedHeld == 1, MergedHead: r.MergedHead, Releases: releases[r.ID]}
 		for _, t := range tickets[r.ID] {
 			f.Categories = append(f.Categories, t.Category)
 		}
@@ -207,6 +212,9 @@ func Load(ctx context.Context, q *gen.Queries, g *Git, p gen.Project, list []gen
 		if v.Facts.GitKnown && v.ApprovedHead != "" && v.State == InReview {
 			short := Short(v.ApprovedHead)
 			v.Note = "Approved at " + short + "; not in main yet."
+			if v.Facts.ApprovedHeld {
+				v.Note = "Approved at " + short + "; on hold until Go."
+			}
 			if !v.Facts.HeadOnBranch {
 				v.Note += " The approved commit " + short + " isn't on " + v.Run.Branch + " any more."
 			}

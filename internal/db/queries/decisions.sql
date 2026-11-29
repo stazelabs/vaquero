@@ -228,7 +228,8 @@ ORDER BY rr.decision_id, r.name;
 -- name: ListFollowCandidates :many
 -- The runs the sweep follows (W-R14): unmerged, in a non-archived project
 -- with a repo, whose latest answered merge approval was answered Approve
--- and pinned a head. With run, that run alone (the transaction's re-read).
+-- and pinned a head, not held (W-R28: a held approval waits for Go). With
+-- run, that run alone (the transaction's re-read).
 SELECT r.id, r.name, r.branch, r.project_id, r.created_by, p.repo_path, p.main_branch, p.remote,
        d.id AS decision_id, d.head
 FROM runs r
@@ -239,6 +240,6 @@ JOIN decisions d ON d.id = (
       AND d2.kind = 'approval' AND d2.subject = 'merge' AND d2.state = 'answered'
     ORDER BY d2.answered_at DESC, d2.id DESC LIMIT 1)
 WHERE r.merged_head = '' AND p.archived_at IS NULL AND p.repo_path <> ''
-  AND d.head <> '' AND d.answer = 'Approve' COLLATE NOCASE
+  AND d.head <> '' AND d.answer = 'Approve' COLLATE NOCASE AND d.held = 0
   AND (sqlc.narg(run) IS NULL OR r.id = sqlc.narg(run))
 ORDER BY r.id;

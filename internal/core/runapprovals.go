@@ -164,7 +164,7 @@ func (c *Core) pinRuns(ctx context.Context, in DecisionInput) (askedRuns, error)
 				a.release = append(a.release, releasePin{run: run, head: row.MergedHead})
 				continue
 			}
-			if row.ApprovedHead == "" {
+			if row.ApprovedHead == "" || row.ApprovedHeld == 1 { // a held Approve isn't a go (W-R28)
 				return a, invalid("runs", name+" isn't merged.")
 			}
 			// Approved but not yet followed by the sweep: merged when git

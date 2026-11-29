@@ -103,7 +103,8 @@ UPDATE runs SET merged_head = ? WHERE id = ? AND merged_head = '';
 -- name: ListRunMergeState :many
 -- A project's runs by name, each with its open merge approvals and the
 -- head its latest answered merge approval pinned when that was answered
--- Approve ('' otherwise, or with none).
+-- Approve ('' otherwise, or with none), and whether that answer is held
+-- (W-R28: a held approval isn't a go).
 SELECT r.*,
        CAST((SELECT count(*) FROM decisions o
              WHERE o.project_id = r.project_id AND o.run_id = r.name
@@ -112,7 +113,12 @@ SELECT r.*,
              FROM decisions d
              WHERE d.project_id = r.project_id AND d.run_id = r.name
                AND d.kind = 'approval' AND d.subject = 'merge' AND d.state = 'answered'
-             ORDER BY d.answered_at DESC, d.id DESC LIMIT 1), '') AS TEXT) AS approved_head
+             ORDER BY d.answered_at DESC, d.id DESC LIMIT 1), '') AS TEXT) AS approved_head,
+       CAST(coalesce((SELECT CASE WHEN d.answer = 'Approve' COLLATE NOCASE THEN d.held ELSE 0 END
+             FROM decisions d
+             WHERE d.project_id = r.project_id AND d.run_id = r.name
+               AND d.kind = 'approval' AND d.subject = 'merge' AND d.state = 'answered'
+             ORDER BY d.answered_at DESC, d.id DESC LIMIT 1), 0) AS INTEGER) AS approved_held
 FROM runs r
 WHERE r.project_id = sqlc.arg(project_id) AND r.name IN (sqlc.slice('names'))
 ORDER BY r.name;
@@ -130,9 +136,10 @@ ORDER BY rt.run_id, rt.position, t.id;
 
 -- name: ListRunReleases :many
 -- The answered release approvals naming each given run, with the tag and
--- the run's head they pinned, and whether they were answered Approve.
+-- the run's head they pinned, and whether they were answered Approve and
+-- not held (W-R28).
 SELECT rr.run_id, rr.head, d.id AS decision_id, d.tag,
-       CAST(d.answer = 'Approve' COLLATE NOCASE AS INTEGER) AS approved
+       CAST(d.answer = 'Approve' COLLATE NOCASE AND d.held = 0 AS INTEGER) AS approved
 FROM release_runs rr JOIN decisions d ON d.id = rr.decision_id
 WHERE rr.run_id IN (sqlc.slice('ids')) AND d.state = 'answered'
 ORDER BY rr.run_id, d.answered_at, d.id;

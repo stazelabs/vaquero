@@ -305,7 +305,12 @@ SELECT r.id, r.project_id, r.name, r.branch, r.created_by, r.created_at, r.merge
              FROM decisions d
              WHERE d.project_id = r.project_id AND d.run_id = r.name
                AND d.kind = 'approval' AND d.subject = 'merge' AND d.state = 'answered'
-             ORDER BY d.answered_at DESC, d.id DESC LIMIT 1), '') AS TEXT) AS approved_head
+             ORDER BY d.answered_at DESC, d.id DESC LIMIT 1), '') AS TEXT) AS approved_head,
+       CAST(coalesce((SELECT CASE WHEN d.answer = 'Approve' COLLATE NOCASE THEN d.held ELSE 0 END
+             FROM decisions d
+             WHERE d.project_id = r.project_id AND d.run_id = r.name
+               AND d.kind = 'approval' AND d.subject = 'merge' AND d.state = 'answered'
+             ORDER BY d.answered_at DESC, d.id DESC LIMIT 1), 0) AS INTEGER) AS approved_held
 FROM runs r
 WHERE r.project_id = ?1 AND r.name IN (/*SLICE:names*/?)
 ORDER BY r.name
@@ -326,11 +331,13 @@ type ListRunMergeStateRow struct {
 	MergedHead   string
 	OpenMerges   int64
 	ApprovedHead string
+	ApprovedHeld int64
 }
 
 // A project's runs by name, each with its open merge approvals and the
 // head its latest answered merge approval pinned when that was answered
-// Approve (” otherwise, or with none).
+// Approve (” otherwise, or with none), and whether that answer is held
+// (W-R28: a held approval isn't a go).
 func (q *Queries) ListRunMergeState(ctx context.Context, arg ListRunMergeStateParams) ([]ListRunMergeStateRow, error) {
 	query := listRunMergeState
 	var queryParams []interface{}
@@ -361,6 +368,7 @@ func (q *Queries) ListRunMergeState(ctx context.Context, arg ListRunMergeStatePa
 			&i.MergedHead,
 			&i.OpenMerges,
 			&i.ApprovedHead,
+			&i.ApprovedHeld,
 		); err != nil {
 			return nil, err
 		}
@@ -377,7 +385,7 @@ func (q *Queries) ListRunMergeState(ctx context.Context, arg ListRunMergeStatePa
 
 const listRunReleases = `-- name: ListRunReleases :many
 SELECT rr.run_id, rr.head, d.id AS decision_id, d.tag,
-       CAST(d.answer = 'Approve' COLLATE NOCASE AS INTEGER) AS approved
+       CAST(d.answer = 'Approve' COLLATE NOCASE AND d.held = 0 AS INTEGER) AS approved
 FROM release_runs rr JOIN decisions d ON d.id = rr.decision_id
 WHERE rr.run_id IN (/*SLICE:ids*/?) AND d.state = 'answered'
 ORDER BY rr.run_id, d.answered_at, d.id
@@ -392,7 +400,8 @@ type ListRunReleasesRow struct {
 }
 
 // The answered release approvals naming each given run, with the tag and
-// the run's head they pinned, and whether they were answered Approve.
+// the run's head they pinned, and whether they were answered Approve and
+// not held (W-R28).
 func (q *Queries) ListRunReleases(ctx context.Context, ids []string) ([]ListRunReleasesRow, error) {
 	query := listRunReleases
 	var queryParams []interface{}
