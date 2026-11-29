@@ -84,6 +84,10 @@ import (
 //     removed; moved (MovedTicket) the tickets the operation moved on
 //     (joining moves backlog and todo to In progress, W-R13; merged moves
 //     the rest to Done, W-R14); head the merged commit on run.merged.
+//   - view.created, view.updated, view.deleted: ViewPayload ({"view_id",
+//     "name", "changes"?}), on no project and no ticket, by the view's
+//     actor (VAQ-178, AB-R8). changes is {"name"?: [old, new], "query"?:
+//     true}; name is the view's name after the change.
 //
 // Every successful operation appends exactly one event, with two
 // exceptions that are signs of life, not changes (a busy agent would
@@ -145,6 +149,9 @@ const (
 	EvRunUpdated        = "run.updated"
 	EvRunRemoved        = "run.removed"
 	EvRunMerged         = "run.merged"
+	EvViewCreated       = "view.created"
+	EvViewUpdated       = "view.updated"
+	EvViewDeleted       = "view.deleted"
 )
 
 // RunPayload is a run event's payload (see the event kinds above).
@@ -247,6 +254,7 @@ func EventKinds() []string {
 		EvDecisionAsked, EvDecisionRuled, EvDecisionAnswered, EvDecisionWithdrawn, EvDecisionResumed,
 		EvSessionStarted, EvSessionEnded, EvSessionLapsed,
 		EvRunCreated, EvRunUpdated, EvRunRemoved, EvRunMerged,
+		EvViewCreated, EvViewUpdated, EvViewDeleted,
 	}
 }
 

@@ -354,6 +354,12 @@ func EventSentence(e EventView) string {
 		return fmt.Sprintf("created API token %s (%s…)", s("name"), s("prefix"))
 	case core.EvTokenRevoked:
 		return fmt.Sprintf("revoked API token %s (%s…)", s("name"), s("prefix"))
+	case core.EvViewCreated:
+		return "saved the view " + s("name")
+	case core.EvViewUpdated:
+		return viewUpdated(e)
+	case core.EvViewDeleted:
+		return "deleted the view " + s("name")
 	case core.EvTicketClaimed:
 		if renewed, _ := e.Payload["renewed"].(bool); renewed {
 			return "renewed the claim on " + e.TicketKey
@@ -586,13 +592,14 @@ var eventIcons = map[string]string{
 	core.EvSessionStarted: "agent", core.EvSessionEnded: "agent", core.EvSessionLapsed: "lapsed",
 	core.EvWorkLogged: "worklog",
 	core.EvRunRemoved: "delete", core.EvRunMerged: "merge",
+	core.EvViewDeleted: "delete",
 }
 
 // prefixIcons are the glyphs for each kind's first word.
 var prefixIcons = map[string]string{
 	"project": "project", "status": "settings", "milestone": "milestone",
 	"comment": "comment", "attachment": "attachment", "link": "link", "token": "token", "tag": "tag",
-	"plan": "plan", "decision": "decision", "ref": "link", "run": "run",
+	"plan": "plan", "decision": "decision", "ref": "link", "run": "run", "view": "view",
 }
 
 // EventIcon is the glyph an activity line starts with.
@@ -605,6 +612,19 @@ func EventIcon(kind string) string {
 		return i
 	}
 	return "activity"
+}
+
+// viewUpdated is a view.updated sentence (AB-R8): a rename names the old
+// and new names; a changed query names the view.
+func viewUpdated(e EventView) string {
+	changes, _ := e.Payload["changes"].(map[string]any)
+	if names, _ := changes["name"].([]any); len(names) == 2 {
+		from, _ := names[0].(string)
+		to, _ := names[1].(string)
+		return "renamed the view " + from + " to " + to
+	}
+	name, _ := e.Payload["name"].(string)
+	return "changed the view " + name
 }
 
 // actorUpdated is an actor.updated sentence (VAQ-149): a display name set

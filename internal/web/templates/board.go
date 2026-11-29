@@ -140,16 +140,33 @@ func listPageHref(base string, f board.Filter, g ListGroup) string {
 	return base + "?" + q.Encode()
 }
 
-// ListBase is the list's address without a query: the project's, or /list.
+// ListBase is the list's address without a query: the view's, the
+// project's, or /list.
 func (v ListView) ListBase() string {
+	if v.View != nil {
+		return v.View.Path()
+	}
 	if v.Spanning {
 		return "/list"
 	}
 	return "/p/" + v.Project.Key + "/list"
 }
 
+// liveHref is the list's refresh address: its own with the filter, on a
+// view always with a query (the bare view is the stored one), so a
+// refresh reads what the page shows.
+func (v ListView) liveHref() string {
+	if v.View != nil {
+		return v.ListBase() + "?" + v.Filter.Query().Encode()
+	}
+	return FilterHref(v.ListBase(), v.Filter)
+}
+
 // StorageName names the list in the browser's open-groups key (AB-R11).
 func (v ListView) StorageName() string {
+	if v.View != nil {
+		return "view:" + v.View.ID
+	}
 	if v.Spanning {
 		return "all"
 	}

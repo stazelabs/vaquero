@@ -35,7 +35,7 @@ func TestEveryKindInAGroup(t *testing.T) {
 		core.EvRunMerged: "runs", core.EvRunCreated: "runs", core.EvWorkLogged: "work-log",
 		core.EvTicketReordered: "reorders", core.EvClaimLapsed: "claims", core.EvTagRenamed: "settings",
 		core.EvProjectLinked: "links", core.EvRefAdded: "links", core.EvPlanRevised: "decisions",
-		core.EvTokenCreated: "access", core.EvSessionLapsed: "sessions", core.EvTicketMoved: "tickets",
+		core.EvTokenCreated: "access", core.EvViewUpdated: "access", core.EvSessionLapsed: "sessions", core.EvTicketMoved: "tickets",
 	} {
 		if g, _ := core.KindGroupFor(want); !slices.Contains(g.Kinds, k) {
 			t.Errorf("%s isn't in %s", k, want)

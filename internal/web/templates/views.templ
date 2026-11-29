@@ -1,0 +1,110 @@
+package templates
+
+// Saved views (VAQ-178, ruling AB-R9): the Save view menu every list's
+// filter bar carries, and a view page's top bar (its name, Rename and
+// Delete view) and its "Showing changes to this view." notice.
+
+// ViewHead is what a view page shows of its view: the address's canonical
+// query (what Save changes stores), whether it differs from the stored
+// one, whether every project the view names is gone, and a refused
+// rename's typed name and core's message.
+type ViewHead struct {
+	ID, Name    string
+	Query       string
+	Changed     bool
+	Gone        bool
+	Rename      string
+	RenameError string
+}
+
+// Path is the view's address.
+func (h ViewHead) Path() string { return "/views/" + h.ID }
+
+// renameValue is the Rename box's text: the refused name, else the name.
+func (h ViewHead) renameValue() string {
+	if h.RenameError != "" {
+		return h.Rename
+	}
+	return h.Name
+}
+
+func deleteViewQuestion(name string) string {
+	return "Delete the view " + name + "? Its tickets stay as they are."
+}
+
+// saveViewMenu is Save view: a name and the button. A refused name draws
+// it open with core's message under the box.
+templ saveViewMenu(s SaveView) {
+	<details data-menu="save-view" open?={ s.Error != "" } class="md:relative">
+		<summary class={ menuButtonClass(false) }>
+			@IconClass("view", "h-3 w-3 shrink-0")
+			Save view
+		</summary>
+		<div class="absolute left-0 z-30 mt-1 w-full rounded-md border border-line bg-paper p-2 md:w-64">
+			<form method="post" action="/views" class="space-y-2">
+				<input type="hidden" name="query" value={ s.Query }/>
+				<input type="hidden" name="from" value={ s.From }/>
+				@TextInput(InputProps{Name: "name", ID: "f-view-name", Label: "Name", Value: s.Name, Error: s.Error, Autocomplete: "off", Attrs: templ.Attributes{"data-menu-focus": true}})
+				<button type="submit" class={ btnPrimary }>Save view</button>
+			</form>
+		</div>
+	</details>
+}
+
+// viewBar is a view page's top bar: the view's name, then its menu with
+// Rename and Delete view (behind the confirm dialog).
+templ viewBar(h ViewHead) {
+	<div data-view-header class="flex min-w-0 items-center gap-2">
+		<span class="text-muted">
+			@Icon("view")
+		</span>
+		<h1 class="min-w-0 truncate text-sm font-semibold text-ink" title={ h.Name }>{ h.Name }</h1>
+	</div>
+	<details data-menu="view-actions" open?={ h.RenameError != "" } class="relative ml-auto">
+		<summary aria-label="View actions" class="inline-flex h-chip w-chip cursor-pointer list-none items-center justify-center rounded-sm text-ink/80 hover:text-accent [&::-webkit-details-marker]:hidden">
+			@Icon("more")
+		</summary>
+		<div class="absolute right-0 z-30 mt-1 w-72 rounded-md border border-line bg-paper p-2">
+			<form method="post" action={ templ.SafeURL(h.Path()) } class="space-y-2">
+				@TextInput(InputProps{Name: "name", ID: "f-view-rename", Label: "Name", Value: h.renameValue(), Error: h.RenameError, Autocomplete: "off", Attrs: templ.Attributes{"data-menu-focus": true}})
+				<button type="submit" class={ btnSecondary }>
+					@Icon("edit")
+					Rename
+				</button>
+			</form>
+			<form method="post" action={ templ.SafeURL(h.Path() + "/delete") } data-confirm={ deleteViewQuestion(h.Name) } class="mt-2 border-t border-line pt-2">
+				<button type="submit" class={ btnDanger }>
+					@Icon("delete")
+					Delete view
+				</button>
+			</form>
+		</div>
+	</details>
+}
+
+// viewChanges says the page shows the view with other filters than it
+// stores, with Save changes and Reset.
+templ viewChanges(h ViewHead) {
+	if h.Changed {
+		<div data-view-changes role="status" class="mt-4 flex flex-wrap items-center gap-3 rounded-md border border-accent/40 bg-accent/10 px-3 py-2 text-sm text-ink">
+			<p>Showing changes to this view.</p>
+			<form method="post" action={ templ.SafeURL(h.Path()) }>
+				<input type="hidden" name="query" value={ h.Query }/>
+				<button type="submit" class={ btnPrimary }>Save changes</button>
+			</form>
+			<a href={ templ.SafeURL(h.Path()) } class={ btnLink }>Reset</a>
+		</div>
+	}
+}
+
+// viewPage is a view's list, or its notice when its projects are gone.
+templ viewPage(v ListView) {
+	@ShellWith(v.View.Name, viewBar(*v.View)) {
+		if v.View.Gone {
+			@emptyState("no-results", "This view's projects are gone.")
+		} else {
+			@viewChanges(*v.View)
+			@listBody(v)
+		}
+	}
+}

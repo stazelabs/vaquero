@@ -29,6 +29,18 @@ func Nav(d Deps) func(http.Handler) http.Handler {
 					n.Projects = append(n.Projects, templates.NavProject{Key: p.Key, Name: p.Name,
 						Icon: templates.ProjectIconView{ID: p.ID, Key: p.Key, Name: p.Name, Kind: p.IconKind, Glyph: p.IconGlyph}})
 				}
+				// Saved views (AB-R9), the acting actor's; a failed read keeps
+				// the rest and shows no group.
+				if vs, err := d.R.ListViews(ctx, d.Actor.ID); err != nil {
+					if ctx.Err() == nil {
+						d.Logger.WarnContext(ctx, "read views", "err", err)
+					}
+				} else {
+					sortViews(vs)
+					for _, v := range vs {
+						n.Views = append(n.Views, templates.NavView{ID: v.ID, Name: v.Name})
+					}
+				}
 				// A failed count keeps the projects and shows no count.
 				if c, err := d.R.CountInbox(ctx); err != nil {
 					if ctx.Err() == nil {
@@ -55,7 +67,8 @@ func Nav(d Deps) func(http.Handler) http.Handler {
 
 // placeOf is the place path names: /p/{key} is the project's Focus,
 // /p/{key}/board, /list and /settings those views, any other page of a
-// project the project alone; a ticket page names its project once read.
+// project the project alone; a ticket page names its project once read;
+// /views/{id} marks that saved view.
 func placeOf(path string) templates.Place {
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	switch parts[0] {
@@ -81,6 +94,10 @@ func placeOf(path string) templates.Place {
 		return templates.Place{View: "ticket"}
 	case "live", "activity":
 		return templates.Place{View: "live"}
+	case "views":
+		if len(parts) >= 2 {
+			return templates.Place{ViewID: parts[1]}
+		}
 	case "inbox", "my", "search", "help", "profile":
 		return templates.Place{View: parts[0]}
 	}

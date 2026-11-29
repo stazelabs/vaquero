@@ -48,6 +48,12 @@ func TestSeedCarriesThisReleasesPayloads(t *testing.T) {
 			AND json_array_length(json_extract(payload, '$.moved')) = 1`,
 		"a removed run": `SELECT count(*) FROM events WHERE kind = 'run.removed'
 			AND json_extract(payload, '$.name') NOT IN (SELECT name FROM runs)`,
+		"a saved view": `SELECT count(*) FROM events WHERE kind = 'view.created'
+			AND json_extract(payload, '$.view_id') IN (SELECT id FROM views)`,
+		"a view renamed": `SELECT count(*) FROM events WHERE kind = 'view.updated'
+			AND json_array_length(json_extract(payload, '$.changes.name')) = 2`,
+		"a view deleted": `SELECT count(*) FROM events WHERE kind = 'view.deleted'
+			AND json_extract(payload, '$.view_id') NOT IN (SELECT id FROM views)`,
 		"a held answer's event": `SELECT count(*) FROM events WHERE kind = 'decision.answered'
 			AND json_extract(payload, '$.held') = 1 AND json_extract(payload, '$.kind') = 'question'`,
 	} {

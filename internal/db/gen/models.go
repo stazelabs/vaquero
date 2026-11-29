@@ -332,6 +332,15 @@ type TicketsFt struct {
 	Body  string
 }
 
+type View struct {
+	ID        string
+	ActorID   string
+	Name      string
+	Query     string
+	CreatedAt string
+	UpdatedAt string
+}
+
 type WorkLog struct {
 	ID       string
 	TicketID string

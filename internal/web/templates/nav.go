@@ -8,6 +8,9 @@ import (
 	"github.com/stazelabs/vaquero/internal/board"
 )
 
+// NavView is one saved view as the sidebar lists it (AB-R9).
+type NavView struct{ ID, Name string }
+
 // NavProject is one project as the sidebar lists it.
 type NavProject struct {
 	Key, Name string
@@ -19,6 +22,7 @@ type NavProject struct {
 // order (VAQ-233; the group shows only with one), read at At.
 type Nav struct {
 	Projects   []NavProject
+	Views      []NavView // the actor's saved views, by name with case folded
 	InboxCount int
 	Now        []board.NowSession
 	At         time.Time
@@ -27,9 +31,10 @@ type Nav struct {
 // Place is where a page is, for the sidebar's current item (ruling T-R2):
 // the project's key ("" outside a project) and the view, one of focus,
 // board, list, settings, ticket, inbox, my, activity, search, help,
-// profile, or "".
+// profile, or "". ViewID is a saved view's page's view (AB-R9).
 type Place struct {
 	Project, View string
+	ViewID        string
 }
 
 // projectViews are the views a project expands to in the sidebar, in
@@ -86,6 +91,15 @@ func PlaceOf(ctx context.Context) Place {
 func SetPlaceProject(ctx context.Context, key string) {
 	if s, ok := ctx.Value(navKey{}).(navState); ok {
 		s.place.Project = key
+	}
+}
+
+// SetPlace replaces the request's place: a refused form that renders
+// another page's content (a Save view re-rendering its list) names that
+// page.
+func SetPlace(ctx context.Context, p Place) {
+	if s, ok := ctx.Value(navKey{}).(navState); ok {
+		*s.place = p
 	}
 }
 

@@ -114,6 +114,7 @@
     "terminal": "terminal",
     "token": "key-round",
     "unclaim": "lock-open",
+    "view": "list-filter",
     "waiting": "clock",
     "work-log": "notebook-pen",
     "worklog": "notebook-pen"

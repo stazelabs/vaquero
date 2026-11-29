@@ -26,6 +26,9 @@ type ListView struct {
 	// Spanning is a list across projects (AB-R7): the page is "Tickets",
 	// with no project bar, and Project is unused.
 	Spanning bool
+	// View is a saved view's page (AB-R9): its own top bar and address,
+	// one project (Project) or several (Spanning).
+	View *ViewHead
 }
 
 // ListGroup is one group of the list (a status, a priority, an assignee, a
@@ -432,7 +435,9 @@ templ milestoneLinks(b board.Board) {
 // each status a disclosure (app.js remembers which are open, per project).
 // Done and cancelled statuses start closed and show 50 at a time.
 templ ListPage(v ListView) {
-	if v.Spanning {
+	if v.View != nil {
+		@viewPage(v)
+	} else if v.Spanning {
 		@Shell("Tickets") {
 			@listBody(v)
 		}
@@ -463,7 +468,7 @@ templ listSection(v ListView) {
 		<div
 			id="list"
 			data-list-project={ v.StorageName() }
-			hx-get={ FilterHref(v.ListBase(), v.Filter) }
+			hx-get={ v.liveHref() }
 			hx-trigger="vq:change"
 			data-live
 			hx-select="#list"

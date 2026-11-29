@@ -34,6 +34,22 @@ type FilterBar struct {
 	Spanning       bool
 	ProjectChoices []ProjectChoice
 	CurrentProject string
+	// InView says Base is a saved view's address (AB-R9), whose bare form
+	// is the stored query: every link carries a query, an empty one as a
+	// bare "?", and the Projects menu stays on the view.
+	InView bool
+	// Save is the Save view menu, drawn on every list (AB-R9).
+	Save SaveView
+}
+
+// SaveView is a list's Save view menu: the list's canonical query the form
+// posts (board.Filter.Query, with the project's id on a project's list),
+// the page's address (where a refused name is shown again), and a refused
+// name with core's message.
+type SaveView struct {
+	Show        bool
+	Query, From string
+	Name, Error string
 }
 
 // ProjectChoice is a project in the Projects menu.
@@ -48,7 +64,32 @@ type MenuItem struct {
 	On          bool
 }
 
-func (b FilterBar) href(f board.Filter) string { return FilterHref(b.Base, f) }
+// Href is the page's address with f: the view's always with a query.
+func (b FilterBar) Href(f board.Filter) string { return b.href(f) }
+
+func (b FilterBar) href(f board.Filter) string {
+	if b.InView {
+		return b.Base + "?" + f.Query().Encode()
+	}
+	return FilterHref(b.Base, f)
+}
+
+// listHref is a Projects menu link: /list with f, or the view with f.
+func (b FilterBar) listHref(f board.Filter) string {
+	if b.InView {
+		return b.href(f)
+	}
+	return FilterHref("/list", f)
+}
+
+// clearHref is Clear filters: the bare page, or on a view its projects
+// alone (the bare view is the stored query).
+func (b FilterBar) clearHref() string {
+	if b.InView {
+		return b.href(board.Filter{Priority: -1}.WithProjects(b.Filter.Projects))
+	}
+	return b.Base
+}
 
 // MissingTag is the tag filter's name when no tag of the project matches
 // it (in any case or normalisation), such as a saved link from before a
@@ -268,14 +309,14 @@ func (b FilterBar) projectsSummary() string {
 }
 
 // projectItems are "All projects" and one item per project. Each links to
-// /list with the project toggled in or out of the covered set, the status
+// /list (or the view) with the project toggled in or out of the covered set, the status
 // and milestone filters dropped (they are one project's); the last project
 // can't be toggled out.
 func (b FilterBar) projectItems() []MenuItem {
 	base := b.Filter.ForSpanning()
 	covered := b.coveredProjects()
 	implicit := b.CurrentProject == "" && len(b.Filter.Projects) == 0
-	out := []MenuItem{{Label: "All projects", Href: FilterHref("/list", base.WithProjects(nil)), On: implicit}}
+	out := []MenuItem{{Label: "All projects", Href: b.listHref(base.WithProjects(nil)), On: implicit}}
 	for _, c := range b.ProjectChoices {
 		in := slices.Contains(covered, c.ID)
 		next := append(slices.Clone(covered), c.ID)
@@ -284,7 +325,7 @@ func (b FilterBar) projectItems() []MenuItem {
 		}
 		href := b.href(b.Filter)
 		if len(next) > 0 {
-			href = FilterHref("/list", base.WithProjects(next))
+			href = b.listHref(base.WithProjects(next))
 		}
 		out = append(out, MenuItem{Label: c.Key, Href: href, On: in && !implicit})
 	}

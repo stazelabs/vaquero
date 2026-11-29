@@ -305,31 +305,44 @@ func ProjectListView(d Deps) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		q := r.URL.Query()
-		f := board.ParseFilter(q)
-		cols, tags, err := board.LoadList(r.Context(), d.R, d.files(), p, d.Actor, f)
-		if err != nil {
-			serverError(w, r, d, err)
-			return
-		}
-		arranged := board.Arrange(flatten(cols), f.Arrangement(false))
-		if q.Has("group") {
-			listPage(w, r, d, projectPath(p, "/list"), f, arranged, q.Get("group"), q.Get("offset"))
-			return
-		}
-		groups := listGroups(q, f, arranged)
-		bar, err := filterBar(r, d, p, projectPath(p, "/list"), f, true, tags)
-		if err != nil {
-			serverError(w, r, d, err)
-			return
-		}
-		bar.Arrange = true
-		if err := projectsMenu(r, d, &bar, p.ID, f); err != nil {
-			serverError(w, r, d, err)
-			return
-		}
-		render(w, r, d, http.StatusOK, templates.ListPage(templates.ListView{Project: p, Filter: f, Groups: groups, Bar: bar}))
+		oneProjectList(w, r, d, p, projectPath(p, "/list"), board.ParseFilter(r.URL.Query()), nil)
 	}
+}
+
+// oneProjectList is project p's list at base: its own page, or a saved
+// view (head) that covers p alone. ?group=ID&offset=N answers a paged
+// group's next rows (listPage).
+func oneProjectList(w http.ResponseWriter, r *http.Request, d Deps, p gen.Project, base string, f board.Filter, head *templates.ViewHead) {
+	q := r.URL.Query()
+	cols, tags, err := board.LoadList(r.Context(), d.R, d.files(), p, d.Actor, f)
+	if err != nil {
+		serverError(w, r, d, err)
+		return
+	}
+	arranged := board.Arrange(flatten(cols), f.Arrangement(false))
+	if q.Has("group") {
+		listPage(w, r, d, base, f, arranged, q.Get("group"), q.Get("offset"))
+		return
+	}
+	groups := listGroups(q, f, arranged)
+	bar, err := filterBar(r, d, p, base, f, true, tags)
+	if err != nil {
+		serverError(w, r, d, err)
+		return
+	}
+	bar.Arrange = true
+	current, save := p.ID, f.WithProjects([]string{p.ID})
+	if head != nil {
+		// A view's projects are its filter's: the menu toggles them on the
+		// view, and Save view copies the view as shown.
+		current, save, bar.InView = "", f, true
+	}
+	if err := projectsMenu(r, d, &bar, current, f); err != nil {
+		serverError(w, r, d, err)
+		return
+	}
+	bar.Save = saveViewForm(r, save.Query(), bar.Href(f))
+	render(w, r, d, listStatus(r), templates.ListPage(templates.ListView{Project: p, Filter: f, Groups: groups, Bar: bar, View: head}))
 }
 
 // projectsMenu gives a list's filter bar the Projects menu's choices: the
@@ -382,34 +395,43 @@ func AllListView(d Deps) http.HandlerFunc {
 				covered = append(covered, projectOf(p))
 			}
 		}
-		if len(covered) == 1 && !q.Has("group") {
+		// A refused Save view drawn again stays on the page it came from.
+		if _, redrawn := attemptOf(r); len(covered) == 1 && !q.Has("group") && !redrawn {
 			rest := f.WithProjects(nil)
 			http.Redirect(w, r, templates.FilterHref("/p/"+covered[0].Key+"/list", rest), http.StatusFound)
 			return
 		}
-		cards, tags, err := board.LoadSpanning(r.Context(), d.R, d.files(), covered, d.Actor, f)
-		if err != nil {
-			serverError(w, r, d, err)
-			return
-		}
-		arranged := board.Arrange(cards, f.Arrangement(true))
-		if q.Has("group") {
-			listPage(w, r, d, "/list", f, arranged, q.Get("group"), q.Get("offset"))
-			return
-		}
-		groups := listGroups(q, f, arranged)
-		bar := templates.FilterBar{Base: "/list", Filter: f, Categories: true, Tags: tags, Arrange: true, Spanning: true}
-		if f.Assignee != "" {
-			if a, err := d.R.GetActor(r.Context(), f.Assignee); err == nil {
-				bar.AssigneeName = core.ActorName(a)
-			}
-		}
-		if err := projectsMenu(r, d, &bar, "", f); err != nil {
-			serverError(w, r, d, err)
-			return
-		}
-		render(w, r, d, http.StatusOK, templates.ListPage(templates.ListView{Filter: f, Groups: groups, Bar: bar, Spanning: true}))
+		spanningList(w, r, d, "/list", f, covered, nil)
 	}
+}
+
+// spanningList is the list across covered at base: /list, or a saved view
+// (head) over several projects. f is already ForSpanning.
+func spanningList(w http.ResponseWriter, r *http.Request, d Deps, base string, f board.Filter, covered []gen.Project, head *templates.ViewHead) {
+	q := r.URL.Query()
+	cards, tags, err := board.LoadSpanning(r.Context(), d.R, d.files(), covered, d.Actor, f)
+	if err != nil {
+		serverError(w, r, d, err)
+		return
+	}
+	arranged := board.Arrange(cards, f.Arrangement(true))
+	if q.Has("group") {
+		listPage(w, r, d, base, f, arranged, q.Get("group"), q.Get("offset"))
+		return
+	}
+	groups := listGroups(q, f, arranged)
+	bar := templates.FilterBar{Base: base, Filter: f, Categories: true, Tags: tags, Arrange: true, Spanning: true, InView: head != nil}
+	if f.Assignee != "" {
+		if a, err := d.R.GetActor(r.Context(), f.Assignee); err == nil {
+			bar.AssigneeName = core.ActorName(a)
+		}
+	}
+	if err := projectsMenu(r, d, &bar, "", f); err != nil {
+		serverError(w, r, d, err)
+		return
+	}
+	bar.Save = saveViewForm(r, f.Query(), bar.Href(f))
+	render(w, r, d, listStatus(r), templates.ListPage(templates.ListView{Filter: f, Groups: groups, Bar: bar, Spanning: true, View: head}))
 }
 
 // refreshWith answers an htmx request whose page is out of date: the toast

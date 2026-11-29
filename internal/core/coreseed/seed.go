@@ -301,6 +301,22 @@ func Seed(ctx context.Context, c *core.Core, q *gen.Queries, store blobs.Store, 
 	if err := c.RemoveRun(ctx, by, dropped.ID); err != nil {
 		return err
 	}
+	// Saved views (VAQ-178): one over VAQ and OLD, saved then renamed, and
+	// one saved and deleted.
+	view, err := c.CreateView(ctx, by, core.ViewInput{Name: "Bugs", Query: "by=priority&project=" + old.ID + "&project=" + vaq.ID + "&tag=bug"})
+	if err != nil {
+		return err
+	}
+	if _, err := c.UpdateView(ctx, by, view.ID, core.ViewPatch{Name: new("Open bugs")}); err != nil {
+		return err
+	}
+	scratch, err := c.CreateView(ctx, by, core.ViewInput{Name: "Scratch", Query: "mine=1"})
+	if err != nil {
+		return err
+	}
+	if err := c.DeleteView(ctx, by, scratch.ID); err != nil {
+		return err
+	}
 	// Archived last: an archived project takes no new tickets or links.
 	if err := c.SetProjectArchived(ctx, by, old.ID, true); err != nil {
 		return err

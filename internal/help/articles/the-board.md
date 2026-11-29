@@ -50,6 +50,12 @@ The list's filter row ends with a Group menu and a Sort menu, each showing its c
 
 The Projects menu in a list's filter row shows what the list covers: "Projects: VAQ" on a project's list, "Projects: All" on `/list`, which lists the tickets of every project that isn't archived under the page name "Tickets". Choose "All projects" to see them all, or pick projects to add them to the list or take them out of it; the choice lives in the address as `project=ID`, repeated, so a list can be bookmarked (an archived project is included when its id is named). A list across projects works like any other: it takes the tag, priority, assignee and category filters, Group and Sort, and each row shows its full key, such as OTH-4. Because statuses and milestones belong to one project, the Status filter and the Milestone menu are left out there, except "No milestone"; grouping by status groups by category ("In progress"), and grouping by milestone labels each group with its project, "VAQ · Seat". Sorting by Status orders by category, then by project and board order. Take the list down to one project and it returns to that project's own list, with its Milestone menu.
 
+## Saved views
+
+A list you come back to can be saved under a name. Save view, at the end of every list's filter row, asks for a name and keeps the list as it is: its filters, its projects, and its Group and Sort. A view saved from a project's list keeps that project; one saved from "Tickets" keeps the projects chosen there, or every project when none is. Names are yours alone: one name per view, whatever its case, at most 80 characters on one line.
+
+Saved views are listed in the sidebar under Views, by name, and each opens at `/views/ID`, which shows the list as saved, one project or several. Change a filter there and the address shows the change, with "Showing changes to this view.": Save changes keeps the new filters, and Reset goes back to the saved ones. The menu beside the view's name renames it or deletes it; Delete view asks first, and the view's tickets stay as they are. A view whose projects have all been deleted says "This view's projects are gone." rather than showing every project. Views live in the web only; agents filter through [the API's](/help/api) own parameters. In Activity, saving, changing and deleting a view are listed under Access.
+
 ## Keys
 
 `c` makes a ticket, `g f`, `g b` and `g l` switch between Focus, board and list, and `j` and `k` move between cards. See [Keyboard shortcuts](/help/keyboard-shortcuts).

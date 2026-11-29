@@ -23,6 +23,9 @@ templ filterBar(b FilterBar) {
 			@filterMenuAs("group", "Group: "+b.groupName(), b.Filter.By != "", b.groupItems(), false)
 			@filterMenuAs("sort", "Sort: "+b.sortName(), b.Filter.Sort != "", b.sortItems(), false)
 		}
+		if b.Save.Show {
+			@saveViewMenu(b.Save)
+		}
 		for _, c := range b.active() {
 			<a href={ templ.SafeURL(c.Href) } aria-label={ "Remove filter " + c.Label } class={ chipClass(true) + " inline-flex items-center gap-1" }>
 				{ c.Label }
@@ -30,7 +33,7 @@ templ filterBar(b FilterBar) {
 			</a>
 		}
 		if b.Filter.Active() {
-			<a href={ templ.SafeURL(b.Base) } class="text-xs text-muted hover:text-accent">Clear filters</a>
+			<a href={ templ.SafeURL(b.clearHref()) } class="text-xs text-muted hover:text-accent">Clear filters</a>
 		}
 	</div>
 }

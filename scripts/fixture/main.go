@@ -29,7 +29,7 @@ var tables = []string{
 	"tickets", "tags", "ticket_tags", "comments", "work_log", "ticket_links", "attachments", "blobs", "events", "mcp_calls",
 	"plans", "plan_revisions", "decisions", "decision_tickets", "approvals",
 	"actor_avatars", "event_tickets", "project_icons", "ticket_old_keys", "project_links", "ticket_refs",
-	"runs", "run_tickets", "release_runs",
+	"runs", "run_tickets", "release_runs", "views",
 }
 
 func main() {
