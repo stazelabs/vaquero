@@ -1028,12 +1028,15 @@ window.vqFocusTarget = function (card) {
     }
   }, true);
   // A menu that closes puts back what its boxes held, so Escape on a
-  // type-ahead restores it.
+  // type-ahead restores it. A type-ahead goes back to the ticket's own
+  // value as its default too: a refused save drew the refused text as the
+  // default, and a box whose value differs from its default holds unsent
+  // text, which would hold the head's live refreshes (VAQ-255).
   document.addEventListener("toggle", function (ev) {
     var d = ev.target;
     if (d.matches && d.matches("details[data-menu]") && !d.open) {
       d.querySelectorAll("form").forEach(function (f) { f.reset(); });
-      d.querySelectorAll("[data-current]").forEach(function (i) { i.value = i.dataset.current; });
+      d.querySelectorAll("[data-current]").forEach(function (i) { i.defaultValue = i.value = i.dataset.current; });
     }
   }, true);
   document.addEventListener("click", function (ev) {

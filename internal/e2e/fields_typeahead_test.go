@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stazelabs/vaquero/internal/core"
@@ -10,7 +11,8 @@ import (
 )
 
 // VAQ-255: Escape on a type-ahead whose save was refused puts back the
-// ticket's real value, not the refused text.
+// ticket's real value, not the refused text, and the head then follows
+// live changes again: the restored box holds no unsent text.
 func TestEscapeRestoresTypeAhead(t *testing.T) {
 	env := webtest.New(t)
 	f := newProject(t, env, "TYP")
@@ -40,8 +42,18 @@ func TestEscapeRestoresTypeAhead(t *testing.T) {
 		p.key(escape)
 		p.until(`!document.querySelector('details[data-menu="field-parent"]').open`)
 	}
+	// A change made elsewhere reaches the head once focus has left it.
+	live := func(prio int64, label string) {
+		eval[bool](p, `(document.activeElement && document.activeElement.blur(), true)`)
+		if _, err := env.Deps.Core.PatchTicket(context.Background(), env.Deps.Actor.ID, child.ID, core.TicketPatch{Priority: &prio}, 0); err != nil {
+			t.Fatal(err)
+		}
+		p.until(chip("priority") + ` === "` + label + `"`)
+	}
 	refuse("TYP-50", "No ticket TYP-50.")
+	live(2, "High")
 	refuse("TYP-3", "That ticket is a sub-ticket of this one.")
+	live(3, "Medium")
 
 	// A second click on the chip closes it and restores too.
 	p.openDetails(`details[data-menu="field-parent"]`)
@@ -63,4 +75,7 @@ func TestEscapeRestoresTypeAhead(t *testing.T) {
 	if got := val("#f-add_tag"); got != "" {
 		t.Fatalf("the tags box holds %q after Escape", got)
 	}
+	p.key(escape)
+	p.until(`!document.querySelector('details[data-menu="field-add_tag"]').open`)
+	live(4, "Low")
 }
