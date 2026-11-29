@@ -111,8 +111,23 @@ GROUP BY p.id;
 -- name: ListBoardReadyTickets :many
 -- Every project's tickets that are ready by the board's rule, the ready
 -- column of ListBoardTickets (TestProjectStats holds the two the same):
--- a todo ticket, unassigned and unclaimed, with no open blocker and no
--- open sub-ticket. With the project's workflow on, readiness decides too.
+-- a todo ticket, unassigned and unclaimed, with no open blocker, no
+-- open sub-ticket and no ancestor with an open blocker. With the
+-- project's workflow on, readiness decides too.
+WITH RECURSIVE under_blocked(id, depth, blocker_id) AS (
+    -- Ruling S-R3 (VAQ-239): every ticket under one with an open blocker,
+    -- at most 16 levels down (readiness.MaxDepth), with that blocker.
+    SELECT ct.id, 1, l.from_id
+    FROM ticket_links l
+    JOIN tickets bt ON bt.id = l.from_id
+    JOIN statuses bs ON bs.id = bt.status_id
+    JOIN tickets ct ON ct.parent_id = l.to_id
+    WHERE l.kind = 'blocks' AND bs.category NOT IN ('done', 'cancelled')
+    UNION
+    SELECT c.id, u.depth + 1, u.blocker_id
+    FROM tickets c JOIN under_blocked u ON c.parent_id = u.id
+    WHERE u.depth < 16
+)
 SELECT t.id, t.project_id, p.workflow
 FROM tickets t
 JOIN statuses s ON s.id = t.status_id
@@ -127,6 +142,7 @@ WHERE s.category = 'todo' AND t.assignee_id IS NULL AND t.claimed_by IS NULL
       SELECT 1 FROM tickets ct
       JOIN statuses cs ON cs.id = ct.status_id
       WHERE ct.parent_id = t.id AND cs.category NOT IN ('done', 'cancelled'))
+  AND t.id NOT IN (SELECT id FROM under_blocked)
 ORDER BY t.id;
 
 -- name: ListOpenMilestoneProgress :many

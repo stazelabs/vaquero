@@ -279,3 +279,35 @@ func TestPlanQueueLeavesOutHeldAndRepoChanged(t *testing.T) {
 		t.Fatalf("%v, want neither VAQ-4 nor VAQ-5", got)
 	}
 }
+
+// Ruling S-R3 (VAQ-239): the ready queue leaves out a ticket whose epic
+// has an open blocker, and lists it once the blocker is done.
+func TestReadyLeavesOutTicketsUnderABlockedEpic(t *testing.T) {
+	e := webtest.New(t)
+	p := project(t, e)
+	c, tok := e.Client(), e.Token(t)
+	epic := ticket(t, e, p, core.TicketInput{Title: "Epic"})             // VAQ-1
+	ticket(t, e, p, core.TicketInput{Title: "Child", ParentID: epic.ID}) // VAQ-2
+	blocker := ticket(t, e, p, core.TicketInput{Title: "Blocker"})       // VAQ-3
+	if _, err := e.Deps.Core.AddLink(bg, e.Deps.Actor.ID, blocker.ID, "blocks", core.TicketKey{Project: "VAQ", Number: 1}); err != nil {
+		t.Fatal(err)
+	}
+	keys := func() []string {
+		var got []api.TicketSummary
+		decode(t, c.API("GET", "/api/v1/ready?project=VAQ", tok, nil).Body, &got)
+		out := []string{}
+		for _, s := range got {
+			out = append(out, s.Key)
+		}
+		return out
+	}
+	if got := keys(); !slices.Equal(got, []string{"VAQ-3"}) {
+		t.Fatalf("blocked epic: %v", got)
+	}
+	if _, err := e.Deps.Core.MoveTicket(bg, e.Deps.Actor.ID, blocker.ID, statusID(t, e, "Done"), "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := keys(); !slices.Equal(got, []string{"VAQ-2"}) {
+		t.Fatalf("blocker done: %v", got)
+	}
+}

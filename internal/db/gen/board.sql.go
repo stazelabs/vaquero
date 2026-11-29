@@ -22,7 +22,83 @@ func (q *Queries) CountOpenWithoutMilestone(ctx context.Context, projectID strin
 	return count, err
 }
 
+const listAncestorBlockers = `-- name: ListAncestorBlockers :many
+WITH RECURSIVE under_blocked(id, depth, blocker_id) AS (
+    -- Ruling S-R3 (VAQ-239): every ticket under one with an open blocker,
+    -- at most 16 levels down (readiness.MaxDepth), with that blocker.
+    SELECT ct.id, 1, l.from_id
+    FROM ticket_links l
+    JOIN tickets bt ON bt.id = l.from_id
+    JOIN statuses bs ON bs.id = bt.status_id
+    JOIN tickets ct ON ct.parent_id = l.to_id
+    WHERE l.kind = 'blocks' AND bs.category NOT IN ('done', 'cancelled')
+      AND ct.project_id = ?
+    UNION
+    SELECT c.id, u.depth + 1, u.blocker_id
+    FROM tickets c JOIN under_blocked u ON c.parent_id = u.id
+    WHERE u.depth < 16
+)
+SELECT u.id AS ticket_id, bp.key AS blocker_project, bt.number AS blocker_number, CAST(u.depth AS INTEGER) AS depth
+FROM under_blocked u
+JOIN tickets bt ON bt.id = u.blocker_id
+JOIN projects bp ON bp.id = bt.project_id
+ORDER BY u.id, u.depth, bp.key, bt.number
+`
+
+type ListAncestorBlockersRow struct {
+	TicketID       string
+	BlockerProject string
+	BlockerNumber  int64
+	Depth          int64
+}
+
+// For the Focus view's waiting reasons (S-R3): each of a project's tickets
+// under an ancestor with an open blocker, that blocker's key, and how many
+// levels up the blocked ancestor is (1 is the parent).
+func (q *Queries) ListAncestorBlockers(ctx context.Context, projectID string) ([]ListAncestorBlockersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAncestorBlockers, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAncestorBlockersRow{}
+	for rows.Next() {
+		var i ListAncestorBlockersRow
+		if err := rows.Scan(
+			&i.TicketID,
+			&i.BlockerProject,
+			&i.BlockerNumber,
+			&i.Depth,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listBoardTickets = `-- name: ListBoardTickets :many
+WITH RECURSIVE under_blocked(id, depth, blocker_id) AS (
+    -- Ruling S-R3 (VAQ-239): every ticket under one with an open blocker,
+    -- at most 16 levels down (readiness.MaxDepth), with that blocker.
+    SELECT ct.id, 1, l.from_id
+    FROM ticket_links l
+    JOIN tickets bt ON bt.id = l.from_id
+    JOIN statuses bs ON bs.id = bt.status_id
+    JOIN tickets ct ON ct.parent_id = l.to_id
+    WHERE l.kind = 'blocks' AND bs.category NOT IN ('done', 'cancelled')
+      AND ct.project_id = ?1
+    UNION
+    SELECT c.id, u.depth + 1, u.blocker_id
+    FROM tickets c JOIN under_blocked u ON c.parent_id = u.id
+    WHERE u.depth < 16
+)
 SELECT t.id, t.number, t.title, t.priority, t.status_id, t.position, t.status_changed_at, t.version, t.tier,
        s.name AS status_name, s.category AS status_category,
        coalesce(nullif(a.display_name, ''), a.name, '') AS assignee_name, coalesce(a.kind, '') AS assignee_kind,
@@ -40,6 +116,7 @@ SELECT t.id, t.number, t.title, t.priority, t.status_id, t.position, t.status_ch
                 SELECT 1 FROM tickets ct
                 JOIN statuses cs ON cs.id = ct.status_id
                 WHERE ct.parent_id = t.id AND cs.category NOT IN ('done', 'cancelled'))
+            AND t.id NOT IN (SELECT id FROM under_blocked)
        AS BOOLEAN) AS ready
 FROM tickets t
 JOIN statuses s ON s.id = t.status_id
@@ -95,7 +172,7 @@ type ListBoardTicketsRow struct {
 
 // A project's tickets for the board and list views. Every filter is
 // optional (NULL means any). ready: a todo ticket, unassigned and unclaimed, with no open
-// blocker and no open sub-ticket. ticket_id and parent_id narrow it to one
+// blocker, no open sub-ticket and no ancestor with an open blocker. ticket_id and parent_id narrow it to one
 // ticket or one ticket's sub-tickets, for the API's ticket answer.
 func (q *Queries) ListBoardTickets(ctx context.Context, arg ListBoardTicketsParams) ([]ListBoardTicketsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listBoardTickets,

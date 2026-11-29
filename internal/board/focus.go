@@ -86,7 +86,8 @@ func (fo *Focus) WithSessions(ss []NowSession) {
 }
 
 // Waiting is a todo ticket that isn't ready, and why: "Blocked by KEY",
-// "Has open sub-tickets", "Claimed by NAME", "Assigned to NAME", then with
+// "Its epic is blocked by KEY" (the nearest blocked ancestor's blockers,
+// S-R3), "Has open sub-tickets", "Claimed by NAME", "Assigned to NAME", then with
 // the workflow on its readiness reasons.
 type Waiting struct {
 	Card
@@ -227,6 +228,22 @@ func reasons(ctx context.Context, q *gen.Queries, p gen.Project, cards []Card) (
 		k := core.TicketKey{Project: r.BlockerProject, Number: r.BlockerNumber}.String()
 		blockers[r.TicketID] = append(blockers[r.TicketID], k)
 	}
+	// S-R3: a ticket under a blocked ancestor names the nearest one's
+	// blockers (rows come nearest first).
+	upRows, err := q.ListAncestorBlockers(ctx, p.ID)
+	if err != nil {
+		return nil, err
+	}
+	epicBlockers := map[string][]string{}
+	nearest := map[string]int64{}
+	for _, r := range upRows {
+		if d, seen := nearest[r.TicketID]; seen && r.Depth != d {
+			continue
+		}
+		nearest[r.TicketID] = r.Depth
+		k := core.TicketKey{Project: r.BlockerProject, Number: r.BlockerNumber}.String()
+		epicBlockers[r.TicketID] = append(epicBlockers[r.TicketID], k)
+	}
 	parentRows, err := q.ListParentsWithOpenSubTickets(ctx, p.ID)
 	if err != nil {
 		return nil, err
@@ -240,6 +257,9 @@ func reasons(ctx context.Context, q *gen.Queries, p gen.Project, cards []Card) (
 		var why []string
 		if b := blockers[k.ID]; len(b) > 0 {
 			why = append(why, "Blocked by "+strings.Join(b, ", "))
+		}
+		if b := epicBlockers[k.ID]; len(b) > 0 {
+			why = append(why, "Its epic is blocked by "+strings.Join(b, ", "))
 		}
 		if parents[k.ID] {
 			why = append(why, "Has open sub-tickets")
