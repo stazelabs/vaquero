@@ -276,8 +276,9 @@ window.vqDragging = false;
 // first request is sent. Its answer goes to the live element with the
 // same id, sent through the page's beforeSwap listeners again (so a live
 // refresh still asks the busy rule there, and the strip keeps its cells);
-// any other answer waits while the owner is at work in the live copy
-// (window.vqEditing), and that part refreshes later. With no live copy
+// any other answer waits while the live copy is busy (the same rule,
+// window.vqBusy, else window.vqEditing on a page with no live part), and
+// that part refreshes later. With no live copy
 // nothing is swapped. Decision cards keep their own rule (below).
 (function () {
   function guard(ev) {
@@ -292,7 +293,8 @@ window.vqDragging = false;
       return;
     }
     var trig = d.requestConfig && d.requestConfig.triggeringEvent;
-    if (!(trig && trig.type === "vq:change") && window.vqEditing(live)) {
+    var held = window.vqBusy || window.vqEditing;
+    if (!(trig && trig.type === "vq:change") && held(live)) {
       d.shouldSwap = false;
       if (live.hasAttribute("data-live")) {
         live.dataset.vqDeferred = "1";
@@ -354,6 +356,7 @@ window.vqDragging = false;
   // (data-vq-deferred), with no listener per skip; one document-level
   // check refreshes the flagged parts when they are no longer busy.
   var pointerIn = null;
+  window.vqBusy = function (el) { return busy(el); };
   function busy(el) {
     var confirm = document.getElementById("vq-confirm");
     if (confirm && confirm.open) {

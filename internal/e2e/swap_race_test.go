@@ -53,6 +53,35 @@ func TestE2EChipSaveSurvivesARefresh(t *testing.T) {
 	p.until(`document.getElementById("ticket-head").dataset.version === ` + js(strconv.FormatInt(want, 10)))
 }
 
+// A retargeted answer asks the whole busy rule, as a refresh does: with a
+// menu open in the live head, the chip's answer waits, the menu stays open,
+// and the head refreshes once it closes.
+func TestE2ERetargetedAnswerWaitsForAnOpenMenu(t *testing.T) {
+	env := webtest.New(t)
+	f := newProject(t, env, "RAC")
+	f.ticket("Race it", "Todo")
+	p := open(t, env, 1280, 900)
+	noStream(p)
+	p.goTo("/t/RAC-1")
+	release := p.srv.holdWhen(t, func(r *http.Request) bool { return r.Method == "POST" && r.URL.Path == "/t/RAC-1/fields" })
+	p.openDetails(`details[data-menu="field-status"]`)
+	eval[bool](p, `(window.vqOld = document.getElementById("ticket-head"), true)`)
+	p.click(`details[data-menu="field-status"] button[value="` + f.status["In progress"].ID + `"]`)
+	p.until(inFlight("window.vqOld"))
+	eval[bool](p, `(document.querySelectorAll("details[data-menu][open]").forEach(function (d) { d.open = false; }), document.activeElement && document.activeElement.blur(), htmx.trigger(window.vqOld, "vq:change"), true)`)
+	p.until(`document.getElementById("ticket-head") !== window.vqOld`)
+	p.openDetails(`details[data-menu="field-priority"]`)
+	eval[bool](p, `(window.vqLive = document.getElementById("ticket-head"), true)`)
+	release()
+	p.until(`!window.vqOld.querySelector(".htmx-request") && !window.vqOld.classList.contains("htmx-request")`)
+	p.until(`window.vqLive.hasAttribute("data-vq-deferred")`)
+	if !eval[bool](p, `document.getElementById("ticket-head") === window.vqLive && document.querySelector('details[data-menu="field-priority"]').open`) {
+		t.Fatal("the answer swapped the head under an open menu")
+	}
+	eval[bool](p, `(document.querySelector('details[data-menu="field-priority"]').open = false, true)`)
+	p.until(chip("status") + ` === "In progress"`)
+}
+
 // Edit plan clicked while #plan refreshes: the editor opens in the live
 // part.
 func TestE2EPlanEditSurvivesARefresh(t *testing.T) {
