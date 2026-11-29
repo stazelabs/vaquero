@@ -28,12 +28,22 @@ These rules hold at every step:
 
 ## The workflow settings
 
-The project is the key's part before the dash, such as VAQ for VAQ-12: the project is the key's part before the dash of {{ticket}}, and {project} below means it. Once you have the ticket, and before step 1, read the repository's workflow settings with `read_file` (project {project}, path `.vaquero/workflow.md`, no `at`, so main's copy). Stop at once, writing and changing nothing, with exactly one of these sentences when it applies:
+The project, {project} below, is the part of {{ticket}}'s key before the dash (VAQ for VAQ-12). Once you have the ticket, and before step 1, read the repository's workflow settings with `read_file` (project {project}, path `.vaquero/workflow.md`, no `at`, so main's copy). Stop at once, writing and changing nothing, with exactly one of these sentences when it applies (with {project} as the key):
 
 - "{project} has no repository, so its workflow settings can't be read: set it with vaquero project edit {project} --repo PATH."
 - "No workflow settings on main: run vaquero connect in the repository (or vaquero workflow settings > .vaquero/workflow.md), fill it in and commit it."
 - "The workflow settings' {Section} section is missing or unfilled: fill it in .vaquero/workflow.md and commit it." ({Section} is the section's name; a section still holding the template's `<…>` text is unfilled.)
 - "The workflow settings' {Section} section can't be read: {what}." ({what} is what is outside the format.)
+
+What makes a section readable, for the sections it uses:
+
+- The Gate section is exactly one fenced code block holding one line, the command; notes may follow it as text. No block, two or more, an empty block or a command over one line can't be read.
+- The Branches section is two list items, `- Ticket: PATTERN` and `- Epic: PATTERN`, each pattern written in backticks or not. Ticket holds `{number}`, Epic holds `{run}` or `{number}`; the only placeholders are `{key}`, `{number}` and `{slug}` (and `{run}` in Epic), and the rest is letters, digits, `.`, `_`, `/` and `-`.
+- The Commits section has a `- Subject: TEMPLATE` item holding `({ticket})` and `{summary}`, with no placeholder but `{Area}`, `{summary}` and `{ticket}`; any other list item is a trailer, written `Name: value`.
+- The Merge section is exactly one word, `merge` or `fast-forward`. Anything else, squash and rebase included, can't be read: stop with the fourth sentence, "it must be merge or fast-forward".
+- The Hard stops section is a bullet list of actions, or the single word none.
+
+Any other refusal of `read_file`: stop and quote it.
 
 Take every value from the file as written: never CLAUDE.md, AGENTS.md, a Makefile or a value you remember. Only a section it uses stops it: the Gate, Branches, Commits, Merge and Hard stops sections.
 
@@ -76,7 +86,7 @@ Then decide whether it can be worked:
 - Before branching, call `list_sessions`: a live session other than yours already on that branch, or in that worktree, stops this prompt. Ask the owner in the terminal what to do, and take neither. A session shows only where it started, so also run `git worktree list` in the main checkout: when a worktree is already on that branch, or at .claude/worktrees/{branch}, treat it as another session's unless this session made it and step 2's rules kept its claim on {{ticket}} throughout: stop and ask the owner in the terminal, and never work in it.
 - Always work in a new worktree. In the repository's main checkout (the project's repository path), make it from the main branch's head with `git worktree add .claude/worktrees/{branch} -b {branch} {main}`, with {main} the project's main branch, and do all the work there. When the work log names a branch for this ticket that exists and no worktree has it checked out, check out that branch into a new worktree instead (`git worktree add .claude/worktrees/{branch} {branch}`). Reuse a worktree only when this session made it and its own claim on {{ticket}} held throughout.
 - A dirty tree stops this prompt: uncommitted changes in the main checkout, or in a worktree you resume. Say what is uncommitted, and never stash, reset or check out over it.
-- Then the run. Resuming, take the run `get_ticket` names and read it with `get_run`: its branch must be the branch you resume. Otherwise make it with `create_run`: the project, the run's name {run}, branch {branch}, and tickets {{ticket}}. A ticket's run {run} is named after its key in lower case (vaq-12, on vaq-12-icons-on-cards); an epic titled "Run X:" makes run-x on run-x; any other epic's run is its key in lower case, on its branch. {{ticket}} moves to In progress as it joins. When `create_run` refuses (the name or the branch is taken by a run {{ticket}} isn't in, or {{ticket}} is in another unmerged run), say why and stop; never take over or change a run you didn't make.
+- Then the run. Resuming, take the run `get_ticket` names and read it with `get_run`: its branch must be the branch you resume. Otherwise make it with `create_run`: the project, the run's name {run}, branch {branch}, and tickets {{ticket}}. A ticket's run {run} is named after its key in lower case (vaq-12, on vaq-12-icons-on-cards); an epic titled "Run X:" makes run-x on {branch}; any other epic's run is its key in lower case, on its branch. {{ticket}} moves to In progress as it joins. When `create_run` refuses (the name or the branch is taken by a run {{ticket}} isn't in, or {{ticket}} is in another unmerged run), say why and stop; never take over or change a run you didn't make.
 
 ## 4. Build
 
@@ -87,7 +97,7 @@ Then decide whether it can be worked:
 
 ## 5. Gate
 
-Run the Gate section's one command in the worktree after each batch and before asking to merge, and pass on the section's notes to anyone you ask about it. Never ask to merge on red: fix it test-first, or stop and say what fails.
+Run the Gate section's one command in the worktree after each batch and before asking to merge, and follow its notes yourself: they may say when the gate runs and what else runs, such as e2e. Give them to every subagent that builds or reviews. Never ask to merge on red: fix it test-first, or stop and say what fails.
 
 ## 6. Review
 

@@ -17,12 +17,18 @@ Everything you record goes into Vaquero through its tools. Anything only the own
 
 ## The workflow settings
 
-The project is the key's part before the dash, such as VAQ for VAQ-12: the project is the key's part before the dash of {{ticket}}, and {project} below means it. Once you have the ticket, and before step 1, read the repository's workflow settings with `read_file` (project {project}, path `.vaquero/workflow.md`, no `at`, so main's copy). Stop at once, writing and changing nothing, with exactly one of these sentences when it applies:
+The project, {project} below, is the part of {{ticket}}'s key before the dash (VAQ for VAQ-12). Once you have the ticket, and before step 1, read the repository's workflow settings with `read_file` (project {project}, path `.vaquero/workflow.md`, no `at`, so main's copy). Stop at once, writing and changing nothing, with exactly one of these sentences when it applies (with {project} as the key):
 
 - "{project} has no repository, so its workflow settings can't be read: set it with vaquero project edit {project} --repo PATH."
 - "No workflow settings on main: run vaquero connect in the repository (or vaquero workflow settings > .vaquero/workflow.md), fill it in and commit it."
 - "The workflow settings' {Section} section is missing or unfilled: fill it in .vaquero/workflow.md and commit it." ({Section} is the section's name; a section still holding the template's `<…>` text is unfilled.)
 - "The workflow settings' {Section} section can't be read: {what}." ({what} is what is outside the format.)
+
+What makes a section readable, for the sections it uses:
+
+- The Gate section is exactly one fenced code block holding one line, the command; notes may follow it as text. No block, two or more, an empty block or a command over one line can't be read.
+
+Any other refusal of `read_file`: stop and quote it.
 
 Take every value from the file as written: never CLAUDE.md, AGENTS.md, a Makefile or a value you remember. Only a section it uses stops it, and it uses the Gate section alone.
 

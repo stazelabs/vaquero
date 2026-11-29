@@ -25,12 +25,19 @@ What to look for comes from the project's audit pack. How to look comes from thi
 
 ## The workflow settings
 
-Before step 1, read the repository's workflow settings with `read_file` (project {{project}}, path `.vaquero/workflow.md`, no `at`, so main's copy). Stop at once, writing and changing nothing, with exactly one of these sentences when it applies:
+Before step 1, read the repository's workflow settings with `read_file` (project {{project}}, path `.vaquero/workflow.md`, no `at`, so main's copy). Stop at once, writing and changing nothing, with exactly one of these sentences when it applies (with {{project}} as the key):
 
 - "{{project}} has no repository, so its workflow settings can't be read: set it with vaquero project edit {{project}} --repo PATH."
 - "No workflow settings on main: run vaquero connect in the repository (or vaquero workflow settings > .vaquero/workflow.md), fill it in and commit it."
 - "The workflow settings' {Section} section is missing or unfilled: fill it in .vaquero/workflow.md and commit it." ({Section} is the section's name; a section still holding the template's `<…>` text is unfilled.)
 - "The workflow settings' {Section} section can't be read: {what}." ({what} is what is outside the format.)
+
+What makes a section readable, for the sections it uses:
+
+- The Hard stops section is a bullet list of actions, or the single word none.
+- The Commits section has a `- Subject: TEMPLATE` item holding `({ticket})` and `{summary}`, with no placeholder but `{Area}`, `{summary}` and `{ticket}`; any other list item is a trailer, written `Name: value`.
+
+Any other refusal of `read_file`: stop and quote it.
 
 Take every value from the file as written: never CLAUDE.md, AGENTS.md, a Makefile or a value you remember. Only a section it uses stops it: the Hard stops section, and for the docs audit the Commits section too.
 
@@ -169,7 +176,7 @@ For each finding, search the open tickets: `search` with its key words, and `lis
 
 Unless the owner already said yes in the chat to filing these findings, ask once with `ask_decision`: kind question, project {{project}}, and in the question every finding numbered, each with its proposed title, tier and one line of evidence, then the duplicates (each with its ticket and the comment you'd add) and one line per dropped finding, so the owner can overrule. Offer two options, "File all" and "File none", and say in why that the owner can answer in words naming the ones to file. Tell the owner the decision's id in the chat: they answer with `vaquero decision answer ID "File all"`, or in words with `--text`. Never answer it on your own; when the owner answers in the chat instead, relay it with `answer_decision`, their words quoted in words. A yes in the chat covers the comments on duplicates only when those comments were shown with the findings it answered; otherwise list them in the report and add none.
 
-Then wait for the answer instead of polling: run `vaquero wait ID --agent NAME` as a background command (it ends, waking this session, when the owner answers or withdraws the question), or call the `wait` tool with decisions set to the id, again each time it answers done false, until done is true. Then file what the answer approves. When `vaquero wait` exits 1, the server can't be reached or refused; report the message and stop. Exit 4 comes only with a `--timeout` you gave, and means no answer yet. In either case report the question's id and stop. When the owner answers in this chat instead, relay it and file then. If you must stop before an answer comes, report the question's id: the question holds the findings, so a later run of this audit files them: before sweeping again, it reads the answer with `vaquero decision show ID` (or `list_decisions`, project {{project}}, kind question) and, on a yes, files what was approved.
+Then wait for the answer instead of polling: run `vaquero wait ID --agent NAME` as a background command (it ends, waking this session, when the owner answers or withdraws the question), or call the `wait` tool with decisions set to the id, again each time it answers done false, until done is true. Then file what the answer approves. When `vaquero wait` exits 1, the server can't be reached or refused; report the message and stop after step 8. Exit 4 comes only with a `--timeout` you gave, and means no answer yet. In either case report the question's id and stop after step 8 (record the run, then report). When the owner answers in this chat instead, relay it and file then. If you must stop before an answer comes, report the question's id: the question holds the findings, so a later run of this audit files them: before sweeping again, it reads the answer with `vaquero decision show ID` (or `list_decisions`, project {{project}}, kind question) and, on a yes, files what was approved.
 
 File what the answer approves and nothing else. When the owner calls a finding intentional, write the line you would add to the pack's **Known non-findings** in your report; edit the pack only when the owner asks.
 

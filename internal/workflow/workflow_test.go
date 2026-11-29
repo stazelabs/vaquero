@@ -309,7 +309,7 @@ func TestWorkPromptSafety(t *testing.T) {
 		}
 	}
 	// The gate is the Gate section's; the authority documents bind rulings only.
-	for _, bad := range []string{"as the project's CLAUDE.md or AGENTS.md names it", "vaq-12-icons-on-cards is", "the project's commit format"} {
+	for _, bad := range []string{"as the project's CLAUDE.md or AGENTS.md names it", "is vaq-12-icons-on-cards. An epic", "the project's commit format"} {
 		if strings.Contains(out, bad) {
 			t.Errorf("the work prompt still says %q", bad)
 		}
@@ -615,18 +615,75 @@ func TestPromptsReadSettings(t *testing.T) {
 			"The workflow settings' {Section} section is missing or unfilled: fill it in .vaquero/workflow.md and commit it.",
 			"The workflow settings' {Section} section can't be read: {what}.",
 			"never CLAUDE.md, AGENTS.md, a Makefile or a value you remember",
+			// Fix round 1: what the agent prints, and any other refusal.
+			"with " + proj + " as the key", "Any other refusal of `read_file`: stop and quote it",
 		} {
 			if !strings.Contains(out, want) {
 				t.Errorf("the %s prompt lacks %q", p.Name, want)
 			}
 		}
-		if p.Name != "audit" && !strings.Contains(out, "the project is the key's part before the dash") {
+		if p.Name != "audit" && !strings.Contains(out, "is the part of VAQ-12's key before the dash") {
 			t.Errorf("the %s prompt doesn't derive the project from the ticket's key", p.Name)
 		}
 		// The read comes before the first step's other work.
 		if r, s := strings.Index(out, "`.vaquero/workflow.md`"), strings.Index(out, "## 1."); r < 0 || r > s {
 			t.Errorf("%s: the settings are read at %d, step 1 at %d", p.Name, r, s)
 		}
+	}
+}
+
+// Fix round 1, finding 1: the prompt is the only validator of the raw file,
+// so each section a prompt uses says what makes it readable, as
+// ParseSettings reads it.
+func TestPromptsStateTheFormats(t *testing.T) {
+	formats := map[string][]string{
+		"Gate":       {"The Gate section is exactly one fenced code block holding one line, the command"},
+		"Branches":   {"The Branches section is two list items, `- Ticket: PATTERN` and `- Epic: PATTERN`", "Ticket holds `{number}`", "Epic holds `{run}` or `{number}`"},
+		"Commits":    {"The Commits section has a `- Subject: TEMPLATE` item holding `({ticket})` and `{summary}`"},
+		"Merge":      {"The Merge section is exactly one word, `merge` or `fast-forward`", "squash and rebase included", "it must be merge or fast-forward"},
+		"Hard stops": {"The Hard stops section is a bullet list of actions, or the single word none"},
+	}
+	uses := map[string][]string{
+		"plan":  {"Gate"},
+		"work":  {"Gate", "Branches", "Commits", "Merge", "Hard stops"},
+		"audit": {"Hard stops", "Commits"},
+	}
+	for _, p := range List() {
+		args := map[string]string{"ticket": "VAQ-12"}
+		if p.Name == "audit" {
+			args = map[string]string{"project": "VAQ", "kind": "docs"}
+		}
+		out, err := Render(p, args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, sec := range uses[p.Name] {
+			for _, want := range formats[sec] {
+				if !strings.Contains(out, want) {
+					t.Errorf("the %s prompt lacks %q", p.Name, want)
+				}
+			}
+		}
+	}
+	work, _ := Get("work")
+	out, _ := Render(work, map[string]string{"ticket": "VAQ-12"})
+	// Finding 2: the agent follows the gate's notes itself.
+	for _, want := range []string{"follow its notes yourself", "when the gate runs and what else runs, such as e2e", "Give them to every subagent that builds or reviews"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the work prompt lacks %q", want)
+		}
+	}
+	if strings.Contains(out, "pass on the section's notes") {
+		t.Error("the work prompt only passes the notes on")
+	}
+	// Minors: the epic's branch is the pattern's; a stop at step 6 still records.
+	if !strings.Contains(out, `an epic titled "Run X:" makes run-x on {branch}`) {
+		t.Error("the run-name rule still names run-x as the branch")
+	}
+	audit, _ := Get("audit")
+	aout, _ := Render(audit, map[string]string{"project": "VAQ", "kind": "qa"})
+	if !strings.Contains(aout, "stop after step 8") {
+		t.Error("the audit's stops at step 6 skip the record")
 	}
 }
 
