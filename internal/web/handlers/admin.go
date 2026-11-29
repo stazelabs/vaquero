@@ -82,7 +82,7 @@ func settingsInfo(cfg config.Config) []templates.SettingRow {
 	values := map[string]string{
 		"VQ_DATA_DIR": cfg.DataDir, "VQ_MODE": string(cfg.Mode), "VQ_ADDR": cfg.Addr,
 		"VQ_LOG_FORMAT": cfg.LogFormat, "VQ_LOG_LEVEL": cfg.LogLevel,
-		"VQ_BLOB_STORE": cfg.BlobBackend, "VQ_BLOB_DIR": cfg.BlobDir, "VQ_S3_REGION": cfg.S3Region,
+		"VQ_BLOB_STORE": cfg.BlobBackend, "VQ_BLOB_DIR": cfg.BlobDir,
 		"VQ_S3_SECRET_ACCESS_KEY": string(cfg.S3SecretAccessKey),
 	}
 	rows := make([]templates.SettingRow, 0, len(config.Known)+1)
@@ -90,6 +90,9 @@ func settingsInfo(cfg config.Config) []templates.SettingRow {
 		v := values[k]
 		if v == "" {
 			v = strings.TrimSpace(cfg.Lookup(k))
+		}
+		if k == "VQ_S3_REGION" && v == "" {
+			v = "auto"
 		}
 		if v = config.Redact(k, v); v == "" {
 			v = "—"

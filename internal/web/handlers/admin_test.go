@@ -154,3 +154,38 @@ func TestOverviewEverySetting(t *testing.T) {
 		}
 	}
 }
+
+// A credentialed VQ_S3_ENDPOINT left in the environment or vaquero.env is
+// never shown, whatever backend is in use (config refuses it only for s3).
+func TestOverviewEndpointUserinfoNeverShows(t *testing.T) {
+	e := webtest.New(t)
+	c := e.Client()
+	bad := "https://" + configtest.AccessKeyID + ":" + configtest.Secret + "@s3.example.test:9000"
+	for _, backend := range []string{"sqlite", "dir"} {
+		for _, where := range []string{"environment", "file"} {
+			dir := t.TempDir()
+			env := map[string]string{"VQ_DATA_DIR": dir}
+			pairs := map[string]string{"VQ_BLOB_STORE": backend, "VQ_S3_ENDPOINT": bad, "VQ_S3_REGION": "eu-west-1"}
+			if where == "environment" {
+				maps.Copy(env, pairs)
+			} else {
+				text := ""
+				for k, v := range pairs {
+					text += k + "=\"" + v + "\"\n"
+				}
+				if err := os.WriteFile(config.EnvFilePath(dir), []byte(text), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cfg, err := config.FromEnv(func(k string) string { return env[k] })
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.Deps.Cfg = cfg
+			e.Rebuild()
+			page := c.Get("/admin").Body
+			configtest.NoLeak(t, "/admin "+backend+" "+where, page)
+			contains(t, page, "eu-west-1")
+		}
+	}
+}

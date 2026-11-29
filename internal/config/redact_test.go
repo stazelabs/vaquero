@@ -37,3 +37,16 @@ func TestRedact(t *testing.T) {
 		}
 	}
 }
+
+// An endpoint holding a user name or password is never shown, whatever
+// backend is in use (config refuses one only for s3).
+func TestRedactEndpointUserinfo(t *testing.T) {
+	for _, v := range []string{"alice:hunter2@s3.example.com", "https://alice:hunter2@s3.example.com:9000", "tok@host"} {
+		if got := Redact("VQ_S3_ENDPOINT", v); got != "set" {
+			t.Errorf("%q shows %q", v, got)
+		}
+	}
+	if got := Redact("VQ_S3_ENDPOINT", "s3.example.com:9000"); got != "s3.example.com:9000" {
+		t.Fatalf("%q", got)
+	}
+}
