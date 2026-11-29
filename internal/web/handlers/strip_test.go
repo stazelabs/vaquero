@@ -251,7 +251,7 @@ func TestCommitsCachedWhileMainStays(t *testing.T) {
 	rec := gittest.Record(e.Deps.Git)
 	contains(t, c.Get("/t/VAQ-1/commits").Body, "1 commit", "main ✓ · origin not yet")
 	for _, call := range rec.Calls() {
-		if sub := gitread.Subcommand(call); sub != "rev-parse" && sub != "remote" {
+		if sub := gitread.Subcommand(call); sub != "rev-parse" && sub != "remote" && sub != "for-each-ref" { // for-each-ref: branch lines, no history walk
 			t.Errorf("a refresh with main unmoved ran git %s", sub)
 		}
 	}

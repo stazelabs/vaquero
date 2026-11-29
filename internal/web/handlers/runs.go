@@ -188,7 +188,7 @@ func runFromURL(w http.ResponseWriter, r *http.Request, d Deps) (gen.Project, ge
 // runHead is the header for run: its state is the database's, or git's
 // when withGit (view is then Load's).
 func runHead(ctx context.Context, d Deps, p gen.Project, run gen.Run, withGit bool) (templates.RunHeadView, runs.View, error) {
-	h := templates.RunHeadView{Project: p, Name: run.Name, Branch: run.Branch}
+	h := templates.RunHeadView{Project: p, Name: run.Name, Branch: run.Branch, BranchHref: branchURL(p.Key, run.Branch)}
 	u, err := d.R.GetActor(ctx, run.CreatedBy)
 	if err != nil {
 		return h, runs.View{}, err

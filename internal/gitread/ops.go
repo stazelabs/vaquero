@@ -731,10 +731,35 @@ func (g *Repo) Diffstat(ctx context.Context, list []string) (Diffstat, error) {
 	if err != nil {
 		return d, err
 	}
-	// Records: "added\tremoved\tpath\0", or for a rename
-	// "added\tremoved\t\0old\0new\0". Binary files have "-" counts.
-	f := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
 	seen := map[string]bool{}
+	for _, f := range parseNumstat(out) {
+		d.Added += f.Added
+		d.Removed += f.Removed
+		if f.Path != "" && !seen[f.Path] {
+			seen[f.Path] = true
+			d.Files = append(d.Files, f.Path)
+		}
+	}
+	slices.Sort(d.Files)
+	return d, nil
+}
+
+// FileStat is one file a commit touched: its path at the commit (a
+// rename's new path) and the lines added and removed, Binary when git
+// counts none.
+type FileStat struct {
+	Path           string
+	Added, Removed int
+	Binary         bool
+}
+
+// parseNumstat reads `show -z --numstat` output. Records are
+// "added\tremoved\tpath\0", or for a rename "added\tremoved\t\0old\0new\0";
+// binary files have "-" counts. Paths are untrusted and go through oneLine
+// (shown as is: no escape sequence leaves).
+func parseNumstat(out []byte) []FileStat {
+	var list []FileStat
+	f := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
 	for i := 0; i < len(f); i++ {
 		rec := strings.TrimLeft(f[i], "\n")
 		if rec == "" {
@@ -744,23 +769,141 @@ func (g *Repo) Diffstat(ctx context.Context, list []string) (Diffstat, error) {
 		if len(parts) != 3 {
 			continue
 		}
-		added, _ := strconv.Atoi(parts[0])
-		removed, _ := strconv.Atoi(parts[1])
-		d.Added += added
-		d.Removed += removed
+		added, aerr := strconv.Atoi(parts[0])
+		removed, rerr := strconv.Atoi(parts[1])
 		path := parts[2]
 		if path == "" && i+2 < len(f) {
 			path = f[i+2]
 			i += 2
 		}
-		path = oneLine(path) // shown as is: no escape sequence leaves
-		if path != "" && !seen[path] {
-			seen[path] = true
-			d.Files = append(d.Files, path)
+		list = append(list, FileStat{Path: oneLine(path), Added: added, Removed: removed, Binary: aerr != nil || rerr != nil})
+	}
+	return list
+}
+
+// FileStats is the files one commit touched against its first parent
+// (everything, for a root commit), in git's order, renames detected.
+func (g *Repo) FileStats(ctx context.Context, commit string) ([]FileStat, error) {
+	if !isHash(commit) {
+		return nil, ErrInvalid
+	}
+	out, err := g.git(ctx, "show", "-z", "--numstat", "--format=", "-M", "--diff-merges=first-parent",
+		"--no-textconv", "--no-ext-diff", "--no-show-signature", "--end-of-options", commit)
+	if err != nil {
+		return nil, err
+	}
+	return parseNumstat(out), nil
+}
+
+// MaxResolve is how many hashes Commits resolves at once.
+const MaxResolve = 200
+
+// Commits maps each hash given (7 to 40 hex digits, any case) to the commit
+// it names; one that names no commit (unknown, a blob's id, or ambiguous) is
+// left out. One `log --no-walk --ignore-missing` (which drops an unknown name,
+// a blob and an ambiguous abbreviation without failing). A hash prefixes the
+// full hash it maps to.
+func (g *Repo) Commits(ctx context.Context, hashes []string) (map[string]Commit, error) {
+	if len(hashes) > MaxResolve {
+		return nil, fmt.Errorf("%w: more than %d hashes", ErrInvalid, MaxResolve)
+	}
+	for _, h := range hashes {
+		if !isHash(h) || len(h) > 40 {
+			return nil, ErrInvalid
 		}
 	}
-	slices.Sort(d.Files)
-	return d, nil
+	got := map[string]Commit{}
+	if len(hashes) == 0 {
+		return got, nil
+	}
+	lower := make([]string, len(hashes))
+	for i, h := range hashes {
+		lower[i] = strings.ToLower(h)
+	}
+	list, err := g.log(ctx, len(hashes), append([]string{"--no-walk", "--ignore-missing", "--abbrev=7", "--end-of-options"}, lower...)...)
+	if err != nil {
+		return nil, err
+	}
+	for i, h := range hashes {
+		for _, c := range list {
+			// git drops an ambiguous abbreviation under --ignore-missing, and
+			// another commit asked for by its full hash can look like a
+			// match for it: an abbreviation names a commit only when it is
+			// at least as long as the shortest one git keeps unique.
+			if strings.HasPrefix(c.Hash, lower[i]) && (len(lower[i]) == len(c.Hash) || len(lower[i]) >= len(c.Short)) {
+				got[h] = c
+				break
+			}
+		}
+	}
+	return got, nil
+}
+
+// Commit is the commit rev names (a hash, branch or tag, checked by
+// ValidRev); ErrNoRev when there is none.
+func (g *Repo) Commit(ctx context.Context, rev string) (Commit, error) {
+	if !ValidRev(rev) {
+		return Commit{}, ErrInvalid
+	}
+	c, err := g.commit(ctx, rev)
+	if err != nil {
+		return Commit{}, err
+	}
+	list, err := g.log(ctx, 1, "--no-walk", "--end-of-options", c)
+	if err != nil {
+		return Commit{}, err
+	}
+	if len(list) == 0 {
+		return Commit{}, fmt.Errorf("%w: %s", ErrNoRev, rev)
+	}
+	return list[0], nil
+}
+
+// Range is the commits reachable from to and not from from, newest first,
+// at most max; from "" means everything up to to. Both are revisions
+// (ValidRev); ErrNoRev when either names no commit.
+func (g *Repo) Range(ctx context.Context, from, to string, max int) ([]Commit, error) {
+	if !ValidRev(to) || (from != "" && !ValidRev(from)) {
+		return nil, ErrInvalid
+	}
+	t, err := g.commit(ctx, to)
+	if err != nil {
+		return nil, err
+	}
+	args := []string{"--end-of-options"}
+	if from != "" {
+		f, err := g.commit(ctx, from)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, "^"+f)
+	}
+	return g.log(ctx, max, append(args, t)...)
+}
+
+// maxTags bounds Tags.
+const maxTags = 1000
+
+// Tags is the repo's local tags in git's version order (v0.1.9 before
+// v0.1.10), at most 1,000. A name is untrusted text: control characters
+// are removed as in commit subjects, and one ValidRev then refuses is left
+// out, so every name can be passed back to the other reads.
+func (g *Repo) Tags(ctx context.Context) ([]string, error) {
+	out, err := g.git(ctx, "tag", "--list", "--sort=v:refname")
+	if err != nil {
+		return nil, err
+	}
+	var tags []string
+	for line := range strings.SplitSeq(string(out), "\n") {
+		name := oneLine(strings.TrimSpace(line))
+		if ValidRev(name) {
+			tags = append(tags, name)
+			if len(tags) == maxTags {
+				break
+			}
+		}
+	}
+	return tags, nil
 }
 
 // FirstTagContaining is the lowest version tag (git's v:refname order,

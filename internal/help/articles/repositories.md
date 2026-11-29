@@ -43,6 +43,16 @@ The same reads fill the [lifecycle strip](/help/projects-and-tickets#the-ticket-
 
 From the command line, `vaquero file KEY PATH --at REV` prints a file and `vaquero commits TICKET` lists the commits. Agents read files with the `read_file` [tool](/help/mcp). The [API](/help/api) has `GET /api/v1/projects/{key}/files/{path}`, `GET /api/v1/tickets/{ticket}/commits` and `GET /api/v1/projects/{key}/repo/status`, which compares the main branch and the local branches with the remote's as of the last fetch, without contacting it.
 
+## Commits, branches and releases
+
+Three more views read the repository, each only from a local clone and never fetching.
+
+- `/p/{key}/commits/{hash}` shows one commit: its subject (ticket keys in it link), author, date in UTC, lines added and removed, and each file it touched. A file that is still there at that commit opens the file view at it; a deleted file is plain text. It says whether the commit is on the main branch and which release first holds it. An abbreviated hash (7 to 40 hex digits) goes to the full one.
+- `/p/{key}/branches/{name}` shows a local branch: the newest 200 commits it has that the main branch hasn't, "Merged into main." once it is merged, and "Run NAME →" when a [run](/help/agent-workflow) uses it. Opening the main branch itself lists nothing.
+- `/p/{key}/releases/{tag}` shows a local tag with the commits since the tag before it in version order (newest 200), or "The first release." when there is none before it.
+
+They are linked from a ticket's lifecycle strip (Merged opens the newest commit, Released the release), from each row of its Commits section, which also lists the ticket's branches (named after its key, or its unmerged run's), and from a run's branch name. A name the repository doesn't have is a page that says so; a hash or name git could misread is refused before git runs.
+
 ## Fetching
 
 Fetching is off by default (fetch every 0 minutes) and is the only thing in Vaquero that contacts a remote. Everything else reads the repository as it is on disk, so the status and the readiness checks are as fresh as the last fetch.

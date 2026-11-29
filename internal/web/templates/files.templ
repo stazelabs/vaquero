@@ -147,11 +147,21 @@ type CommitsView struct {
 	Added, Removed  int
 	Files           []CommitFile
 	Released        string
+	ReleasedHref    string
+	Branches        []BranchLine
+}
+
+// BranchLine is a branch of the ticket with its commits not on main,
+// linking the branch view.
+type BranchLine struct {
+	Name, Href string
+	Count      int
+	Main       string
 }
 
 // CommitRow is one commit in the list.
 type CommitRow struct {
-	Short, Subject, Author, Ago string
+	Short, Hash, Href, Subject, Author, Ago string
 }
 
 // CommitFile is a file the commits touched, linking to the file view.
@@ -182,18 +192,35 @@ templ CommitsSection(v CommitsView) {
 					<span>in { filesWord(len(v.Files)) }</span>
 					if v.Released != "" {
 						<span aria-hidden="true">·</span>
-						<span>{ "Released in " + v.Released }</span>
+						if v.ReleasedHref != "" {
+							<span>Released in <a href={ templ.SafeURL(v.ReleasedHref) } class="hover:text-accent">{ v.Released }</a></span>
+						} else {
+							<span>{ "Released in " + v.Released }</span>
+						}
 					}
 				</p>
 				<ul class="mt-2 space-y-1">
 					for _, c := range v.Commits {
 						<li class="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm">
-							<span class="font-mono text-xs text-muted">{ c.Short }</span>
+							if c.Href != "" {
+								<a href={ templ.SafeURL(c.Href) } class="font-mono text-xs text-muted hover:text-accent">{ c.Short }</a>
+							} else {
+								<span class="font-mono text-xs text-muted">{ c.Short }</span>
+							}
 							<span class="min-w-0 wrap-anywhere text-ink">{ c.Subject }</span>
 							<span class="text-xs text-muted">{ c.Author } · { c.Ago }</span>
 						</li>
 					}
 				</ul>
+				if len(v.Branches) > 0 {
+					<ul data-commit-branches class="mt-2 space-y-1">
+						for _, b := range v.Branches {
+							<li class="min-w-0 text-sm">
+								<a href={ templ.SafeURL(b.Href) } class="hover:text-accent">{ "Branch " + b.Name + " · " + commitsNotOn(b.Count, b.Main) }</a>
+							</li>
+						}
+					</ul>
+				}
 				<details class="mt-2 text-sm">
 					<summary class="cursor-pointer text-muted hover:text-accent">Files</summary>
 					<ul class="mt-1 space-y-1">
