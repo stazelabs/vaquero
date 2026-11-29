@@ -253,3 +253,32 @@ func TestTicketPageHeldDecision(t *testing.T) {
 	page = c.Follow(r).Body
 	lacks(t, page, `id="decision-`+ap.ID+`"`, "on hold")
 }
+
+// VAQ-243: a hold made before the workflow was switched off stays in On
+// hold with a plain Go (no step named); Go clears it and moves nothing.
+func TestInboxHeldAfterWorkflowOff(t *testing.T) {
+	e := webtest.New(t)
+	p := project(t, e)
+	workflowOn(t, e)
+	c := e.Client()
+	tk, q := lastQuestion(t, e, p, "Hold it", "")
+	if _, err := e.Deps.Core.AnswerDecision(bg, e.Deps.Actor.ID, q.ID, core.Answer{Option: "Blue", Hold: true}); err != nil {
+		t.Fatal(err)
+	}
+	off := false
+	if _, err := e.Deps.Core.UpdateProject(bg, e.Deps.Actor.ID, p.ID, core.ProjectPatch{Workflow: &off}); err != nil {
+		t.Fatal(err)
+	}
+	card := inboxCard(t, inboxGroup(c.Get("/inbox").Body, "held"), q.ID)
+	contains(t, card, "Which colour?", `action="/inbox/`+q.ID+`/go"`)
+	lacks(t, card, "Go: move to Todo")
+	if r := c.PostHX("/inbox/"+q.ID+"/go", url.Values{"back": {"/inbox"}}); r.Status != http.StatusOK || strings.TrimSpace(r.Body) != "" {
+		t.Fatalf("%d %q", r.Status, r.Body)
+	}
+	if inboxGroup(c.Get("/inbox").Body, "held") != "" {
+		t.Fatal("still on hold")
+	}
+	if s := statusOf(t, e, tk.ID); s != "Backlog" {
+		t.Fatalf("Go moved it to %s with the workflow off", s)
+	}
+}

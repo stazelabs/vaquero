@@ -470,3 +470,38 @@ func TestRelayedGoKeepsItsWords(t *testing.T) {
 		t.Fatalf("words not cut: %d", len(p["words"].(string)))
 	}
 }
+
+// VAQ-243: a hold made before the workflow was switched off still goes.
+// Go clears held, moves nothing (workflow off has no step) and writes
+// exactly one decision.resumed.
+func TestGoAfterWorkflowOff(t *testing.T) {
+	c, d, f := holdFixture(t)
+	q := askOn(t, c, f, f.T1.ID)
+	if _, err := c.AnswerDecision(bg, f.Owner.ID, q.ID, core.Answer{Option: "By age", Hold: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.UpdateProject(bg, f.Owner.ID, f.Project.ID, core.ProjectPatch{Workflow: new(false)}); err != nil {
+		t.Fatal(err)
+	}
+	before := eventCount(t, d)
+	got, err := c.GoDecision(bg, f.Owner.ID, q.ID, core.Answer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Held != 0 || decisionRow(t, c, q.ID).Held != 0 {
+		t.Fatalf("still held: %+v", got)
+	}
+	if ticketRow(t, c, f.T1.ID).StatusID != backlogOf(f).ID {
+		t.Fatal("Go moved a ticket with the workflow off")
+	}
+	if n := eventCount(t, d); n != before+1 {
+		t.Fatalf("%d events, want 1", n-before)
+	}
+	kind, p := lastEvent(t, d)
+	if kind != core.EvDecisionResumed || p["decision_id"] != q.ID {
+		t.Fatalf("%s %v", kind, p)
+	}
+	if _, ok := p["moved"]; ok {
+		t.Fatalf("moved %v, want none", p["moved"])
+	}
+}
