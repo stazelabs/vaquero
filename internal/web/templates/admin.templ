@@ -63,6 +63,8 @@ type StorageInfo struct {
 	Settings          []SettingRow
 	EnvFile           string
 	EnvFileExists     bool
+	// Warnings are vaquero.env's unknown keys, found when the server started.
+	Warnings []string
 }
 
 // SettingRow is one setting: its name, its value as it may be shown
@@ -169,6 +171,16 @@ templ storageSection(s StorageInfo, brew bool) {
 				(not there yet)
 			}
 		</p>
+		if len(s.Warnings) > 0 {
+			<div data-env-warnings class="mt-2 text-sm">
+				<p class="text-muted">Found when the server started.</p>
+				<ul class="mt-1 space-y-1 text-warn">
+					for _, w := range s.Warnings {
+						<li>{ w }</li>
+					}
+				</ul>
+			</div>
+		}
 		<p class="mt-3 text-sm text-muted">
 			These settings can't be changed here. To move attachments to other storage, stop the server
 			(<code class="font-mono text-xs text-ink">

@@ -57,7 +57,7 @@ For your own backups, copy the data directory while no server is running, or cop
 
 Taking or deleting a snapshot isn't a change to your projects, so neither shows in the activity history.
 
-`/admin` itself shows the system: the version, how long the server has been running, whether it runs under `brew services`, the data directory, the size of the database and of its write-ahead log (`vaquero.db-wal`), and the schema version. Its Storage section shows where attachments are kept, how many there are and their total size, each storage setting with where it came from (the environment, `vaquero.env` or the default), and the command that changes it. It can't be edited there. The S3 secret shows only its last 4 characters and the access key ID its first 4 and last 4, or just "set" when either is too short for that.
+`/admin` itself shows the system: the version, how long the server has been running, whether it runs under `brew services`, the data directory, the size of the database and of its write-ahead log (`vaquero.db-wal`), and the schema version. Its Storage section shows where attachments are kept, how many there are and their total size, each storage setting with where it came from (the environment, `vaquero.env` or the default), and the command that changes it. A key in `vaquero.env` that Vaquero doesn't read is listed under Storage. It can't be edited there. The S3 secret shows only its last 4 characters and the access key ID its first 4 and last 4, or just "set" when either is too short for that.
 
 ## Exporting everything
 

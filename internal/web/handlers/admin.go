@@ -62,7 +62,7 @@ func fileSize(p string) int64 {
 // key is never shown whole) and source.
 func storageInfo(cfg config.Config, totals gen.AttachmentTotalsRow) templates.StorageInfo {
 	s := templates.StorageInfo{Backend: cfg.BlobBackend, Count: totals.Count, Size: units.SizeWords(totals.Size),
-		EnvFile: config.EnvFilePath(cfg.DataDir)}
+		EnvFile: config.EnvFilePath(cfg.DataDir), Warnings: cfg.Warnings}
 	if _, err := os.Stat(s.EnvFile); err == nil {
 		s.EnvFileExists = true
 	}
