@@ -465,3 +465,17 @@ func TestProjectsListGitCallsPerRepo(t *testing.T) {
 		t.Fatalf("%d git calls for 3 projects: want at most 2 each", n)
 	}
 }
+
+// S-R2 (VAQ-188): a document read at a revision links its neighbours at
+// that revision; at main its links are as written.
+func TestFileViewLinksKeepRevision(t *testing.T) {
+	_, c, _, repo := gitWorld(t)
+	old := repo.WriteCommit("docs/a.md", "# A\n\nSee [b](b.md#part) and [the site](https://example.com/).\n", "a")
+	repo.WriteCommit("docs/a.md", "# A\n\nNow.\n", "a again")
+	page := c.Get("/p/VAQ/files/docs/a.md?at=" + old).Body
+	contains(t, page, `href="b.md?at=`+old+`#part"`, `href="https://example.com/"`)
+	repo.WriteCommit("docs/a.md", "# A\n\nSee [b](b.md#part).\n", "a at main")
+	page = c.Get("/p/VAQ/files/docs/a.md").Body
+	contains(t, page, `href="b.md#part"`)
+	lacks(t, page, "?at=")
+}

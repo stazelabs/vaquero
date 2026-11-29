@@ -54,7 +54,7 @@ func FileView(d Deps) http.HandlerFunc {
 		v.Size, v.TooLarge, v.Binary, v.Markdown = units.SizeWords(file.Size), file.TooLarge, file.Binary, file.Markdown
 		if file.Text != nil {
 			if file.Markdown {
-				v.Body = markdown.RenderDoc(*file.Text)
+				v.Body = markdown.RenderDoc(*file.Text, markdown.AtRevision(at))
 			} else {
 				v.Text = *file.Text
 			}

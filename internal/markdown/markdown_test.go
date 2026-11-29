@@ -137,3 +137,28 @@ func TestRenderHeadingsHaveNoIDs(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+// S-R2 (VAQ-188): at a revision, relative links keep it, before their
+// fragment; absolute URLs, /root links and #fragments stay as written, and
+// without the option nothing changes.
+func TestRenderDocAtRevision(t *testing.T) {
+	src := "[a](b.md) [c](sub/c.md#part) [q](d.md?x=1) [u](https://example.com/x.md) [r](/root.md) [f](#frag) [m](mailto:a@b.c)"
+	got := string(markdown.RenderDoc(src, markdown.AtRevision("v1.2")))
+	for _, want := range []string{
+		`href="b.md?at=v1.2"`, `href="sub/c.md?at=v1.2#part"`, `href="d.md?x=1&amp;at=v1.2"`,
+		`href="https://example.com/x.md"`, `href="/root.md"`, `href="#frag"`, `href="mailto:a@b.c"`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("lacks %s:\n%s", want, got)
+		}
+	}
+	if got := string(markdown.RenderDoc("[a](b.md#x)")); !strings.Contains(got, `href="b.md#x"`) {
+		t.Errorf("at main: %s", got)
+	}
+	if got := string(markdown.RenderDoc("[a](b.md)", markdown.AtRevision("a b&c"))); !strings.Contains(got, `href="b.md?at=a&#43;b%26c"`) && !strings.Contains(got, `href="b.md?at=a+b%26c"`) {
+		t.Errorf("revision not escaped: %s", got)
+	}
+	if got := string(markdown.RenderDoc("# Title\n\n[a](b.md)", markdown.AtRevision("v1"))); !strings.Contains(got, `id="doc-title"`) {
+		t.Errorf("heading ids lost: %s", got)
+	}
+}

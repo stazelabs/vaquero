@@ -35,6 +35,7 @@ import (
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/renderer"
+	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
 )
 
@@ -82,18 +83,66 @@ func Render(src string) template.HTML {
 	return template.HTML(policy.SanitizeBytes(b.Bytes())) //nolint:gosec // sanitized above
 }
 
+// DocOption changes how RenderDoc renders a document.
+type DocOption func(*docOptions)
+
+type docOptions struct{ at string }
+
+// AtRevision keeps a document read at revision rev there (S-R2, VAQ-188):
+// every relative link (no scheme or host, not starting with / or #) gets
+// at=rev in its query, before its fragment. "" leaves links as written,
+// as at main.
+func AtRevision(rev string) DocOption { return func(o *docOptions) { o.at = rev } }
+
 // RenderDoc turns a repository document into safe HTML with heading ids
 // (doc-acceptance-criteria). Blank input renders as "".
-func RenderDoc(src string) template.HTML {
+func RenderDoc(src string, opts ...DocOption) template.HTML {
 	if strings.TrimSpace(src) == "" {
 		return ""
 	}
+	var o docOptions
+	for _, f := range opts {
+		f(&o)
+	}
 	var b bytes.Buffer
 	ctx := parser.NewContext(parser.WithIDs(&docIDs{seen: map[string]bool{}}))
-	if err := docMD.Convert([]byte(src), &b, parser.WithContext(ctx)); err != nil {
+	source := []byte(src)
+	doc := docMD.Parser().Parse(text.NewReader(source), parser.WithContext(ctx))
+	if o.at != "" {
+		_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+			if l, ok := n.(*ast.Link); ok && entering {
+				l.Destination = atRevision(l.Destination, o.at)
+			}
+			return ast.WalkContinue, nil
+		})
+	}
+	if err := docMD.Renderer().Render(&b, source, doc); err != nil {
 		return template.HTML(template.HTMLEscapeString(src))
 	}
 	return template.HTML(docPolicy.SanitizeBytes(b.Bytes())) //nolint:gosec // sanitized above
+}
+
+// atRevision is dest with at=rev added to its query when dest is a
+// relative link; anything else comes back as it was.
+func atRevision(dest []byte, rev string) []byte {
+	d := string(dest)
+	if d == "" || strings.HasPrefix(d, "/") || strings.HasPrefix(d, "#") {
+		return dest
+	}
+	u, err := url.Parse(d)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.Opaque != "" {
+		return dest
+	}
+	base, frag, hasFrag := strings.Cut(d, "#")
+	sep := "?"
+	if strings.Contains(base, "?") {
+		sep = "&"
+	}
+	out := base + sep + "at=" + url.QueryEscape(rev)
+	if hasFrag {
+		out += "#" + frag
+	}
+	return []byte(out)
 }
 
 // docIDs makes heading ids for RenderDoc: "doc-" and the text's lower-case
