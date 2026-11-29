@@ -84,11 +84,11 @@ func TestRunsList(t *testing.T) {
 			t.Errorf("merged run %s is before the fold", merged)
 		}
 	}
-	contains(t, b, "50 merged", `id="run-state-run-m"`, `hx-get="/p/VAQ/runs/git"`, `hx-trigger="load"`)
+	contains(t, b, "50 merged", `id="run-state-run-m"`, `hx-get="/p/VAQ/runs-state"`, `hx-trigger="load"`)
 	lacks(t, b, "Showing the newest 200.")
 
 	rec := gittest.Record(e.Deps.Git)
-	f := c.Get("/p/VAQ/runs/git")
+	f := c.Get("/p/VAQ/runs-state")
 	if f.Status != 200 {
 		t.Fatalf("%d %s", f.Status, f.Body)
 	}
@@ -100,7 +100,7 @@ func TestRunsList(t *testing.T) {
 		t.Errorf("%d merge-base, want 1 for the one pair", n)
 	}
 	rec2 := gittest.Record(e.Deps.Git)
-	c.Get("/p/VAQ/runs/git")
+	c.Get("/p/VAQ/runs-state")
 	for _, call := range rec2.Calls() {
 		switch sub := gitread.Subcommand(call); sub {
 		case "for-each-ref", "rev-parse", "remote", "config":
@@ -125,7 +125,7 @@ func TestRunsPageRunsNoGit(t *testing.T) {
 	if n := len(rec.Calls()); n != 0 {
 		t.Fatalf("the pages ran %d git commands: %v", n, rec.Calls())
 	}
-	for _, path := range []string{"/p/VAQ/runs/git", "/p/VAQ/runs/run-w/git"} {
+	for _, path := range []string{"/p/VAQ/runs-state", "/p/VAQ/runs/run-w/git"} {
 		if r := c.Get(path); r.Status != 200 {
 			t.Fatalf("%s: %d", path, r.Status)
 		}
@@ -299,4 +299,20 @@ func TestRunPageCommits(t *testing.T) {
 	b := c.Get("/p/VAQ/runs/run-m/git").Body
 	contains(t, b, "shipped (VAQ-1)", "Merged")
 	lacks(t, b, "work on run-m")
+}
+
+// A run called git is reachable: no run name collides with a route.
+func TestRunNamedGit(t *testing.T) {
+	_, c, tok, _ := runsWorld(t)
+	if r := c.API("POST", "/api/v1/projects/VAQ/runs", tok, map[string]any{"name": "git"}); r.Status != 201 {
+		t.Fatalf("%d %s", r.Status, r.Body)
+	}
+	r := c.Get("/p/VAQ/runs/git")
+	if r.Status != 200 {
+		t.Fatalf("%d %s", r.Status, r.Body)
+	}
+	contains(t, r.Body, `data-run-head`, `hx-get="/p/VAQ/runs/git/git"`)
+	if f := c.Get("/p/VAQ/runs/git/git"); f.Status != 200 {
+		t.Fatalf("fragment %d", f.Status)
+	}
 }

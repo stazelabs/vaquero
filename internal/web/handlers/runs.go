@@ -105,7 +105,7 @@ func runRows(ctx context.Context, d Deps, p gen.Project, withGit bool) (open, me
 
 // RunsList is GET /p/{key}/runs (VAQ-137, W-R19): the project's runs from
 // the database, open first, merged folded. It runs no git: the states are
-// "…" until /p/{key}/runs/git answers, or the problem says why they can't
+// "…" until /p/{key}/runs-state answers, or the problem says why they can't
 // be read.
 func RunsList(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -126,7 +126,7 @@ func RunsList(d Deps) http.HandlerFunc {
 	}
 }
 
-// RunsGit is GET /p/{key}/runs/git: every listed run's state out of band,
+// RunsGit is GET /p/{key}/runs-state: every listed run's state out of band,
 // from one read of the repo (W-R6).
 func RunsGit(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

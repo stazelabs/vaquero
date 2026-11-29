@@ -216,9 +216,9 @@ func RunsPart(v RunsView) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var6 string
-			templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.ResolveAttributeValue("/p/" + v.Project.Key + "/runs/git")
+			templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.ResolveAttributeValue("/p/" + v.Project.Key + "/runs-state")
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/templates/runs.templ`, Line: 70, Col: 60}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/templates/runs.templ`, Line: 70, Col: 62}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var6)
 			if templ_7745c5c3_Err != nil {
@@ -591,7 +591,7 @@ func runStateClass(state string, lazy bool) string {
 	return base + "border-line text-ink/80"
 }
 
-// RunsGitAnswer is GET /p/{key}/runs/git: every shown run's state out of
+// RunsGitAnswer is GET /p/{key}/runs-state: every shown run's state out of
 // band, and the problem line.
 func RunsGitAnswer(rows []RunRow, problem string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {

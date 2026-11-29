@@ -120,7 +120,8 @@ func NewRouter(d handlers.Deps) http.Handler {
 			r.Get("/board/fragment", handlers.BoardFragment(d))
 			r.Get("/list", handlers.ProjectListView(d))
 			r.Get("/runs", handlers.RunsList(d))
-			r.Get("/runs/git", handlers.RunsGit(d))
+			// The list's state fragment is off /runs/ so no run name can take it.
+			r.Get("/runs-state", handlers.RunsGit(d))
 			r.Get("/runs/{name}", handlers.RunPage(d))
 			r.Get("/runs/{name}/git", handlers.RunGit(d))
 			r.Get("/docs", handlers.Docs(d))

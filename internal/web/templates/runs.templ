@@ -67,7 +67,7 @@ templ RunsPart(v RunsView) {
 			}
 		}
 		if v.Lazy {
-			<span hidden hx-get={ "/p/" + v.Project.Key + "/runs/git" } hx-trigger="load" hx-swap="none"></span>
+			<span hidden hx-get={ "/p/" + v.Project.Key + "/runs-state" } hx-trigger="load" hx-swap="none"></span>
 		}
 	</div>
 }
@@ -143,7 +143,7 @@ func runStateClass(state string, lazy bool) string {
 	return base + "border-line text-ink/80"
 }
 
-// RunsGitAnswer is GET /p/{key}/runs/git: every shown run's state out of
+// RunsGitAnswer is GET /p/{key}/runs-state: every shown run's state out of
 // band, and the problem line.
 templ RunsGitAnswer(rows []RunRow, problem string) {
 	for _, r := range rows {
