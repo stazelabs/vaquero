@@ -313,6 +313,11 @@ window.vqDragging = false;
     if (pointerIn === el) {
       return true;
     }
+    // A menu open in it (the ticket page's "…" menu, a filter menu) would
+    // close under the owner.
+    if (el.querySelector("details[data-menu][open]")) {
+      return true;
+    }
     // A refusal shown in place (an inbox card) waits to be read: the part
     // holds while focus is in it.
     var active = document.activeElement;
@@ -352,6 +357,7 @@ window.vqDragging = false;
     setTimeout(recheck, 0); // after focus has moved to its new element
   }
   document.addEventListener("focusout", recheckSoon);
+  document.addEventListener("toggle", recheckSoon, true); // a menu closed
   document.addEventListener("input", recheckSoon);
   window.addEventListener("focus", recheckSoon);
   document.addEventListener("pointerdown", function (ev) {
@@ -1323,6 +1329,127 @@ window.vqFocusTarget = function (card) {
     var well = input.closest("[data-attach-well]");
     if (well && input.files.length > 0) { uploadAll(well, input.files, null); }
     input.value = "";
+  });
+})();
+
+// The ticket page's tabs (VAQ-173): each [data-tabs] group's panels
+// ([data-tab-panel]) become tabs under its [role=tablist], shown once the
+// group carries data-tabbed (without JavaScript every panel shows,
+// stacked). A panel opens when the address's hash names it or something in
+// it (#plan, #links, #c-{comment}), else when it holds a refused field,
+// else the group's first; choosing a tab writes its name as the hash with
+// replaceState. Arrow keys, Home and End move between a group's tabs.
+// Copy link ([data-copy-link]) copies the address without its hash.
+(function () {
+  var groups = document.querySelectorAll("[data-tabs]");
+  function tabs(g) {
+    return g.querySelectorAll('[role="tablist"] [data-tab]');
+  }
+  function show(g, name) {
+    tabs(g).forEach(function (t) {
+      var on = t.getAttribute("data-tab") === name;
+      t.setAttribute("aria-selected", on ? "true" : "false");
+      t.tabIndex = on ? 0 : -1;
+    });
+    g.querySelectorAll("[data-tab-panel]").forEach(function (p) {
+      p.hidden = p.getAttribute("data-tab-panel") !== name;
+    });
+  }
+  // panelFor is the group and panel the hash names, or null.
+  function panelFor(hash) {
+    var id = (hash || "").replace(/^#/, "");
+    if (!id) {
+      return null;
+    }
+    var el = null;
+    try {
+      el = document.getElementById(decodeURIComponent(id));
+    } catch (e) {
+      return null;
+    }
+    var p = el && el.closest("[data-tab-panel]");
+    if (!p) {
+      p = document.querySelector('[data-tab-panel="' + id.replace(/[^a-z0-9-]/g, "") + '"]');
+    }
+    return p ? { group: p.closest("[data-tabs]"), name: p.getAttribute("data-tab-panel"), el: el } : null;
+  }
+  function fromHash(scroll) {
+    var hit = panelFor(location.hash);
+    if (!hit || !hit.group) {
+      return;
+    }
+    show(hit.group, hit.name);
+    if (scroll) {
+      (hit.el || hit.group).scrollIntoView({ block: "start" });
+    }
+  }
+  groups.forEach(function (g) {
+    var first = tabs(g)[0];
+    if (!first) {
+      return;
+    }
+    var name = first.getAttribute("data-tab");
+    var bad = g.querySelector('[data-tab-panel] [aria-invalid="true"]');
+    if (bad) {
+      name = bad.closest("[data-tab-panel]").getAttribute("data-tab-panel");
+    }
+    g.setAttribute("data-tabbed", "");
+    show(g, name);
+    g.addEventListener("click", function (ev) {
+      var t = ev.target.closest ? ev.target.closest('[role="tablist"] [data-tab]') : null;
+      if (!t || !g.contains(t)) {
+        return;
+      }
+      var n = t.getAttribute("data-tab");
+      show(g, n);
+      if (window.history && window.history.replaceState) {
+        window.history.replaceState(null, "", "#" + n);
+      }
+    });
+    g.addEventListener("keydown", function (ev) {
+      var t = ev.target.closest ? ev.target.closest('[role="tablist"] [data-tab]') : null;
+      if (!t || ev.altKey || ev.ctrlKey || ev.metaKey) {
+        return;
+      }
+      var all = Array.prototype.slice.call(tabs(g));
+      var i = all.indexOf(t);
+      var next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[ev.key];
+      if (next === undefined) {
+        return;
+      }
+      ev.preventDefault();
+      var to = all[(next + all.length) % all.length];
+      to.focus();
+      to.click();
+    });
+  });
+  if (groups.length) {
+    fromHash(false);
+    // A link within the page (the newest work log line's "#work-log").
+    window.addEventListener("hashchange", function () { fromHash(true); });
+  }
+  document.addEventListener("click", function (ev) {
+    var btn = ev.target.closest ? ev.target.closest("[data-copy-link]") : null;
+    if (!btn) {
+      return;
+    }
+    var link = location.href.split("#")[0];
+    var menu = btn.closest("details[data-menu]");
+    if (menu) {
+      menu.open = false;
+    }
+    // Refused the clipboard, the notice shows the address to copy by hand.
+    function refused() {
+      window.vqToast(link, true);
+    }
+    var clip = navigator.clipboard;
+    if (!clip || !clip.writeText) {
+      refused();
+      return;
+    }
+    Promise.resolve().then(function () { return clip.writeText(link); }).then(function () {
+      window.vqToast("Link copied.", true);
+    }, refused);
   });
 })();
 

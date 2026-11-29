@@ -101,6 +101,25 @@ type TicketView struct {
 	Decisions []DecisionCardView
 	// Work is the Work this row under the header (VAQ-232).
 	Work WorkThis
+	// WorkLog is the ticket's newest work log entries (VAQ-182), newest
+	// first, at most WorkLogShown; WorkLogCount counts them all, and
+	// LatestWork, the newest, is the line above the comments (nil for none).
+	WorkLog      []WorkLogRow
+	WorkLogCount int
+	LatestWork   *WorkLogRow
+	// RefCount, LinkCount and EventCount are the References and Links tabs'
+	// and History's counts (History's lines as shown, folded).
+	RefCount, LinkCount, EventCount int
+}
+
+// WorkLogShown is how many work log entries the ticket page lists.
+const WorkLogShown = 50
+
+// WorkLogRow is one work log entry on the ticket page: its author, age,
+// first line (First, cut, for the line above the comments) and body.
+type WorkLogRow struct {
+	ID, Author, AuthorID, Ago, First string
+	Body                             template.HTML
 }
 
 // ReadinessView is whether a todo is ready, or the one reason it isn't
@@ -184,288 +203,84 @@ templ TicketFormPage(f TicketForm) {
 	}
 }
 
-// TicketPage shows one ticket: its description and fields, sub-tickets,
-// links, the comment thread and its history.
+// TicketPage shows one ticket as one document (VAQ-173): the head (title,
+// "…" menu, field bar, readiness, Work this), the document tabs, the open
+// decisions, then the conversation tabs.
 templ TicketPage(v TicketView) {
 	// The sidebar marks the ticket's project (ruling T-R2).
 	{{ setPlaceProject(ctx, v.Project.Key) }}
 	@Shell(v.Key + " " + v.Ticket.Title) {
 		<span hidden data-project={ v.Project.Key }></span>
+		@ticketHead(v)
+		@ticketDoc(v)
+		if v.Project.Workflow == 1 {
+			<div class="mt-8">
+				@ticketDecisions(v)
+			</div>
+		}
+		@ticketTalk(v)
+	}
+}
+
+// ticketHead is the page's head, one live part (ruling V-R13): the parts
+// inside it (readiness, Work this) have no data-live of their own, so one
+// change is one request. It follows session changes too, for Work this.
+templ ticketHead(v TicketView) {
+	<div id="ticket-head" hx-get={ "/t/" + v.Key } hx-trigger="vq:change" hx-select="#ticket-head" hx-swap="outerHTML" hx-disinherit="*" data-live data-live-sessions>
 		<p data-breadcrumb class="flex items-center gap-2 font-mono text-sm text-muted">
 			@ProjectIcon(IconOf(v.Project), "sm")
 			<span><a href={ templ.SafeURL("/p/" + v.Project.Key) } class="hover:text-accent">{ v.Project.Key }</a> / { v.Key }</span>
 		</p>
-		<div class="flex flex-wrap items-start justify-between gap-4">
+		<div class="mt-1 flex items-start justify-between gap-3">
 			<h1 class={ h1Class + " min-w-0 wrap-anywhere" }>{ v.Ticket.Title }</h1>
-			<a href={ templ.SafeURL("/t/" + v.Key + "/edit") } class={ btnSecondary + " gap-1.5" }>
-				@Icon("edit")
-				Edit ticket
-			</a>
-		</div>
-		@WorkThisRow(v.Key, v.Work)
-		<div class="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-3">
-			<div class="space-y-10 lg:col-span-2">
-				<section>
-					<h2 class={ h2IconClass + " mb-2" }>
-						@Icon("description")
-						Description
-					</h2>
-					if v.Body == "" {
-						<p class="text-sm text-muted">No description.</p>
-					} else {
-						<div class={ proseClass }>
-							@templ.Raw(string(v.Body))
-						</div>
-					}
-				</section>
-				@planSection(v.Key, v.Plan)
-				<section>
-					<div class="flex items-center justify-between">
-						<h2 class={ h2IconClass }>
-							@Icon("sub-tickets")
-							Sub-tickets
-						</h2>
-						<a href={ templ.SafeURL("/p/" + v.Project.Key + "/new?parent=" + v.Key) } class={ btnLink }>New sub-ticket</a>
-					</div>
-					if len(v.Subs) == 0 {
-						<p class="mt-2 text-sm text-muted">No sub-tickets.</p>
-					}
-					<ul class="mt-2 space-y-1">
-						for _, s := range v.Subs {
-							<li class="text-sm">
-								@refLink(s)
-							</li>
-						}
-					</ul>
-				</section>
-				<section>
-					<h2 class={ h2IconClass }>
-						@Icon("link")
-						Links
-					</h2>
-					for _, g := range v.Links {
-						<h3 class="mt-3 text-sm font-medium text-ink">{ g.Label }</h3>
-						<ul class="mt-1 space-y-1">
-							for _, l := range g.Items {
-								<li class="flex items-center gap-3 text-sm">
-									@refLink(l)
-									<form method="post" action={ templ.SafeURL("/t/" + v.Key + "/links/" + l.ID + "/delete") }>
-										<button type="submit" class="text-xs text-muted hover:text-danger" aria-label={ "Remove link to " + l.Key }>Remove</button>
-									</form>
-								</li>
-							}
-						</ul>
-					}
-					if len(v.Links) == 0 {
-						// Most tickets have no links: the form folds behind one
-						// button until it's wanted (or a link was refused).
-						<details data-link-add open?={ v.LinkErr != "" } class="mt-3 group">
-							<summary class={ btnSecondary + " w-fit cursor-pointer list-none gap-1.5 group-open:hidden [&::-webkit-details-marker]:hidden" }>
-								@Icon("plus")
-								Add link
-							</summary>
-							@linkForm(v)
-						</details>
-					} else {
-						@linkForm(v)
-					}
-				</section>
-				if len(v.References) > 0 {
-					<section id="references">
-						<h2 class={ h2IconClass }>
-							@Icon("article")
-							References
-						</h2>
-						<ul class="mt-2 space-y-1">
-							for _, r := range v.References {
-								<li class="flex items-start gap-3 text-sm">
-									<span class="min-w-0 break-words">
-										<span class="text-xs text-muted">{ r.Kind }</span>
-										if r.External {
-											<a href={ templ.SafeURL(r.Href) } target="_blank" rel="noopener noreferrer" class="break-all hover:text-accent">{ r.Title } @IconClass("external", "inline h-3 w-3 shrink-0")</a>
-										} else {
-											<a href={ templ.SafeURL(r.Href) } class="break-all hover:text-accent">{ r.Title }</a>
-										}
-										if r.Anchor != "" {
-											<span class="font-mono text-xs text-muted">#{ r.Anchor }</span>
-										}
-									</span>
-									<form method="post" action={ templ.SafeURL("/t/" + v.Key + "/refs/" + r.ID + "/delete") } data-confirm="Remove this reference?">
-										<button type="submit" class="text-xs text-muted hover:text-danger" aria-label={ "Remove reference " + r.Title }>Remove</button>
-									</form>
-								</li>
-							}
-						</ul>
-					</section>
-				}
-				@CommitsSection(v.Commits)
-				<section id="attachments" hx-get={ "/t/" + v.Key } hx-trigger="vq:change" hx-select="#attachments" hx-swap="outerHTML" data-live>
-					<h2 class={ h2IconClass }>
-						@Icon("attachment")
-						Attachments
-					</h2>
-					if len(v.Attachments) == 0 {
-						<p class="mt-2 text-sm text-muted">No attachments.</p>
-					}
-					if hasImages(v.Attachments) {
-						<ul data-gallery class="mt-2 flex flex-wrap gap-3">
-							for _, a := range v.Attachments {
-								if a.Image {
-									<li class="w-24 min-w-0">
-										<a
-											href={ templ.SafeURL(a.URL) }
-											target="_blank"
-											rel="noopener"
-											class="block size-24 overflow-hidden rounded-md bg-paper-alt ring-1 ring-line hover:ring-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-											title={ a.Name + " · " + a.Size + " · " + a.By + " · " + a.Ago }
-										>
-											<img src={ a.Thumb } alt={ a.Name } width="96" height="96" loading="lazy" class="size-24 object-cover"/>
-										</a>
-										<p class="mt-1 truncate text-xs text-ink" title={ a.Name }>{ a.Name }</p>
-										<div class="flex items-center gap-2 text-xs text-muted">
-											<span>{ a.Size }</span>
-											if a.CanDelete {
-												<form method="post" action={ templ.SafeURL("/t/" + v.Key + "/attachments/" + a.ID + "/delete") } data-confirm={ removeQuestion(a.Name) }>
-													<button type="submit" class="text-xs text-muted hover:text-danger" aria-label={ "Remove " + a.Name }>Remove</button>
-												</form>
-											}
-										</div>
-									</li>
-								}
-							}
-						</ul>
-					}
-					if hasFiles(v.Attachments) {
-						<ul class="mt-2 space-y-1">
-							for _, a := range v.Attachments {
-								if !a.Image {
-									<li class="flex flex-wrap items-center gap-x-3 text-sm">
-										<a href={ templ.SafeURL(a.URL) } class="break-all text-accent hover:underline">{ a.Name }</a>
-										<span class="text-xs text-muted">{ a.Size } · { a.By } · { a.Ago }</span>
-										if a.CanDelete {
-											<form method="post" action={ templ.SafeURL("/t/" + v.Key + "/attachments/" + a.ID + "/delete") } data-confirm={ removeQuestion(a.Name) }>
-												<button type="submit" class="text-xs text-muted hover:text-danger" aria-label={ "Remove " + a.Name }>Remove</button>
-											</form>
-										}
-									</li>
-								}
-							}
-						</ul>
-					}
-					<div
-						data-attach-well
-						{ attachAttrs(v.Key)... }
-						class="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-line px-4 py-4 text-sm text-muted data-[over]:border-accent data-[over]:bg-accent/10"
-					>
-						<span>Drop files here, paste into a text box, or</span>
-						<input type="file" multiple hidden data-attach-input tabindex="-1" aria-label="Files to attach"/>
-						<button type="button" data-attach-choose class={ btnSecondary + " gap-1.5" }>
-							@Icon("attachment")
-							Choose files
-						</button>
-					</div>
-				</section>
-				if v.Project.Workflow == 1 {
-					@ticketDecisions(v)
-				}
-				<section id="comments">
-					<h2 class={ h2IconClass }>
-						@Icon("comment")
-						Comments
-					</h2>
-					if len(v.Comments) == 0 {
-						<p class="mt-2 text-sm text-muted">No comments yet.</p>
-					}
-					<ul class="mt-3 space-y-4">
-						for _, c := range v.Comments {
-							@commentItem(v.Key, c)
-						}
-					</ul>
-					<form method="post" action={ templ.SafeURL("/t/" + v.Key + "/comments") } class="mt-4 space-y-3">
-						@TextArea(InputProps{Name: "body", Label: "Add a comment", Value: v.CommentBody, Rows: 4, Placeholder: "Markdown works here.", Error: v.CommentErr, Attrs: attachAttrs(v.Key), Markdown: true})
-						<button type="submit" class={ btnPrimary }>Add comment</button>
-					</form>
-				</section>
-				<section>
-					<h2 class={ h2IconClass }>
-						@Icon("history")
-						History
-					</h2>
-					<ul class="mt-2 space-y-1">
-						for _, e := range v.Events {
-							@EventLine(e)
-						}
-					</ul>
-				</section>
+			<div class="flex shrink-0 items-center gap-2">
+				<a href={ templ.SafeURL("/t/" + v.Key + "/edit") } class={ btnSecondary + " gap-1.5" }>
+					@Icon("edit")
+					Edit ticket
+				</a>
+				@ticketMenu(v)
 			</div>
-			<aside class={ panelClass + " h-fit space-y-3 text-sm" }>
-				@iconField("Status", v.Status.Name, CategoryIcon(v.Status.Category), categoryTint(v.Status.Category))
-				@iconField("Priority", PriorityLabel(v.Ticket.Priority), PriorityIcon(v.Ticket.Priority), "text-muted")
-				if v.AssigneeID != "" {
-					<div data-assignee={ v.Assignee }>
-						<p class={ labelClass }>Assignee</p>
-						<p class="flex items-center gap-1.5 text-ink">
-							@Avatar(ActorOf(ctx, v.AssigneeID, v.Assignee), "sm")
-							{ v.Assignee }
-							if v.AssigneeIsAgent {
-								<span class="text-accent" title="Agent">
-									@IconClass("agent", "h-3.5 w-3.5")
-								</span>
-							}
-						</p>
-					</div>
-				} else {
-					@iconField("Assignee", "Unassigned", "person", "text-muted")
-				}
-				@iconField("Milestone", orNone(v.Milestone, "None"), "milestone", "text-muted")
-				<div>
-					<p class={ labelClass }>Parent</p>
-					if v.Parent != nil {
-						@refLink(*v.Parent)
-					} else {
-						<p class="text-muted">None</p>
-					}
-				</div>
-				if v.Project.Workflow == 1 {
-					<div data-tier>
-						<p class={ labelClass }>Tier</p>
-						<p class={ templ.KV("text-muted", v.Ticket.Tier == "") }>{ TierLabel(v.Ticket.Tier) }</p>
-						if v.Ticket.Model != "" {
-							<p class="font-mono text-xs text-muted">{ v.Ticket.Model }</p>
-						}
-					</div>
-				}
-				if v.Readiness != nil {
-					@readinessBlock(v.Key, v.Readiness)
-				}
-				<div>
-					<p class={ labelClass }>Tags</p>
-					if len(v.Tags) == 0 {
-						<p class="text-muted">None</p>
-					}
-					<p class="flex flex-wrap gap-1">
-						for _, t := range v.Tags {
-							<span class="rounded-full bg-accent/10 px-2 text-xs text-ink/80">{ t }</span>
-						}
-					</p>
-				</div>
-				@moveToProject(v)
-			</aside>
 		</div>
-	}
+		@fieldBar(v)
+		// The lifecycle strip (VAQ-174, Task 6) goes here, under the field
+		// bar: #ticket-strip, holding #readiness in its Plan cell.
+		if v.Readiness != nil {
+			<div class="mt-3 text-sm">
+				@readinessBlock(v.Key, v.Readiness)
+			</div>
+		}
+		@WorkThisRow(v.Key, v.Work)
+	</div>
+}
+
+// ticketMenu is the "…" menu right of the title: Copy link (app.js copies
+// the address without its hash) and Move to project.
+templ ticketMenu(v TicketView) {
+	<details data-menu="ticket-more" class="relative">
+		<summary aria-label="More actions" class="inline-flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-sm border border-line bg-paper text-ink hover:border-accent max-sm:h-10.5 max-sm:w-10.5 [&::-webkit-details-marker]:hidden">
+			@Icon("more")
+		</summary>
+		<div class="absolute right-0 z-30 mt-1 w-72 rounded-md border border-line bg-paper p-1 shadow-lg">
+			<button type="button" data-copy-link class={ menuItemClass(false) + " flex w-full items-center gap-1.5 text-left" }>
+				@Icon("link")
+				Copy link
+			</button>
+			@moveToProject(v)
+		</div>
+	</details>
 }
 
 // moveToProject is the ticket's move to another project, behind the
-// confirm dialog. A sub-ticket moves only with its parent, so its page
+// confirm dialog. A sub-ticket moves only with its parent, so its menu
 // says so instead.
 templ moveToProject(v TicketView) {
 	if v.Parent != nil {
-		<div data-move-project class="border-t border-line pt-3">
+		<div data-move-project class="mt-1 border-t border-line px-2 pt-2 pb-1 text-sm">
 			<p class={ labelClass }>Move to project</p>
 			<p class="text-muted">Move its parent, or detach it first.</p>
 		</div>
 	} else if len(v.MoveTargets) > 0 {
-		<form method="post" action={ templ.SafeURL("/t/" + v.Key + "/move-to") } data-move-project data-confirm={ moveQuestion(v) } class="space-y-2 border-t border-line pt-3">
+		<form method="post" action={ templ.SafeURL("/t/" + v.Key + "/move-to") } data-move-project data-confirm={ moveQuestion(v) } class="mt-1 space-y-2 border-t border-line px-2 pt-2 pb-1">
 			@Select(SelectProps{Name: "project", Label: "Move to project", Options: v.MoveTargets})
 			<button type="submit" class={ btnSecondary + " gap-1.5" }>
 				@Icon("moved")
@@ -475,23 +290,402 @@ templ moveToProject(v TicketView) {
 	}
 }
 
-// planSection is the ticket's plan, read-only: the current revision and,
-// folded, its changes from the one before. The live wrapper is always
-// there, so a plan written elsewhere appears; empty, it is hidden and adds
-// no gap.
-templ planSection(key string, p *PlanView) {
-	<section id="plan" hx-get={ "/t/" + key } hx-trigger="vq:change" hx-select="#plan" hx-swap="outerHTML" data-live class="empty:hidden">
-		if p != nil {
-			@planBody(*p)
+// fieldBar is the ticket's fields under the title (VAQ-173), each a small
+// label above a chip, in order: Status, Priority, Assignee, Parent,
+// Milestone, Tags, then Tier with the workflow on. Read-only for now; an
+// unset field is a dashed "+ {Field}" chip. It wraps, labels kept.
+templ fieldBar(v TicketView) {
+	<dl data-field-bar class="mt-3 flex flex-wrap items-start gap-x-4 gap-y-2">
+		@barField("status", "Status") {
+			<span class={ fieldChip + " border-accent font-semibold text-accent" }>
+				@IconClass(CategoryIcon(v.Status.Category), "h-3.5 w-3.5 shrink-0")
+				{ v.Status.Name }
+			</span>
 		}
+		@barField("priority", "Priority") {
+			if v.Ticket.Priority == 0 {
+				@unsetChip("Priority")
+			} else {
+				<span class={ fieldChip + " border-line text-ink" }>
+					<span class="text-muted">
+						@IconClass(PriorityIcon(v.Ticket.Priority), "h-3.5 w-3.5 shrink-0")
+					</span>
+					{ PriorityLabel(v.Ticket.Priority) }
+				</span>
+			}
+		}
+		@barField("assignee", "Assignee") {
+			if v.AssigneeID != "" {
+				<span data-assignee={ v.Assignee } class={ fieldChip + " border-line text-ink" }>
+					@Avatar(ActorOf(ctx, v.AssigneeID, v.Assignee), "sm")
+					{ v.Assignee }
+					if v.AssigneeIsAgent {
+						<span class="text-accent" title="Agent">
+							@IconClass("agent", "h-3.5 w-3.5")
+						</span>
+					}
+				</span>
+			} else {
+				@unsetChip("Assignee")
+			}
+		}
+		@barField("parent", "Parent") {
+			if v.Parent != nil {
+				<a href={ templ.SafeURL("/t/" + v.Parent.Key) } title={ v.Parent.Title } class={ fieldChip + " border-line font-mono text-ink hover:border-accent hover:text-accent" }>{ v.Parent.Key }</a>
+			} else {
+				@unsetChip("Parent")
+			}
+		}
+		@barField("milestone", "Milestone") {
+			if v.Milestone != "" {
+				<span class={ fieldChip + " border-line text-ink" }>
+					<span class="text-muted">
+						@IconClass("milestone", "h-3.5 w-3.5 shrink-0")
+					</span>
+					{ v.Milestone }
+				</span>
+			} else {
+				@unsetChip("Milestone")
+			}
+		}
+		@barField("tags", "Tags") {
+			if len(v.Tags) == 0 {
+				@unsetChip("Tags")
+			} else {
+				<span class="flex flex-wrap gap-1">
+					for _, t := range v.Tags {
+						<span class={ fieldChip + " border-line text-ink/80" }>{ t }</span>
+					}
+				</span>
+			}
+		}
+		if v.Project.Workflow == 1 {
+			<div data-field="tier" data-tier class="min-w-0">
+				<dt class={ fieldLabel }>Tier</dt>
+				<dd>
+					if v.Ticket.Tier == "" {
+						@unsetChip("Tier")
+					} else {
+						<span class={ fieldChip + " border-line text-ink" }>{ TierLabel(v.Ticket.Tier) }</span>
+					}
+					if v.Ticket.Model != "" {
+						<p class="mt-0.5 font-mono text-xs text-muted">{ v.Ticket.Model }</p>
+					}
+				</dd>
+			</div>
+		}
+	</dl>
+	<span hidden data-field-bar-end></span>
+}
+
+// barField is one field of the bar: its label above its chip.
+templ barField(name, label string) {
+	<div data-field={ name } class="min-w-0">
+		<dt class={ fieldLabel }>{ label }</dt>
+		<dd>
+			{ children... }
+		</dd>
+	</div>
+}
+
+// unsetChip is an unset field: "+ Milestone", dashed.
+templ unsetChip(label string) {
+	<span class={ fieldChip + " border-dashed border-line text-muted" }>{ "+ " + label }</span>
+}
+
+// ticketDoc is the document tabs (VAQ-173): Description (the text, the
+// sub-tickets, the attachments), Plan, References (and the commits) and
+// Links. Without JavaScript every panel shows, stacked under its heading;
+// app.js makes them tabs, opened by the address's hash.
+templ ticketDoc(v TicketView) {
+	<div id="ticket-doc" data-tabs="doc" class="group/tabs mt-6">
+		<div role="tablist" aria-label="Document" class={ tablistClass }>
+			@tabButton("description", "description", "Description", "", true)
+			@tabButton("plan", "plan-tab", "Plan", planCount(v.Plan), false)
+			@tabButton("references", "references", "References", count(v.RefCount), false)
+			@tabButton("links", "links", "Links", count(v.LinkCount), false)
+		</div>
+		<section id="description" data-tab-panel="description" role="tabpanel" aria-labelledby="tab-description" class={ tabPanelClass }>
+			@panelHeading("Description")
+			if v.Body == "" {
+				<p class="text-sm text-muted">No description.</p>
+			} else {
+				<div class={ proseClass }>
+					@templ.Raw(string(v.Body))
+				</div>
+			}
+			<div data-sub-tickets class="mt-6">
+				<div class="flex items-center justify-between">
+					<h3 class="flex items-center gap-1.5 text-sm font-semibold text-ink">
+						@Icon("sub-tickets")
+						Sub-tickets
+					</h3>
+					<a href={ templ.SafeURL("/p/" + v.Project.Key + "/new?parent=" + v.Key) } class={ btnLink }>New sub-ticket</a>
+				</div>
+				if len(v.Subs) == 0 {
+					<p class="mt-1 text-sm text-muted">No sub-tickets.</p>
+				} else {
+					<ul class="mt-1">
+						for _, s := range v.Subs {
+							<li class="flex h-row min-w-0 items-center gap-2 border-b border-line text-sm">
+								@refLink(s)
+							</li>
+						}
+					</ul>
+				}
+			</div>
+			<div class="mt-6">
+				@attachmentsSection(v)
+			</div>
+		</section>
+		<section id="plan-tab" data-tab-panel="plan" role="tabpanel" aria-labelledby="tab-plan" class={ tabPanelClass }>
+			@panelHeading(planTitle(v.Plan))
+			@planSection(v.Key, v.Plan)
+		</section>
+		<section id="references" data-tab-panel="references" role="tabpanel" aria-labelledby="tab-references" class={ tabPanelClass }>
+			@panelHeading("References")
+			if len(v.References) == 0 {
+				<p class="text-sm text-muted">No references yet.</p>
+			} else {
+				<ul class="space-y-1">
+					for _, r := range v.References {
+						<li class="flex items-start gap-3 text-sm">
+							<span class="min-w-0 break-words">
+								<span class="text-xs text-muted">{ r.Kind }</span>
+								if r.External {
+									<a href={ templ.SafeURL(r.Href) } target="_blank" rel="noopener noreferrer" class="break-all hover:text-accent">{ r.Title } @IconClass("external", "inline h-3 w-3 shrink-0")</a>
+								} else {
+									<a href={ templ.SafeURL(r.Href) } class="break-all hover:text-accent">{ r.Title }</a>
+								}
+								if r.Anchor != "" {
+									<span class="font-mono text-xs text-muted">#{ r.Anchor }</span>
+								}
+							</span>
+							<form method="post" action={ templ.SafeURL("/t/" + v.Key + "/refs/" + r.ID + "/delete") } data-confirm="Remove this reference?">
+								<button type="submit" class="text-xs text-muted hover:text-danger" aria-label={ "Remove reference " + r.Title }>Remove</button>
+							</form>
+						</li>
+					}
+				</ul>
+			}
+			<div class="mt-6">
+				@CommitsSection(v.Commits)
+			</div>
+		</section>
+		<section id="links" data-tab-panel="links" role="tabpanel" aria-labelledby="tab-links" class={ tabPanelClass }>
+			@panelHeading("Links")
+			for _, g := range v.Links {
+				<h3 class="mt-3 text-sm font-medium text-ink first:mt-0">{ g.Label }</h3>
+				<ul class="mt-1 space-y-1">
+					for _, l := range g.Items {
+						<li class="flex items-center gap-3 text-sm">
+							@refLink(l)
+							<form method="post" action={ templ.SafeURL("/t/" + v.Key + "/links/" + l.ID + "/delete") }>
+								<button type="submit" class="text-xs text-muted hover:text-danger" aria-label={ "Remove link to " + l.Key }>Remove</button>
+							</form>
+						</li>
+					}
+				</ul>
+			}
+			if len(v.Links) == 0 {
+				<p class="text-sm text-muted">No links yet.</p>
+				// Most tickets have no links: the form folds behind one
+				// button until it's wanted (or a link was refused).
+				<details data-link-add open?={ v.LinkErr != "" } class="mt-3 group">
+					<summary class={ btnSecondary + " w-fit cursor-pointer list-none gap-1.5 group-open:hidden [&::-webkit-details-marker]:hidden" }>
+						@Icon("plus")
+						Add link
+					</summary>
+					@linkForm(v)
+				</details>
+			} else {
+				@linkForm(v)
+			}
+		</section>
+		<span hidden data-tab-group-end></span>
+	</div>
+}
+
+// ticketTalk is the conversation tabs: Comments (the default, with the
+// newest work log entry above them and the comment box at the bottom),
+// Work log (VAQ-182) and History.
+templ ticketTalk(v TicketView) {
+	<div id="ticket-talk" data-tabs="talk" class="group/tabs mt-8">
+		<div role="tablist" aria-label="Conversation" class={ tablistClass }>
+			@tabButton("comments", "comments", "Comments", count(len(v.Comments)), true)
+			@tabButton("work-log", "work-log", "Work log", count(v.WorkLogCount), false)
+			@tabButton("history", "history", "History", count(v.EventCount), false)
+		</div>
+		<section id="comments" data-tab-panel="comments" role="tabpanel" aria-labelledby="tab-comments" class={ tabPanelClass }>
+			@panelHeading("Comments")
+			if w := v.LatestWork; w != nil {
+				<a data-latest-work href="#work-log" class="mb-3 flex h-row min-w-0 items-center gap-1.5 border-b border-line text-sm text-muted hover:text-accent">
+					@Avatar(ActorOf(ctx, w.AuthorID, w.Author), "sm")
+					<span class="shrink-0 font-medium text-ink">{ w.Author }</span>
+					<span class="shrink-0 text-xs">{ w.Ago }</span>
+					<span class="min-w-0 flex-1 truncate text-ink/80">{ w.First }</span>
+					<span class="ml-auto flex shrink-0 items-center gap-1 text-xs">
+						Work log
+						@IconClass("forward", "h-3 w-3")
+					</span>
+				</a>
+			}
+			if len(v.Comments) == 0 {
+				<p class="text-sm text-muted">No comments yet.</p>
+			}
+			<ul class="space-y-4">
+				for _, c := range v.Comments {
+					@commentItem(v.Key, c)
+				}
+			</ul>
+			<form method="post" action={ templ.SafeURL("/t/" + v.Key + "/comments") } class="mt-4 space-y-3">
+				@TextArea(InputProps{Name: "body", Label: "Add a comment", Value: v.CommentBody, Rows: 4, Placeholder: "Markdown works here.", Error: v.CommentErr, Attrs: attachAttrs(v.Key), Markdown: true})
+				<button type="submit" class={ btnPrimary }>Add comment</button>
+			</form>
+		</section>
+		<section id="work-log" data-tab-panel="work-log" role="tabpanel" aria-labelledby="tab-work-log" class={ tabPanelClass }>
+			@panelHeading("Work log")
+			if len(v.WorkLog) == 0 {
+				<p class="text-sm text-muted">No work logged yet.</p>
+			} else {
+				<ul class="space-y-4">
+					for _, w := range v.WorkLog {
+						<li id={ "w-" + w.ID } data-work-entry class="border-b border-line pb-3">
+							<p class="flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
+								@Avatar(ActorOf(ctx, w.AuthorID, w.Author), "sm")
+								<span class="font-medium text-ink">{ w.Author }</span> · { w.Ago }
+							</p>
+							<div class={ "mt-1 " + proseClass }>
+								@templ.Raw(string(w.Body))
+							</div>
+						</li>
+					}
+				</ul>
+				if v.WorkLogCount > len(v.WorkLog) {
+					<p class="mt-2 text-xs text-muted">{ "Showing the newest " + strconv.Itoa(len(v.WorkLog)) + "." }</p>
+				}
+			}
+		</section>
+		<section id="history" data-tab-panel="history" role="tabpanel" aria-labelledby="tab-history" class={ tabPanelClass }>
+			@panelHeading("History")
+			<ul class="space-y-1">
+				for _, e := range v.Events {
+					@EventLine(e)
+				}
+			</ul>
+		</section>
+		<span hidden data-tab-group-end></span>
+	</div>
+}
+
+// tabButton is one tab: its name and, when it has something, its count.
+// The first of a group is selected until app.js reads the address.
+templ tabButton(name, panelID, label, n string, selected bool) {
+	<button
+		type="button"
+		role="tab"
+		id={ "tab-" + name }
+		data-tab={ name }
+		aria-controls={ panelID }
+		aria-selected={ strconv.FormatBool(selected) }
+		class="-mb-px inline-flex h-8 shrink-0 items-center gap-1.5 border-b-2 border-transparent px-2 text-sm text-muted hover:text-ink aria-selected:border-accent aria-selected:font-semibold aria-selected:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+	>
+		{ label }
+		if n != "" {
+			<span class="font-mono text-xs">{ n }</span>
+		}
+	</button>
+}
+
+// panelHeading is a panel's heading, shown only without the tabs.
+templ panelHeading(label string) {
+	<h2 class={ h2Class + " mb-2 group-data-[tabbed]/tabs:sr-only" }>{ label }</h2>
+}
+
+// attachmentsSection is the ticket's files, a live part of its own.
+templ attachmentsSection(v TicketView) {
+	<section id="attachments" hx-get={ "/t/" + v.Key } hx-trigger="vq:change" hx-select="#attachments" hx-swap="outerHTML" data-live>
+		<h3 class="flex items-center gap-1.5 text-sm font-semibold text-ink">
+			@Icon("attachment")
+			Attachments
+		</h3>
+		if len(v.Attachments) == 0 {
+			<p class="mt-1 text-sm text-muted">No attachments.</p>
+		}
+		if hasImages(v.Attachments) {
+			<ul data-gallery class="mt-2 flex flex-wrap gap-3">
+				for _, a := range v.Attachments {
+					if a.Image {
+						<li class="w-24 min-w-0">
+							<a
+								href={ templ.SafeURL(a.URL) }
+								target="_blank"
+								rel="noopener"
+								class="block size-24 overflow-hidden rounded-md bg-paper-alt ring-1 ring-line hover:ring-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+								title={ a.Name + " · " + a.Size + " · " + a.By + " · " + a.Ago }
+							>
+								<img src={ a.Thumb } alt={ a.Name } width="96" height="96" loading="lazy" class="size-24 object-cover"/>
+							</a>
+							<p class="mt-1 truncate text-xs text-ink" title={ a.Name }>{ a.Name }</p>
+							<div class="flex items-center gap-2 text-xs text-muted">
+								<span>{ a.Size }</span>
+								if a.CanDelete {
+									<form method="post" action={ templ.SafeURL("/t/" + v.Key + "/attachments/" + a.ID + "/delete") } data-confirm={ removeQuestion(a.Name) }>
+										<button type="submit" class="text-xs text-muted hover:text-danger" aria-label={ "Remove " + a.Name }>Remove</button>
+									</form>
+								}
+							</div>
+						</li>
+					}
+				}
+			</ul>
+		}
+		if hasFiles(v.Attachments) {
+			<ul class="mt-2 space-y-1">
+				for _, a := range v.Attachments {
+					if !a.Image {
+						<li class="flex flex-wrap items-center gap-x-3 text-sm">
+							<a href={ templ.SafeURL(a.URL) } class="break-all text-accent hover:underline">{ a.Name }</a>
+							<span class="text-xs text-muted">{ a.Size } · { a.By } · { a.Ago }</span>
+							if a.CanDelete {
+								<form method="post" action={ templ.SafeURL("/t/" + v.Key + "/attachments/" + a.ID + "/delete") } data-confirm={ removeQuestion(a.Name) }>
+									<button type="submit" class="text-xs text-muted hover:text-danger" aria-label={ "Remove " + a.Name }>Remove</button>
+								</form>
+							}
+						</li>
+					}
+				}
+			</ul>
+		}
+		<div
+			data-attach-well
+			{ attachAttrs(v.Key)... }
+			class="mt-3 flex flex-wrap items-center gap-3 rounded-sm border border-dashed border-line px-4 py-4 text-sm text-muted data-[over]:border-accent data-[over]:bg-accent/10"
+		>
+			<span>Drop files here, paste into a text box, or</span>
+			<input type="file" multiple hidden data-attach-input tabindex="-1" aria-label="Files to attach"/>
+			<button type="button" data-attach-choose class={ btnSecondary + " gap-1.5" }>
+				@Icon("attachment")
+				Choose files
+			</button>
+		</div>
 	</section>
 }
 
+// planSection is the ticket's plan, read-only: the current revision and,
+// folded, its changes from the one before; "No plan yet." without one.
+// It is live, so a plan written elsewhere appears.
+templ planSection(key string, p *PlanView) {
+	<div id="plan" hx-get={ "/t/" + key } hx-trigger="vq:change" hx-select="#plan" hx-swap="outerHTML" data-live>
+		if p != nil {
+			@planBody(*p)
+		} else {
+			<p class="text-sm text-muted">No plan yet.</p>
+		}
+	</div>
+}
+
 templ planBody(p PlanView) {
-	<h2 class={ h2IconClass + " mb-1" }>
-		@Icon("plan")
-		Plan
-	</h2>
 	<p class="mb-2 text-xs text-muted">Revision { strconv.FormatInt(p.Revision, 10) } · { p.By } · { p.Ago }</p>
 	<div class={ proseClass }>
 		@templ.Raw(string(p.Body))
@@ -556,10 +750,11 @@ templ ticketDecisions(v TicketView) {
 	</div>
 }
 
-// readinessBlock is live like the plan: a plan, an edit or an answer made
-// elsewhere changes what it says without a reload.
+// readinessBlock is inside #ticket-head, which refreshes it (ruling V-R13):
+// a plan, an edit or an answer made elsewhere changes what it says without
+// a reload.
 templ readinessBlock(key string, r *ReadinessView) {
-	<div data-readiness id="readiness" hx-get={ "/t/" + key } hx-trigger="vq:change" hx-select="#readiness" hx-swap="outerHTML" data-live>
+	<div data-readiness id="readiness">
 		if r.Todo {
 			<p class={ labelClass }>Readiness</p>
 		} else {
@@ -585,26 +780,6 @@ templ readinessBlock(key string, r *ReadinessView) {
 				<button type="submit" class={ btnSecondary }>Ask again</button>
 			</form>
 		}
-	</div>
-}
-
-// iconField is a side-panel field whose value has a glyph.
-templ iconField(label, value, icon, tint string) {
-	<div>
-		<p class={ labelClass }>{ label }</p>
-		<p class="flex items-center gap-1.5 text-ink">
-			<span class={ tint }>
-				@Icon(icon)
-			</span>
-			{ value }
-		</p>
-	</div>
-}
-
-templ field(label, value string) {
-	<div>
-		<p class={ labelClass }>{ label }</p>
-		<p class="text-ink">{ value }</p>
 	</div>
 }
 

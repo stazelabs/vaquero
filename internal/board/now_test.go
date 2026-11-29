@@ -351,9 +351,10 @@ func TestNowFixedReads(t *testing.T) {
 	if one != six {
 		t.Fatalf("%d queries for 1 session, %d for 6", one, six)
 	}
-	// Sessions, claims, decisions, repo projects, last events.
-	if six > 5 {
-		t.Fatalf("%d queries, want at most 5", six)
+	// Sessions, claims, decisions, repo projects, last events, last work
+	// log entries.
+	if six > 6 {
+		t.Fatalf("%d queries, want at most 6", six)
 	}
 }
 
@@ -371,5 +372,40 @@ func TestNowLeavesOutLapsed(t *testing.T) {
 	_ = gone
 	if got := nowNames(e.loadNow(t)); !reflect.DeepEqual(got, []string{"kept"}) {
 		t.Fatalf("Now lists %v, want only kept", got)
+	}
+}
+
+// Line 2 (V-R11): the session's newest work log entry stands in for its
+// doing line when the entry is newer than the session's last change; an
+// older entry leaves the doing line.
+func TestNowLineTwoPrefersNewerWorkLog(t *testing.T) {
+	e := newEnv(t)
+	s := e.session(t, "claude", core.SessionInput{})
+	tk := e.ticket(t, core.TicketInput{Title: "Work"})
+	doing := func(text string) {
+		e.touch(t, s, core.SessionState{Doing: &text})
+	}
+	logWork := func(body string) {
+		if _, err := e.c.AddWorkLog(core.WithOrigin(ctx, core.Origin{SessionID: s.ID}), s.ActorID, tk.ID, body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	doing("reading the spec")
+	if line := byName(e.loadNow(t))["claude"].DoingLine(); line != "reading the spec" {
+		t.Fatalf("no entry: line 2 reads %q, want the doing line", line)
+	}
+	e.pass(t, time.Minute, s)
+	logWork("e2e green, opening for review\n\nThe rest of the entry.")
+	got := byName(e.loadNow(t))["claude"]
+	if got.LastWork == nil || got.LastWork.Text != "e2e green, opening for review" {
+		t.Fatalf("LastWork = %+v, want the entry's first line", got.LastWork)
+	}
+	if line := got.DoingLine(); line != "e2e green, opening for review" {
+		t.Fatalf("a newer entry: line 2 reads %q, want the entry", line)
+	}
+	e.pass(t, time.Minute, s)
+	doing("writing the docs")
+	if line := byName(e.loadNow(t))["claude"].DoingLine(); line != "writing the docs" {
+		t.Fatalf("an older entry: line 2 reads %q, want the doing line", line)
 	}
 }

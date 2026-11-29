@@ -52,7 +52,7 @@ func TestLinkFormFoldsWithoutLinks(t *testing.T) {
 	linkTickets(t, e)
 	c := e.Client()
 	page := c.Get("/t/VAQ-1").Body
-	links := page[strings.Index(page, "Links</h2>"):strings.Index(page, `id="attachments"`)]
+	links := panel(t, page, "links")
 	if !regexp.MustCompile(`(?s)<details[^>]*data-link-add[^>]*>\s*<summary[^>]*>.*Add link.*</summary>.*<form method="post" action="/t/VAQ-1/links"`).MatchString(links) {
 		t.Fatalf("no folded form:\n%s", links)
 	}

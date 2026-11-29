@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/stazelabs/vaquero/internal/core"
@@ -60,6 +61,38 @@ type NowSession struct {
 	DecisionID, DecisionKind, DecisionSubject string
 	// Last is the session's newest event, nil for none.
 	Last *NowEvent
+	// ChangedAt is the session's last change (a doing line, a wait, its
+	// branch); LastWork is its newest work log entry, nil for none.
+	ChangedAt time.Time
+	LastWork  *NowWork
+}
+
+// NowWork is a session's newest work log entry: its first line, cut to
+// core.MaxSessionDoing characters, and when it was written.
+type NowWork struct {
+	Text string
+	At   time.Time
+}
+
+// DoingLine is what the session says it is doing (V-R11): its newest work
+// log entry when that is newer than the session's last change, else its
+// doing line.
+func (s NowSession) DoingLine() string {
+	if s.LastWork != nil && s.LastWork.At.After(s.ChangedAt) {
+		return s.LastWork.Text
+	}
+	return s.Doing
+}
+
+// FirstLine is the first non-blank line of a Markdown text, trimmed and cut
+// to n characters: a work log entry in one line.
+func FirstLine(text string, n int) string {
+	for line := range strings.Lines(text) {
+		if line = strings.TrimSpace(line); line != "" {
+			return units.Clip(line, n)
+		}
+	}
+	return ""
 }
 
 // NowTicket is a session's ticket, in its project now.
@@ -92,7 +125,7 @@ func NowFor(ss []NowSession, projectKey string) []NowSession {
 // core.SessionLapse of now) in Now's order: waiting on a decision, then on
 // the terminal, each longest waiting first; then quiet, longest quiet
 // first; then working, longest live first. It runs one query with no
-// session and five for any number.
+// session and six for any number.
 func LoadNow(ctx context.Context, q *gen.Queries, now time.Time) ([]NowSession, error) {
 	rows, err := q.ListSessions(ctx, gen.ListSessionsParams{LiveAfter: timefmt.Format(now.Add(-core.SessionLapse))})
 	if err != nil {
@@ -131,6 +164,10 @@ func LoadNow(ctx context.Context, q *gen.Queries, now time.Time) ([]NowSession, 
 	if err != nil {
 		return nil, fmt.Errorf("session last events: %w", err)
 	}
+	works, err := q.ListSessionLastWorkLog(ctx, plain)
+	if err != nil {
+		return nil, fmt.Errorf("session last work log: %w", err)
+	}
 
 	claimOf := map[string]*NowTicket{}
 	claimsOf := map[string][]string{}
@@ -154,11 +191,17 @@ func LoadNow(ctx context.Context, q *gen.Queries, now time.Time) ([]NowSession, 
 		at, _ := timefmt.Parse(l.At)
 		lastOf[l.SessionID] = &NowEvent{Kind: l.Kind, TicketKey: l.TicketKey, At: at}
 	}
+	workOf := map[string]*NowWork{}
+	for _, w := range works {
+		at, _ := timefmt.Parse(w.At)
+		workOf[w.SessionID] = &NowWork{Text: FirstLine(w.Body, core.MaxSessionDoing), At: at}
+	}
 
 	out := make([]NowSession, 0, len(rows))
 	for _, s := range rows {
-		n := NowSession{ID: s.ID, Name: s.Name, Branch: s.Branch, Doing: s.Doing, RepoRoot: s.RepoRoot, Ticket: claimOf[s.ID], Claims: claimsOf[s.ID], Last: lastOf[s.ID]}
+		n := NowSession{ID: s.ID, Name: s.Name, Branch: s.Branch, Doing: s.Doing, RepoRoot: s.RepoRoot, Ticket: claimOf[s.ID], Claims: claimsOf[s.ID], Last: lastOf[s.ID], LastWork: workOf[s.ID]}
 		n.StartedAt, _ = timefmt.Parse(s.StartedAt)
+		n.ChangedAt, _ = timefmt.Parse(s.ChangedAt)
 		n.ActiveAt = n.StartedAt
 		if s.ActiveAt != "" {
 			n.ActiveAt, _ = timefmt.Parse(s.ActiveAt)

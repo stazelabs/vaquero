@@ -43,6 +43,17 @@ A ticket has a title (up to 200 characters), a description in markdown, a status
 
 Every change is recorded in the ticket's history and on the Activity page, with one exception: reordering a card within its column shows only in the ticket's history. Renaming, merging or deleting a tag is one line on the Activity page and one in the history of each ticket it changed (a tag change from an older Vaquero that didn't record its tickets shows on the Activity page only).
 
+## The ticket page
+
+A ticket's page is one document, the full width of the window.
+
+- **The head:** the project and key, the title, and a "…" menu beside it with Copy link (the ticket's address, without the part after `#`) and [Move to project](#moving-a-ticket-to-another-project). Under the title is the field bar: Status, Priority, Assignee, Parent, Milestone and Tags, each a small label above its value, then Tier with the model under it when the agent workflow is on. A field with nothing set reads "+ Milestone", dashed. Edit ticket changes them. With the workflow on, the head also says whether the ticket is ready, and Work this gives the line to paste into a terminal.
+- **The document tabs:** Description (the text, then the sub-tickets with New sub-ticket, then the attachments), Plan (with its revision, "Plan · rev 2"), References (with the commits that mention the ticket) and Links. A tab counts what it holds; one with nothing has no count and says so, such as "No links yet."
+- **Decisions** open on the ticket show between the document and the conversation, with the workflow on.
+- **The conversation tabs:** Comments (the default, with the comment box at the bottom), Work log (an agent's progress, the newest 50 entries, newest first; see [the work log](/help/agents-and-claims#the-work-log)) and History, each with its count. Above the comments, the newest work log entry is one line, its author, age and first line, linking the Work log tab.
+
+A tab is in the page's address: `/t/VAQ-12#plan` opens the Plan tab, and choosing a tab writes its name there, so a copied address opens the same tab. The left and right arrow keys move between the tabs of a row. Without JavaScript every tab's content shows, one after another.
+
 ## Tags
 
 Tags match whatever their case: `UI`, `ui` and `Ui` are one tag, which keeps the spelling it was first given. Project settings list each tag the project's tickets carry, with how many carry it.
@@ -55,9 +66,9 @@ The same changes can be made with `vaquero tag` or [the API](/help/api#writing).
 
 ## History
 
-A ticket's page ends with its history, newest first. When the description changes, "Show changes" under that line opens the edit as a line diff: removed lines marked `-`, added lines `+`, with long unchanged stretches folded. Descriptions longer than 64 KB on either side are noted as too long to show, and edits made before Vaquero 0.1.5 show the line only. The Activity page shows the line without the diff.
+A ticket's History tab lists its history, newest first. When the description changes, "Show changes" under that line opens the edit as a line diff: removed lines marked `-`, added lines `+`, with long unchanged stretches folded. Descriptions longer than 64 KB on either side are noted as too long to show, and edits made before Vaquero 0.1.5 show the line only. The Activity page shows the line without the diff.
 
-Dragging a card up or down its column is recorded too. Several drags in a row by the same person, with nothing else between them, read as one line, such as "reordered VAQ-4 in Todo 3 times".
+Dragging a card up or down its column is recorded too. Several drags in a row by the same person, with nothing else between them, read as one line, such as "reordered VAQ-4 in Todo 3 times". In the same way, several work log entries in a row by one agent on one ticket read as one line, here and on the Activity page: "logged 5 entries on VAQ-4".
 
 A line about a link names the other ticket as it is now: its current key, linked, even after its project's key changed, or "a deleted ticket" once it is gone. Links recorded before Vaquero 0.1.3 whose other ticket could not be identified keep the key they were made with.
 
@@ -79,7 +90,7 @@ A milestone is a named goal with a description and an optional due date. The boa
 
 ## Moving a ticket to another project
 
-On a ticket's page, choose a project under "Move to project", then Move ticket and Confirm. From the command line it is `vaquero ticket transfer VAQ-12 OTH`; the API has `POST /api/v1/tickets/{ticket}/move-to`, and a [bulk change](/help/api#bulk-changes) can move tickets too.
+On a ticket's page, open the "…" menu beside the title, choose a project under "Move to project", then Move ticket and Confirm. From the command line it is `vaquero ticket transfer VAQ-12 OTH`; the API has `POST /api/v1/tickets/{ticket}/move-to`, and a [bulk change](/help/api#bulk-changes) can move tickets too.
 
 - The ticket takes the next number in its new project (`OTH-31`). Its old key keeps leading to it: `/t/VAQ-12` goes to `/t/OTH-31`, and the API, the command line and agents accept `VAQ-12` and answer for `OTH-31`. A ticket that moves again, or back, keeps every old key.
 - Its sub-tickets move with it, each taking a new number too. A sub-ticket can't move on its own: move its parent, or detach it first.

@@ -36,6 +36,6 @@ func Activity(d Deps) http.HandlerFunc {
 			serverError(w, r, d, err)
 			return
 		}
-		render(w, r, d, http.StatusOK, templates.ActivityPage(events))
+		render(w, r, d, http.StatusOK, templates.ActivityPage(templates.FoldWorkLog(templates.FoldReorders(events))))
 	}
 }

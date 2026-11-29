@@ -51,7 +51,7 @@ func TestLinkSuggestionsFillAndAdd(t *testing.T) {
 	f.ticket("Upload retries", "")
 	f.ticket("Unrelated work", "")
 	p := open(t, env, 1280, 800)
-	p.goTo("/t/WEB-1")
+	p.goTo("/t/WEB-1#links") // the Links tab
 
 	// Opening the folded form puts the cursor in the box.
 	p.click("details[data-link-add] > summary")

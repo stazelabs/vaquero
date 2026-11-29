@@ -32,6 +32,7 @@
     "external": "external-link",
     "file": "file",
     "focus": "crosshair",
+    "forward": "arrow-right",
     "glyph-bell": "bell",
     "glyph-book": "book",
     "glyph-briefcase": "briefcase",
@@ -111,6 +112,7 @@
     "token": "key-round",
     "unclaim": "lock-open",
     "waiting": "clock",
+    "work-log": "notebook-pen",
     "worklog": "notebook-pen"
   }
 }

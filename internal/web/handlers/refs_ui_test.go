@@ -15,8 +15,9 @@ func TestTicketPageReferences(t *testing.T) {
 	e := webtest.New(t)
 	linkTickets(t, e)
 	c := e.Client()
-	if page := c.Get("/t/VAQ-1").Body; strings.Contains(page, "References</h2>") {
-		t.Fatal("a ticket with none shows a References section")
+	// With none, the References tab has no count and its empty state.
+	if page := c.Get("/t/VAQ-1").Body; !strings.Contains(page, "No references yet.") {
+		t.Fatal("a ticket with none lacks the empty References tab")
 	}
 	repo := gittest.Repo(t)
 	repo.WriteCommit("a.md", "a", "first")

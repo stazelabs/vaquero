@@ -47,6 +47,9 @@ func TestE2EAskAndApprove(t *testing.T) {
 				p.reloaded(func() { p.click(`[data-ask-again] button[type=submit]`) },
 					`document.body.textContent.includes("Asked again for approval") && !!document.querySelector("[data-ticket-decisions] [data-decision]")`)
 				// Answered in place: the card leaves and readiness reads Ready.
+				// At 375 px the card sits where Ask again's toast is drawn, so
+				// the toast goes first, as the owner would close it.
+				eval[bool](p, `(document.getElementById("vq-toast") && document.getElementById("vq-toast").remove(), true)`)
 				p.click(`[data-ticket-decisions] [data-decision] button[value="Approve"]`)
 				p.until(`!document.querySelector("[data-ticket-decisions] [data-decision]") && document.querySelector("[data-readiness]").textContent.includes("Ready")`)
 				if sw := eval[int64](p, `document.documentElement.scrollWidth`); sw > w {

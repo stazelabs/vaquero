@@ -1,6 +1,7 @@
 package templates
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stazelabs/vaquero/internal/core"
@@ -32,6 +33,44 @@ func TestSessionWording(t *testing.T) {
 		if got := EventSentence(e); got != want {
 			t.Errorf("%s: %q, want %q", e.Kind, got, want)
 		}
+	}
+}
+
+// Consecutive work.logged lines by one actor on one ticket fold into one
+// line; another actor's line or another ticket's ends the run.
+func TestFoldWorkLog(t *testing.T) {
+	logged := func(actor, key string) EventView {
+		return EventView{Kind: core.EvWorkLogged, Actor: actor, ActorID: actor, TicketKey: key}
+	}
+	var evs []EventView
+	for range 5 {
+		evs = append(evs, logged("claude", "VAQ-1"))
+	}
+	evs = append(evs, logged("codex", "VAQ-1"))
+	got := FoldWorkLog(evs)
+	if len(got) != 2 {
+		t.Fatalf("%d lines, want 2: %+v", len(got), got)
+	}
+	if s := EventSentence(got[0]); s != "logged 5 entries on VAQ-1" {
+		t.Fatalf("folded: %q", s)
+	}
+	if s := EventSentence(got[1]); s != "logged work on VAQ-1" {
+		t.Fatalf("codex's: %q", s)
+	}
+
+	broken := []EventView{logged("claude", "VAQ-1"), logged("claude", "VAQ-1"), logged("claude", "VAQ-2"), logged("claude", "VAQ-1")}
+	got = FoldWorkLog(broken)
+	var words []string
+	for _, e := range got {
+		words = append(words, EventSentence(e))
+	}
+	if want := []string{"logged 2 entries on VAQ-1", "logged work on VAQ-2", "logged work on VAQ-1"}; !slices.Equal(words, want) {
+		t.Fatalf("broken run: %q, want %q", words, want)
+	}
+	// Any other event ends a run too, and is kept as it is.
+	mixed := FoldWorkLog([]EventView{logged("claude", "VAQ-1"), {Kind: core.EvCommentCreated, ActorID: "claude", TicketKey: "VAQ-1"}, logged("claude", "VAQ-1")})
+	if len(mixed) != 3 {
+		t.Fatalf("a comment between: %d lines, want 3", len(mixed))
 	}
 }
 

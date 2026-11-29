@@ -15,6 +15,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/stazelabs/vaquero/internal/api"
+	"github.com/stazelabs/vaquero/internal/board"
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/db/gen"
 	"github.com/stazelabs/vaquero/internal/markdown"
@@ -380,12 +381,19 @@ func ticketView(r *http.Request, d Deps, t gen.Ticket, p gen.Project) (templates
 	if v.Links, err = linkGroups(ctx, d, t.ID); err != nil {
 		return v, err
 	}
+	for _, g := range v.Links {
+		v.LinkCount += len(g.Items)
+	}
 	refs, err := d.R.ListTicketRefs(ctx, t.ID)
 	if err != nil {
 		return v, err
 	}
 	for _, x := range refs {
 		v.References = append(v.References, refRow(p, x))
+	}
+	v.RefCount = len(v.References)
+	if err := workLogView(ctx, d, t.ID, now, &v); err != nil {
+		return v, err
 	}
 	v.Commits = commitsView(d, p, v.Key)
 	comments, err := d.R.ListComments(ctx, t.ID)
@@ -449,7 +457,9 @@ func ticketView(r *http.Request, d Deps, t gen.Ticket, p gen.Project) (templates
 	if err := resolveLinkTargets(ctx, d, v.Events); err != nil {
 		return v, err
 	}
-	v.Events = templates.FoldReorders(v.Events)
+	// History's count is its lines as shown, folded runs counting once.
+	v.Events = templates.FoldWorkLog(templates.FoldReorders(v.Events))
+	v.EventCount = len(v.Events)
 	return v, nil
 }
 
@@ -493,6 +503,38 @@ func TicketChanges(d Deps) http.HandlerFunc {
 		}
 		renderPart(w, r, d, http.StatusOK, templates.BodyChanges(diff))
 	}
+}
+
+// workLogFirst is how much of an entry's first line the line above the
+// comments shows.
+const workLogFirst = 120
+
+// workLogView reads the ticket's newest work log entries (VAQ-182) and
+// their count into v.
+func workLogView(ctx context.Context, d Deps, ticketID string, now time.Time, v *templates.TicketView) error {
+	n, err := d.R.CountWorkLog(ctx, ticketID)
+	if err != nil {
+		return err
+	}
+	v.WorkLogCount = int(n)
+	if n == 0 {
+		return nil
+	}
+	rows, err := d.R.ListWorkLog(ctx, gen.ListWorkLogParams{TicketID: ticketID, Max: templates.WorkLogShown})
+	if err != nil {
+		return err
+	}
+	for _, w := range rows {
+		at, _ := timefmt.Parse(w.At)
+		v.WorkLog = append(v.WorkLog, templates.WorkLogRow{
+			ID: w.ID, Author: core.ActorName(gen.Actor{Name: w.AuthorName, DisplayName: w.AuthorDisplayName}), AuthorID: w.ActorID,
+			Ago: timefmt.Ago(at, now, nil), First: board.FirstLine(w.Body, workLogFirst), Body: markdown.Render(w.Body),
+		})
+	}
+	if len(v.WorkLog) > 0 {
+		v.LatestWork = &v.WorkLog[0]
+	}
+	return nil
 }
 
 // planView is the ticket's plan for its page, nil when it has none.
@@ -644,7 +686,7 @@ func LinkCreate(d Deps) http.HandlerFunc {
 			})
 			return
 		}
-		redirectWithFlash(w, r, flash.Success, "Link added.", "/t/"+ticketKey(p, t.Number))
+		redirectWithFlash(w, r, flash.Success, "Link added.", "/t/"+ticketKey(p, t.Number)+"#links")
 	}
 }
 
@@ -703,7 +745,7 @@ func LinkDelete(d Deps) http.HandlerFunc {
 			serverError(w, r, d, err)
 			return
 		}
-		redirectWithFlash(w, r, flash.Success, "Link removed.", to)
+		redirectWithFlash(w, r, flash.Success, "Link removed.", to+"#links")
 	}
 }
 
@@ -748,7 +790,7 @@ func RefDelete(d Deps) http.HandlerFunc {
 			serverError(w, r, d, err)
 			return
 		}
-		redirectWithFlash(w, r, flash.Success, "Reference removed.", to)
+		redirectWithFlash(w, r, flash.Success, "Reference removed.", to+"#references")
 	}
 }
 

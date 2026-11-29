@@ -22,7 +22,7 @@ func TestHistoryChangesLoadWhenOpened(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := open(t, env, 1280, 800)
-	p.goTo("/t/WEB-1")
+	p.goTo("/t/WEB-1#history") // the History tab
 	const changes = `details[hx-get*="/changes/"]`
 	if eval[bool](p, `document.body.textContent.indexOf("old line") >= 0`) {
 		t.Fatal("the page carries the diff before Show changes is opened")

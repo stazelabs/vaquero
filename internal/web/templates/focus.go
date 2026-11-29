@@ -75,11 +75,12 @@ func sessionWaitWhat(s board.NowSession) string {
 }
 
 // sessionDetail is a working or quiet session's second line after its
-// branch: the doing line, then "quiet for 34m" when quiet.
+// branch: the doing line (or a newer work log entry's first line, V-R11),
+// then "quiet for 34m" when quiet.
 func sessionDetail(s board.NowSession, now time.Time) string {
 	var parts []string
-	if s.Doing != "" {
-		parts = append(parts, s.Doing)
+	if line := s.DoingLine(); line != "" {
+		parts = append(parts, line)
 	}
 	if s.State == board.NowQuietState {
 		parts = append(parts, "quiet for "+timefmt.Short(now.Sub(s.ActiveAt)))

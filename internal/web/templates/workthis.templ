@@ -2,18 +2,13 @@ package templates
 
 // WorkThisRow is the ticket page's Work this (VAQ-232), under the header:
 // the line to paste into a terminal session, the live session that holds
-// the ticket, or a live claim's note. It is a live part, refreshed on
-// changes and on session changes; with nothing to show it is empty. y
-// copies its line (app.js, [data-work-this-page]).
+// the ticket, or a live claim's note. It is inside #ticket-head, which
+// refreshes it on changes and on session changes (ruling V-R13: no live
+// part of its own); with nothing to show it is empty. y copies its line
+// (app.js, [data-work-this-page]).
 templ WorkThisRow(key string, w WorkThis) {
 	<section
 		id="work-this"
-		hx-get={ "/t/" + key }
-		hx-trigger="vq:change"
-		hx-select="#work-this"
-		hx-swap="outerHTML"
-		data-live
-		data-live-sessions
 		data-work-this-page
 		class={ templ.KV("mt-4", w.Shown()) }
 	>

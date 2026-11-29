@@ -119,13 +119,6 @@ func formCancel(f TicketForm) string {
 	return "/t/" + f.TicketKey
 }
 
-func orNone(s, none string) string {
-	if s == "" {
-		return none
-	}
-	return s
-}
-
 // linkKindOptions words each link kind from this ticket's side.
 func linkKindOptions() []Option {
 	return []Option{{"blocks", "Blocks"}, {"relates", "Relates to"}, {"duplicates", "Duplicates"}}

@@ -60,7 +60,7 @@ func TestE2EFileViewAndCommits(t *testing.T) {
 					}
 				}
 
-				p.goTo("/t/REP-1")
+				p.goTo("/t/REP-1#references") // the References tab, with the commits
 				p.until(`document.querySelector("#commits [data-diffstat]") !== null`)
 				if !eval[bool](p, `document.querySelector("#commits").textContent.includes("Released in v0.1.0")`) {
 					t.Error("no release in the commits")

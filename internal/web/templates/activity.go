@@ -131,6 +131,25 @@ func FoldReorders(evs []EventView) []EventView {
 	return out
 }
 
+// FoldWorkLog folds each run of consecutive work.logged lines by the same
+// actor on the same ticket into its newest line, counted in Times, as
+// FoldReorders does: "logged 5 entries on VAQ-1". Another actor's line,
+// another ticket's or any other event ends a run.
+func FoldWorkLog(evs []EventView) []EventView {
+	var out []EventView
+	for _, e := range evs {
+		if n := len(out); n > 0 && e.Kind == core.EvWorkLogged {
+			last := &out[n-1]
+			if last.Kind == core.EvWorkLogged && last.ActorID == e.ActorID && last.TicketKey == e.TicketKey {
+				last.Times = max(last.Times, 1) + 1
+				continue
+			}
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
 // side is how a ticket is named for the reader: "this ticket" on its own page.
 func (e EventView) side(key string) string {
 	if e.Reader != "" && key == e.Reader {
@@ -219,6 +238,9 @@ func EventSentence(e EventView) string {
 	case core.EvCommentCreated:
 		return "commented on " + e.TicketKey
 	case core.EvWorkLogged:
+		if e.Times > 1 {
+			return fmt.Sprintf("logged %d entries on %s", e.Times, e.TicketKey)
+		}
 		return "logged work on " + e.TicketKey
 	case core.EvCommentUpdated:
 		return "edited a comment on " + e.TicketKey
