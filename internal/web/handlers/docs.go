@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"net/http"
 	pathpkg "path"
@@ -58,6 +59,10 @@ func Docs(d Deps) http.HandlerFunc {
 			return
 		}
 		paths, more, err := repo.Docs(ctx)
+		if errors.Is(err, gitread.ErrNoRev) {
+			// No main branch, or one with no commit yet: nothing on main.
+			paths, more, err = nil, false, nil
+		}
 		if err != nil {
 			f := repoTrouble(ctx, d, p, err)
 			if f == nil {

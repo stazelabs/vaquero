@@ -38,8 +38,11 @@ func TestDocsPage(t *testing.T) {
 	contains(t, b, `href="/p/VAQ/files/README.md"`, `href="/p/VAQ/files/docs/a.md"`, `href="/p/VAQ/files/docs/sub/c.markdown"`,
 		`href="/p/VAQ/files/docs/z.MD"`, "Top level", "Referenced by tickets", `href="/t/VAQ-1"`, `href="/t/VAQ-2"`)
 	lacks(t, b, "notes.txt", "example.com", "<b>x", "Showing the first")
-	if i, j := strings.Index(b, "Top level"), strings.Index(b, "docs\n"); i < 0 || j >= 0 && i > j {
+	if i, j := strings.Index(b, "Top level"), strings.Index(b, `href="/p/VAQ/files/docs/a.md"`); i < 0 || j < 0 || i > j {
 		t.Fatalf("root not first: %d %d", i, j)
+	}
+	if i, j := strings.Index(b, `href="/p/VAQ/files/README.md"`), strings.Index(b, `href="/p/VAQ/files/docs/a.md"`); i > j {
+		t.Fatalf("the top level's file after a folder's: %d %d", i, j)
 	}
 	if n := strings.Count(b, "data-docs-group"); n != 4 {
 		t.Fatalf("%d groups, want 4 (top level, docs, docs/sub, evil)", n)
@@ -58,6 +61,22 @@ func TestDocsPageEmptyStates(t *testing.T) {
 	r.WriteCommit("main.go", "package main\n", "code")
 	setRepo(t, e, r.Dir)
 	contains(t, c.Get("/p/VAQ/docs").Body, "No Markdown files on main.")
+
+	// No git: the page says so.
+	git := e.Deps.Git
+	e.Deps.Git, e.Deps.Core.Git = nil, nil
+	e.Rebuild()
+	contains(t, html.UnescapeString(c.Get("/p/VAQ/docs").Body), "Git isn't installed.")
+	e.Deps.Git, e.Deps.Core.Git = git, git
+	e.Rebuild()
+
+	// Main gone since the settings were saved (a branch with no commit
+	// yet is no branch to git): no Markdown files on main.
+	r.Git("branch", "-m", "main", "trunk")
+	b := c.Get("/p/VAQ/docs").Body
+	contains(t, b, "No Markdown files on main.")
+	lacks(t, b, "Can&#39;t read")
+	r.Git("branch", "-m", "trunk", "main")
 
 	if err := os.RemoveAll(r.Dir); err != nil {
 		t.Fatal(err)

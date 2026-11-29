@@ -45,10 +45,17 @@ func TestDocsOutputCap(t *testing.T) {
 	}
 	r.Commit("many")
 	_, g := open(t, r)
-	defer gitread.SetDocsLimit(200)()
+	// Each entry is the 22-byte name and its NUL. The cap falls just
+	// before the ninth's NUL, so the cut-off entry reads as a whole .md
+	// name, which the .md filter alone would keep.
+	entry := len("docs/file-number-00.md") + 1
+	defer gitread.SetDocsLimit(9*entry - 1)()
 	got, more, err := g.Docs(t.Context())
-	if err != nil || !more || len(got) == 0 || len(got) >= 40 {
+	if err != nil || !more || len(got) != 8 {
 		t.Fatalf("%d %v %v", len(got), more, err)
+	}
+	if slices.Contains(got, "docs/file-number-08.md") {
+		t.Fatal("the entry the cap cut off was listed")
 	}
 	for _, p := range got {
 		if len(p) != len("docs/file-number-00.md") || p[:5] != "docs/" {
