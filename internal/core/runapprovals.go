@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	"golang.org/x/text/unicode/norm"
-
 	"github.com/stazelabs/vaquero/internal/db/gen"
 	"github.com/stazelabs/vaquero/internal/gitread"
 	"github.com/stazelabs/vaquero/internal/runs"
@@ -296,14 +294,6 @@ func recordReleaseRuns(ctx context.Context, q *gen.Queries, d gen.Decision, a as
 		}
 	}
 	return nil
-}
-
-// approveLike says an answer reads as Approve, chosen or typed: both are
-// checked against the pinned head, since the stored answer is what the
-// run's state and the sweep read.
-func approveLike(a Answer) bool {
-	return strings.EqualFold(strings.TrimSpace(norm.NFC.String(a.Option)), ApproveLabel) ||
-		strings.EqualFold(strings.TrimSpace(norm.NFC.String(a.Text)), ApproveLabel)
 }
 
 // headVerdict is, read before an Approve's transaction, the branch head

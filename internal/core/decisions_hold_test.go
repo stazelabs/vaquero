@@ -201,7 +201,7 @@ func TestHoldRefusedWhereNoStepApplies(t *testing.T) {
 	if _, err := c.AnswerDecision(bg, f.Owner.ID, ap.ID, core.Answer{Option: "Request changes", Hold: true}); invalidMsg(err) != msg {
 		t.Fatalf("request changes: %v", err)
 	}
-	if _, err := c.AnswerDecision(bg, f.Owner.ID, ap.ID, core.Answer{Text: "Approve", Hold: true}); invalidMsg(err) != msg {
+	if _, err := c.AnswerDecision(bg, f.Owner.ID, ap.ID, core.Answer{Text: "Approve it later", Hold: true}); invalidMsg(err) != msg {
 		t.Fatalf("free text: %v", err)
 	}
 	// The workflow off: never a hold.

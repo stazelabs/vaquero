@@ -183,7 +183,7 @@ func TestMergeApprovalPinsHead(t *testing.T) {
 	_, err = c.AnswerDecision(bg, f.Owner.ID, m.ID, core.Answer{Option: "Approve"})
 	fieldErr(t, err, "answer", "run-w's branch moved since this was asked; ask again.")
 	_, err = c.AnswerDecision(bg, f.Owner.ID, m.ID, core.Answer{Text: "approve"})
-	fieldErr(t, err, "answer", "run-w's branch moved since this was asked; ask again.")
+	fieldErr(t, err, "text", "Choose Approve.")
 	if !maps.Equal(snapshot(t, d), snap) {
 		t.Fatal("a refused Approve wrote")
 	}
@@ -237,6 +237,46 @@ func TestMergeApprovalPinsHead(t *testing.T) {
 	fieldErr(t, err, "run", "Can't read run-x's branch: there's no branch run-x in the repo.")
 	if !maps.Equal(snapshot(t, d), snap) {
 		t.Fatal("a refused ask wrote")
+	}
+}
+
+// W-R28: only the Approve option approves; typing "approve" on an
+// approval, plan, merge or release, is refused and writes nothing, and other
+// typed text is taken as before.
+func TestTypedApproveRefused(t *testing.T) {
+	c, d, f := newFixture(t)
+	runFor(t, c, f, "run-w", f.T1.ID)
+	m, err := c.AskDecision(bg, f.Owner.ID, mergeInput(f, "run-w"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.AskDecision(bg, f.Owner.ID, core.DecisionInput{ProjectID: f.Project.ID, TicketIDs: []string{f.T2.ID}, Kind: core.DecisionApproval, Subject: "plan", Question: "Plan?"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := snapshot(t, d)
+	for _, id := range []string{m.ID, p.ID} {
+		for _, typed := range []string{"approve", " APPROVE ", "Approve"} {
+			_, err := c.AnswerDecision(bg, f.Owner.ID, id, core.Answer{Text: typed})
+			fieldErr(t, err, "text", "Choose Approve.")
+		}
+	}
+	if !maps.Equal(snapshot(t, d), snap) {
+		t.Fatal("a typed approve wrote")
+	}
+	if _, err := c.AnswerDecision(bg, f.Owner.ID, p.ID, core.Answer{Text: "Approve it after lunch"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := decisionRow(t, c, p.ID); got.Answer != "Approve it after lunch" {
+		t.Fatalf("%q", got.Answer)
+	}
+	// A question's typed "approve" is just text.
+	q, err := c.AskDecision(bg, f.Owner.ID, core.DecisionInput{ProjectID: f.Project.ID, Kind: core.DecisionQuestion, Question: "Which?"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.AnswerDecision(bg, f.Owner.ID, q.ID, core.Answer{Text: "approve"}); err != nil {
+		t.Fatal(err)
 	}
 }
 

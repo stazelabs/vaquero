@@ -599,10 +599,9 @@ func (c *Core) AnswerDecision(ctx context.Context, owner, decisionID string, a A
 	if strings.EqualFold(strings.TrimSpace(norm.NFC.String(a.Option)), ApproveLabel) { // as resolveAnswer reads it
 		files = c.checkAskedFiles(ctx, decisionID)
 	}
-	// A merge approval's branch head likewise (W-R15), for a typed Approve
-	// too: the stored answer is what the run's state and the sweep read.
+	// A merge approval's branch head likewise (W-R15).
 	var head headVerdict
-	if approveLike(a) {
+	if strings.EqualFold(strings.TrimSpace(norm.NFC.String(a.Option)), ApproveLabel) {
 		head = c.checkAskedHead(ctx, decisionID)
 	}
 	err := c.tx(ctx, func(q *gen.Queries) error {
@@ -630,7 +629,12 @@ func (c *Core) AnswerDecision(ctx context.Context, owner, decisionID string, a A
 		if err != nil {
 			return err
 		}
-		if d.Kind == DecisionApproval && strings.EqualFold(answer, ApproveLabel) {
+		// Only the Approve option approves (W-R28): typed text reading
+		// Approve would be stored as if it were, so it is refused.
+		if d.Kind == DecisionApproval && index < 0 && strings.EqualFold(answer, ApproveLabel) {
+			return invalid("text", "Choose Approve.")
+		}
+		if d.Kind == DecisionApproval && approves(opts, index) {
 			if err := headUnchanged(d, head); err != nil {
 				return err
 			}
