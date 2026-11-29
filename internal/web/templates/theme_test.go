@@ -220,10 +220,10 @@ var wallTokens = []string{"text-wall-num", "text-wall", "h-wall-row"}
 func wallTokenUses(src string) []string {
 	var bad []string
 	decl := ""
-	for _, line := range strings.Split(src, "\n") {
+	for line := range strings.SplitSeq(src, "\n") {
 		for _, kw := range []string{"templ ", "func ", "const ", "var "} {
-			if strings.HasPrefix(line, kw) {
-				name := strings.TrimPrefix(line, kw)
+			if after, ok := strings.CutPrefix(line, kw); ok {
+				name := after
 				if kw == "func " && strings.HasPrefix(name, "(") { // a method: skip the receiver
 					if i := strings.Index(name, ") "); i >= 0 {
 						name = name[i+2:]
