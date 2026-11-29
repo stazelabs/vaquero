@@ -1704,7 +1704,70 @@ window.vqFocusTarget = function (card) {
       box.value = head.getAttribute("data-version");
     }
   }
+  // A head swapped under an open, edited title box (a chip saved, a live
+  // refresh, a description save) is drawn with the box shut. The draft
+  // (text, caret, focus, version) is kept on the way out and put back in
+  // the head that arrives. Its version moves to the new head's only when
+  // that head names it as the one it was saved from (the page's own
+  // change); after any other change it stays, so saving it is refused as
+  // stale. A title saved from the box itself carries nothing: the server's
+  // answer is the truth (VAQ-253).
+  var draft = null;
+  function keepDraft(ev) {
+    var target = ev.detail && ev.detail.target;
+    if (!target || target.id !== "ticket-head" || ev.detail.shouldSwap === false || savedFrom === "title") {
+      return;
+    }
+    var form = target.querySelector("[data-title-form]");
+    var input = form && !form.hidden ? form.querySelector('input[name="title"]') : null;
+    if (!input || input.value === input.defaultValue) {
+      return;
+    }
+    var v = form.querySelector('input[name="version"]');
+    draft = {
+      text: input.value,
+      start: input.selectionStart,
+      end: input.selectionEnd,
+      focused: document.activeElement === input,
+      version: v ? v.value : ""
+    };
+  }
+  function putDraftBack() {
+    if (!draft) {
+      return;
+    }
+    var d = draft;
+    draft = null;
+    var head = document.getElementById("ticket-head");
+    var form = head && head.querySelector("[data-title-form]");
+    var h1 = head && head.querySelector("[data-title]");
+    var input = form && form.querySelector('input[name="title"]');
+    if (!input) {
+      return;
+    }
+    input.value = d.text;
+    var v = form.querySelector('input[name="version"]');
+    if (v) {
+      v.value = d.version === head.getAttribute("data-saved-from") ? head.getAttribute("data-version") : d.version;
+    }
+    form.hidden = false;
+    if (h1) {
+      h1.hidden = true;
+    }
+    if (d.focused) {
+      input.focus({ preventScroll: true });
+      input.setSelectionRange(d.start, d.end);
+    }
+  }
+  document.body.addEventListener("htmx:beforeSwap", keepDraft);
+  document.body.addEventListener("htmx:oobBeforeSwap", keepDraft);
+  document.body.addEventListener("htmx:oobAfterSwap", function (ev) {
+    if (ev.detail && ev.detail.target && ev.detail.target.id === "ticket-head") {
+      putDraftBack();
+    }
+  });
   document.body.addEventListener("htmx:afterSettle", function (ev) {
+    putDraftBack();
     carryVersion();
     var target = ev.detail && ev.detail.target;
     if (!target) {

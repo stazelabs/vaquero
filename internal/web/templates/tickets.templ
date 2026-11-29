@@ -272,6 +272,11 @@ templ TicketHead(v TicketView, oob bool) {
 						class={ fieldClass + " text-base font-semibold" }
 					/>
 					@fieldError("title", v.FieldErr["title"])
+					// A save refused as stale keeps the draft: the title now
+					// is shown under it (VAQ-253).
+					if v.Edit == "title" && v.FieldErr["title"] == "" && typed(v, "title", v.Ticket.Title) != v.Ticket.Title {
+						<p data-title-current class="mt-1 text-xs text-muted wrap-anywhere">Current title: { v.Ticket.Title }</p>
+					}
 				}
 			</div>
 			<div class="flex shrink-0 items-center gap-2">

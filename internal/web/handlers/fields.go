@@ -106,6 +106,9 @@ func TicketFields(d Deps) http.HandlerFunc {
 			fieldsPart(w, r, d, conflict.Current, p, desc, func(v *templates.TicketView) {
 				if desc {
 					v.Edit, v.Typed, v.DescNote = "body", typed, staleTicket
+				} else if form.Has("title") {
+					// The title box stays open on what was typed (VAQ-253).
+					v.Edit, v.Typed = "title", typed
 				}
 			})
 			return
