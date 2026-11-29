@@ -48,6 +48,8 @@ While it runs, `vaquero mcp` is the agent's [session](/help/agents-and-claims#ag
 | `update_ticket` | `key` and any fields to change (`tier` and `model` among them), plus `add_tags`, `remove_tags` and `version` |
 | `move_ticket` | `key`, `status` |
 | `create_comment` | `key`, `body` |
+| `log_work` | Append an entry to a ticket's [work log](/help/agents-and-claims#the-work-log): `key`, `body` (Markdown, 1 to 4,000 characters). Entries can't be edited or deleted |
+| `list_work_log` | A ticket's work log, newest first: `key`, optionally `limit` (up to 200, default 50) |
 | `get_plan` | A ticket's [plan](/help/agent-workflow#plans): `key`, optionally `revision` for an earlier one |
 | `read_file` | A file in the project's [repository](/help/repositories#reading-files-and-commits): `project`, `path`, optionally `at` (a branch, tag or commit hash; the main branch when left out). Answers the same as `GET /api/v1/projects/{key}/files/{path}`; use it to read a ticket's references |
 | `save_plan` | Write or revise a plan: `key`, `body` (the whole text) and `revision`, the one you read (leave it out only for a ticket's first plan); a stale revision is refused |

@@ -27,6 +27,7 @@ import (
 //   - status.deleted: {"name"}.
 //   - project.deleted: {"key", "name"}, with no project id (it is gone).
 //   - comment.*: {"comment_id"}.
+//   - work.logged: {"entry_id"}, a work log entry (VAQ-182).
 //   - attachment.added, attachment.deleted: {"attachment_id", "name"}.
 //   - link.*: {"link_id", "kind", "to": "VAQ-7", "to_id"}, the
 //     target ticket by id (migration 0008 gave older events theirs where
@@ -101,6 +102,7 @@ const (
 	EvCommentCreated    = "comment.created"
 	EvCommentUpdated    = "comment.updated"
 	EvCommentDeleted    = "comment.deleted"
+	EvWorkLogged        = "work.logged"
 	EvAttachmentAdded   = "attachment.added"
 	EvAttachmentDeleted = "attachment.deleted"
 	EvLinkCreated       = "link.created"
@@ -208,7 +210,7 @@ func EventKinds() []string {
 		EvStatusCreated, EvStatusUpdated, EvStatusMoved, EvStatusDeleted,
 		EvMilestoneCreated, EvMilestoneUpdated, EvMilestoneClosed, EvMilestoneReopened,
 		EvTicketCreated, EvTicketUpdated, EvTicketReordered,
-		EvCommentCreated, EvCommentUpdated, EvCommentDeleted,
+		EvCommentCreated, EvCommentUpdated, EvCommentDeleted, EvWorkLogged,
 		EvAttachmentAdded, EvAttachmentDeleted,
 		EvLinkCreated, EvLinkDeleted,
 		EvActorCreated, EvActorUpdated, EvTokenCreated, EvTokenRevoked,

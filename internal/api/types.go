@@ -336,6 +336,23 @@ type Comment struct {
 	Warning        string `json:"warning,omitempty"`
 }
 
+// WorkLogEntry is one entry of a ticket's work log (VAQ-182): what was done,
+// by whom (as core.ActorName shows them) and when. Warning is set only on
+// a write's answer, as on Comment.
+type WorkLogEntry struct {
+	ID      string `json:"id"`
+	Ticket  string `json:"ticket"`
+	Author  string `json:"author"`
+	Body    string `json:"body"`
+	At      string `json:"at"`
+	Warning string `json:"warning,omitempty"`
+}
+
+// WorkLog is GET /tickets/{ticket}/work-log: the entries, newest first.
+type WorkLog struct {
+	Entries []WorkLogEntry `json:"entries"`
+}
+
 // Plan is a ticket's plan at one revision: the current one from GET and
 // PUT /tickets/{ticket}/plan, an earlier one from .../plan/revisions/{n}.
 // UpdatedBy and UpdatedAt are who wrote that revision, and when.

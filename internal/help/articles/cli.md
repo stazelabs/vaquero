@@ -62,6 +62,8 @@ Every command that talks to a server takes `--server NAME`, `--agent NAME` and `
 | `vaquero fetch KEY` | Fetch the project's [repository](/help/repositories#fetching) remote now. Prints "Fetched KEY."; a failed fetch exits 1 with git's first line. |
 | `vaquero ticket unlink TICKET OTHER` | Remove the links between two tickets |
 | `vaquero attachment new TICKET FILE... [--name NAME]` | Attach files (up to 10 MB each) and print a Markdown reference for each, to paste into a description or comment; `-` reads standard input and needs `--name`. See [Attachments](/help/attachments) |
+| `vaquero worklog new TICKET TEXT` | Log what was done on a ticket, apart from its comments; `-` reads standard input. Prints "Logged on VAQ-1." |
+| `vaquero worklog list TICKET` | A ticket's work log, newest first: when, who, and the first line of each entry cut to 80 characters |
 | `vaquero attachment list TICKET` | A ticket's files: id, name, size, who attached it and when |
 | `vaquero attachment move --to sqlite\|dir\|s3 [--delete-old]` | Move every attachment's file to other storage, checking each copy, then switch to it; `--delete-old` deletes the old copies once the switch is made; resumes if interrupted; stop the server first. See [Your data and backups](/help/data-and-backups#moving-attachments-to-other-storage) |
 | `vaquero attachment delete ID` | Remove an attachment; only the person who attached it, or the owner, can |

@@ -84,7 +84,7 @@ const (
 // Tables are the exported tables, parents before children.
 var Tables = []string{
 	"settings", "actors", "actor_avatars", "projects", "project_links", "statuses", "milestones", "tags",
-	"tickets", "ticket_refs", "ticket_old_keys", "ticket_tags", "comments", "ticket_links", "attachments",
+	"tickets", "ticket_refs", "ticket_old_keys", "ticket_tags", "comments", "work_log", "ticket_links", "attachments",
 	"plans", "plan_revisions", "decisions", "decision_tickets", "approvals", "project_icons", "events",
 }
 

@@ -170,6 +170,13 @@ func Seed(ctx context.Context, c *core.Core, q *gen.Queries, store blobs.Store, 
 	if _, err := c.Claim(inSession, agent.ID, lasso.ID, 15*time.Minute); err != nil {
 		return err
 	}
+	// Work log entries (VAQ-182): one plain, one in the session.
+	if _, err := c.AddWorkLog(ctx, by, parent.ID, "Read the **board** code."); err != nil {
+		return err
+	}
+	if _, err := c.AddWorkLog(inSession, agent.ID, lasso.ID, "Sorted the lasso first."); err != nil {
+		return err
+	}
 	_, tok, err := c.CreateToken(ctx, by, by, "laptop")
 	if err != nil {
 		return err

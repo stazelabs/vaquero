@@ -110,6 +110,7 @@
     "terminal": "terminal",
     "token": "key-round",
     "unclaim": "lock-open",
-    "waiting": "clock"
+    "waiting": "clock",
+    "worklog": "notebook-pen"
   }
 }

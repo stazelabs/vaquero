@@ -103,6 +103,7 @@ var eventVerbs = map[string]string{
 	"comment.created":    "commented on",
 	"comment.updated":    "edited a comment on",
 	"comment.deleted":    "deleted a comment on",
+	"work.logged":        "logged work on",
 	"attachment.added":   "attached a file to",
 	"attachment.deleted": "removed a file from",
 	"link.created":       "linked",

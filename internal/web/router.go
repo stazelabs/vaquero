@@ -226,6 +226,8 @@ func mountAPI(r chi.Router, d handlers.Deps) {
 	r.Post("/tickets/{ticket}/heartbeat", handlers.APIHeartbeat(d))
 	r.Post("/tickets/{ticket}/unclaim", handlers.APIUnclaim(d))
 	r.Post("/tickets/{ticket}/comments", handlers.APICommentCreate(d))
+	r.Get("/tickets/{ticket}/work-log", handlers.APIWorkLogList(d))
+	r.Post("/tickets/{ticket}/work-log", handlers.APIWorkLogCreate(d))
 	r.Patch("/comments/{id}", handlers.APICommentUpdate(d))
 	r.Delete("/comments/{id}", handlers.APICommentDelete(d))
 	r.Get("/tickets/{ticket}/plan", handlers.APIPlan(d))

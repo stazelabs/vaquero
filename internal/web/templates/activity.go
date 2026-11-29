@@ -218,6 +218,8 @@ func EventSentence(e EventView) string {
 		return fmt.Sprintf("reordered %s in %s", e.TicketKey, s("status"))
 	case core.EvCommentCreated:
 		return "commented on " + e.TicketKey
+	case core.EvWorkLogged:
+		return "logged work on " + e.TicketKey
 	case core.EvCommentUpdated:
 		return "edited a comment on " + e.TicketKey
 	case core.EvCommentDeleted:
@@ -494,6 +496,7 @@ var eventIcons = map[string]string{
 	core.EvTagMerged: "merge", core.EvTagDeleted: "delete",
 	core.EvTicketClaimed: "claim", core.EvTicketReleased: "unclaim", core.EvClaimLapsed: "lapsed",
 	core.EvSessionStarted: "agent", core.EvSessionEnded: "agent", core.EvSessionLapsed: "lapsed",
+	core.EvWorkLogged: "worklog",
 }
 
 // prefixIcons are the glyphs for each kind's first word.

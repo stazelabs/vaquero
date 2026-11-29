@@ -63,7 +63,7 @@ func mcpCall(t *testing.T, cs *mcp.ClientSession, name string, args map[string]a
 
 var frozenTools = []string{
 	"answer_decision", "ask_decision", "bulk_update", "claim_ticket", "create_comment", "create_reference", "create_ticket", "delete_reference", "get_me", "get_plan", "get_ticket",
-	"go_decision", "heartbeat", "link_tickets", "list_commits", "list_decisions", "list_projects", "list_sessions", "list_statuses", "list_tags", "list_tickets", "move_ticket", "read_file", "ready_tickets", "recent_activity", "save_plan",
+	"go_decision", "heartbeat", "link_tickets", "list_commits", "list_decisions", "list_projects", "list_sessions", "list_statuses", "list_tags", "list_tickets", "list_work_log", "log_work", "move_ticket", "read_file", "ready_tickets", "recent_activity", "save_plan",
 	"search", "set_doing", "unclaim_ticket", "unlink_tickets", "update_ticket", "wait", "withdraw_decision",
 }
 
@@ -253,6 +253,7 @@ func TestMCPToolsMatchTheAPI(t *testing.T) {
 		{"search", map[string]any{"query": "board"}, "/api/v1/search?q=board"},
 		{"recent_activity", map[string]any{"newest": 3}, "/api/v1/events?newest=3"},
 		{"list_sessions", map[string]any{"all": true}, "/api/v1/sessions?all=1"},
+		{"list_work_log", map[string]any{"key": "VAQ-2", "limit": 5}, "/api/v1/tickets/VAQ-2/work-log?limit=5"},
 	} {
 		res, text := mcpCall(t, cs, tc.tool, tc.args)
 		if res.IsError {
@@ -416,4 +417,23 @@ func mustProjectID(t *testing.T, e *webtest.Env, key string) string {
 	}
 	t.Fatal("no project")
 	return ""
+}
+
+// VAQ-182: log_work stores one entry as the bridge's agent; list_work_log
+// reads it back.
+func TestMCPLogWork(t *testing.T) {
+	e, tok := agentEnv(t)
+	cs := mcpConnect(t, e, tok, "builder")
+	res, text := mcpCall(t, cs, "log_work", map[string]any{"key": "VAQ-1", "body": "Traced the bug."})
+	if res.IsError || !strings.Contains(text, `"author": "builder"`) {
+		t.Fatalf("log_work: %v %s", res.IsError, text)
+	}
+	res, text = mcpCall(t, cs, "list_work_log", map[string]any{"key": "VAQ-1"})
+	if res.IsError || !strings.Contains(text, "Traced the bug.") || strings.Count(text, `"body"`) != 1 {
+		t.Fatalf("list_work_log: %v %s", res.IsError, text)
+	}
+	res, text = mcpCall(t, cs, "log_work", map[string]any{"key": "VAQ-1", "body": " "})
+	if !res.IsError || !strings.Contains(text, "Write what was done.") {
+		t.Fatalf("blank: %v %s", res.IsError, text)
+	}
 }

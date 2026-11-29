@@ -306,3 +306,11 @@ type TicketsFt struct {
 	Title string
 	Body  string
 }
+
+type WorkLog struct {
+	ID       string
+	TicketID string
+	ActorID  string
+	Body     string
+	At       string
+}

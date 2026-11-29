@@ -87,6 +87,8 @@ A ticket in a list has `key`, `title`, `status`, `category`, `priority`, `assign
 | `POST /api/v1/tickets/{ticket}/move` | `{"status", "before", "after"}`: a status and, optionally, the keys of the cards to land between (a key that names no ticket is refused) |
 | `POST /api/v1/tickets/{ticket}/move-to` | `{"project", "version"}`: move the ticket, with its sub-tickets, to the project of that key; `version` is optional. Answers with the ticket under its new key; see [Moving a ticket to another project](/help/projects-and-tickets#moving-a-ticket-to-another-project) |
 | `POST /api/v1/tickets/{ticket}/comments` | `{"body"}` |
+| `GET /api/v1/tickets/{ticket}/work-log` | A ticket's [work log](/help/agents-and-claims#the-work-log), newest first: `{"entries": [{id, ticket, author, body, at}]}`; `?limit=` 1 to 200, default 50. An old key answers under the key now |
+| `POST /api/v1/tickets/{ticket}/work-log` | `{"body"}` (1 to 4,000 characters); answers 201 with the entry, and a `warning` when someone else holds a live claim |
 | `PUT /api/v1/tickets/{ticket}/plan` | `{"body", "revision"}`: the whole plan, in Markdown (at most 200,000 characters). Leave out `revision` to write a ticket's first plan (`0` is `422`); to revise it, send the revision you read. The body limit is 1 MiB, as for every request. A stale or missing revision on a ticket that has a plan is `409` with the plan as it is now in `current`. Answers with the plan; saving the same text changes nothing |
 | `PATCH /api/v1/comments/{id}` | `{"body"}`; your own comments only |
 | `DELETE /api/v1/comments/{id}` | Nothing; your own comments only |

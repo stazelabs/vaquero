@@ -236,6 +236,16 @@ type (
 		Since     int64    `json:"since,omitempty" jsonschema:"With for_me, the seq the last wait answered: only changes after it count. Leave it out for changes from now."`
 	}
 
+	logWorkArgs struct {
+		Key  string `json:"key" jsonschema:"The ticket's key, such as VAQ-12."`
+		Body string `json:"body" jsonschema:"What was done, in Markdown: one to 4,000 characters."`
+	}
+
+	listWorkLogArgs struct {
+		Key   string `json:"key" jsonschema:"The ticket's key, such as VAQ-12."`
+		Limit int64  `json:"limit,omitempty" jsonschema:"At most this many entries, newest first, up to 200. Leave it out for 50."`
+	}
+
 	unclaimArgs struct {
 		Key  string `json:"key" jsonschema:"The ticket's key, such as VAQ-12."`
 		View string `json:"view,omitempty" jsonschema:"summary for a short answer: key, status, category, version, assignee and claim. Leave it out for the whole ticket."`
@@ -245,7 +255,7 @@ type (
 // toolNames is every tool, sorted.
 var toolNames = []string{
 	"answer_decision", "ask_decision", "bulk_update", "claim_ticket", "create_comment", "create_reference", "create_ticket", "delete_reference", "get_me", "get_plan", "get_ticket",
-	"go_decision", "heartbeat", "link_tickets", "list_commits", "list_decisions", "list_projects", "list_sessions", "list_statuses", "list_tags", "list_tickets", "move_ticket", "read_file", "ready_tickets", "recent_activity", "save_plan",
+	"go_decision", "heartbeat", "link_tickets", "list_commits", "list_decisions", "list_projects", "list_sessions", "list_statuses", "list_tags", "list_tickets", "list_work_log", "log_work", "move_ticket", "read_file", "ready_tickets", "recent_activity", "save_plan",
 	"search", "set_doing", "unclaim_ticket", "unlink_tickets", "update_ticket", "wait", "withdraw_decision",
 }
 
@@ -335,6 +345,13 @@ func addTools(s *mcp.Server, c *caller) {
 			q := url.Values{}
 			flag(q, "all", in.All)
 			return get("/sessions", q)
+		})
+	add(s, c, "list_work_log", "List a ticket's work log", true,
+		"A ticket's work log entries, newest first: each one's author, text and time. Read it to resume work.",
+		func(in listWorkLogArgs) request {
+			q := url.Values{}
+			num(q, "limit", in.Limit)
+			return get(ticketPath(in.Key, "/work-log"), q)
 		})
 	add(s, c, "list_commits", "List a ticket's commits", true,
 		"The commits on the project's main branch that mention a ticket's key, newest first, with their diffstat and the release that first holds the newest. Needs the project's repository.",
@@ -442,6 +459,11 @@ func addTools(s *mcp.Server, c *caller) {
 		"Add a comment to a ticket, in Markdown.",
 		func(in commentArgs) request {
 			return viewed(post(ticketPath(in.Key, "/comments"), map[string]string{"body": in.Body}), in.View)
+		})
+	add(s, c, "log_work", "Log work on a ticket", false,
+		"Append an entry to a ticket's work log: what you did, in Markdown, up to 4,000 characters. Entries can't be edited or deleted. Use comments for questions to the owner; use the log for progress.",
+		func(in logWorkArgs) request {
+			return post(ticketPath(in.Key, "/work-log"), map[string]string{"body": in.Body})
 		})
 	add(s, c, "save_plan", "Save a plan", false,
 		"Write a ticket's plan, or revise it: send the whole text and the revision you read. If someone saved since, nothing is written and the error says so; read it again with get_plan.",
