@@ -46,10 +46,10 @@ func TicketsBulk(d Deps) http.HandlerFunc {
 
 // localReturn is a path on this site, else the home page.
 func localReturn(to string) string {
-	if !strings.HasPrefix(to, "/") || strings.HasPrefix(to, "//") || strings.ContainsRune(to, '\\') || strings.IndexFunc(to, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
-		return "/"
+	if isLocalPath(to) {
+		return to
 	}
-	return to
+	return "/"
 }
 
 // bulkWeb runs the form and says how it went: the toast's words, the keys

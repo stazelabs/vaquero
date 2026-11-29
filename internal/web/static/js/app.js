@@ -2390,11 +2390,14 @@ document.addEventListener("change", function (ev) {
 // failed keys stay selected and the others are cleared.
 (function () {
   var MAX = 100;
-  var selected = new Set();
+  var selected = new Map(); // key → the version it had when picked
+  var note = ""; // what left the selection, until the next pick
   var anchor = "";
   function bar() { return document.getElementById("vq-bulk"); }
   function boxes() { return Array.prototype.slice.call(document.querySelectorAll("input[data-select]")); }
   function keyOf(box) { return box.value.split("@")[0]; }
+  function versionOf(box) { return box.value.split("@")[1] || ""; }
+  function pick(box) { if (!selected.has(keyOf(box))) { selected.set(keyOf(box), versionOf(box)); } }
   function shown(box) {
     var row = box.closest("li") || box;
     return row.checkVisibility ? row.checkVisibility() : row.getClientRects().length > 0;
@@ -2408,9 +2411,19 @@ document.addEventListener("change", function (ev) {
     boxes().forEach(function (b) {
       b.hidden = false;
       b.checked = selected.has(keyOf(b));
+      // The bar posts the version a row had when it was picked, not the one
+      // a refresh drew, so a change made meanwhile fails that row alone.
+      if (b.checked) {
+        b.value = keyOf(b) + "@" + selected.get(keyOf(b));
+      }
     });
     var n = selected.size;
-    form.hidden = n === 0;
+    form.hidden = n === 0 && !note;
+    var noteEl = form.querySelector("[data-bulk-note]");
+    if (noteEl) {
+      noteEl.textContent = note;
+      noteEl.hidden = !note;
+    }
     form.querySelector("[data-bulk-count]").textContent = n + " selected";
     var over = n > MAX;
     var limit = form.querySelector("[data-bulk-limit]");
@@ -2422,17 +2435,6 @@ document.addEventListener("change", function (ev) {
       anchor = "";
       closeMenus();
     }
-  }
-  // read takes the boxes as they are: a box drawn checked, or a ticked one.
-  function read() {
-    boxes().forEach(function (b) {
-      if (b.checked) {
-        selected.add(keyOf(b));
-      } else {
-        selected.delete(keyOf(b));
-      }
-    });
-    render();
   }
   function closeMenus() {
     var form = bar();
@@ -2451,13 +2453,21 @@ document.addEventListener("change", function (ev) {
       var z = list.indexOf(box);
       if (a >= 0 && z >= 0) {
         list.slice(Math.min(a, z), Math.max(a, z) + 1).forEach(function (b) {
-          if (box.checked) { selected.add(keyOf(b)); } else { selected.delete(keyOf(b)); }
+          if (box.checked) { pick(b); } else { selected.delete(keyOf(b)); }
         });
       }
     }
-    if (box.checked) { selected.add(keyOf(box)); } else { selected.delete(keyOf(box)); }
+    if (box.checked) { pick(box); } else { selected.delete(keyOf(box)); }
     anchor = keyOf(box);
+    note = "";
     render();
+  });
+  document.addEventListener("click", function (ev) {
+    if (ev.target.closest && ev.target.closest("[data-bulk-clear]")) {
+      note = "";
+      window.vqBulkClear(false);
+      render();
+    }
   });
   window.vqToggleRow = function () {
     var active = document.activeElement;
@@ -2466,8 +2476,9 @@ document.addEventListener("change", function (ev) {
     if (!box || !bar()) {
       return false;
     }
-    if (selected.has(keyOf(box))) { selected.delete(keyOf(box)); } else { selected.add(keyOf(box)); }
+    if (selected.has(keyOf(box))) { selected.delete(keyOf(box)); } else { pick(box); }
     anchor = keyOf(box);
+    note = "";
     render();
     return true;
   };
@@ -2475,13 +2486,14 @@ document.addEventListener("change", function (ev) {
   // nothing else is open for Escape to close.
   window.vqBulkClear = function (guard) {
     var form = bar();
-    if (!form || selected.size === 0) {
+    if (!form || (selected.size === 0 && !note)) {
       return false;
     }
     if (guard && (form.querySelector("details[open]") || document.querySelector("details[data-menu][open], #vq-sidebar[data-open]"))) {
       return false;
     }
     selected.clear();
+    note = "";
     render();
     return true;
   };
@@ -2541,10 +2553,11 @@ document.addEventListener("change", function (ev) {
     }
     var failed = Array.isArray(d.failed) ? d.failed : [];
     if (failed.length) {
-      selected = new Set(failed);
+      selected.forEach(function (v, k) { if (failed.indexOf(k) < 0) { selected.delete(k); } });
     } else if (!d.error) {
       selected.clear();
     }
+    note = "";
     var tag = document.querySelector("[data-bulk-tag]");
     if (tag) { tag.value = ""; }
     closeMenus();
@@ -2556,8 +2569,14 @@ document.addEventListener("change", function (ev) {
     if (!bar()) {
       return;
     }
-    var here = new Set(boxes().map(keyOf));
-    selected.forEach(function (k) { if (!here.has(k)) { selected.delete(k); } });
+    // A row that is no longer shown (gone, filtered out, or moved into a
+    // closed group such as Done) leaves the selection, and the bar says so.
+    var shownKeys = new Set(boxes().filter(function (b) { return !b.closest("details[data-paged]:not([open])"); }).map(keyOf));
+    var left = 0;
+    selected.forEach(function (v, k) { if (!shownKeys.has(k)) { selected.delete(k); left++; } });
+    if (left) {
+      note = left === 1 ? "1 selected row changed and was unselected." : left + " selected rows changed and were unselected.";
+    }
     render();
   }
   document.addEventListener("htmx:afterSettle", reapply);

@@ -204,3 +204,68 @@ func TestE2EBulkLayout(t *testing.T) {
 		}
 	}
 }
+
+// Clear selection empties the selection and hides the bar.
+func TestE2EBulkClearSelection(t *testing.T) {
+	env, _ := bulkWorld(t, 3)
+	p := open(t, env, 1280, 800)
+	p.goTo("/p/VAQ/list")
+	p.click(box("VAQ-1"))
+	p.click(box("VAQ-2"))
+	p.until(`!document.getElementById("vq-bulk").hidden`)
+	p.click(`#vq-bulk [data-bulk-clear]`)
+	p.until(`document.getElementById("vq-bulk").hidden`)
+	if got := selectedKeys(p); got != "" {
+		t.Fatalf("selected %q after Clear selection", got)
+	}
+}
+
+// The bar posts the version each row had when it was picked (AB-R13): a
+// change made elsewhere fails that row alone, though the refresh landed,
+// and it stays selected.
+func TestE2EBulkPostsPickedVersion(t *testing.T) {
+	env, f := bulkWorld(t, 3)
+	p := open(t, env, 1280, 800)
+	p.goTo("/p/VAQ/list")
+	p.click(box("VAQ-1"))
+	p.click(box("VAQ-2"))
+	title := "Row 2, edited"
+	if _, err := env.Deps.Core.PatchTicket(context.Background(), env.Deps.Actor.ID, f.tickets[1].ID, core.TicketPatch{Title: &title}, 0); err != nil {
+		t.Fatal(err)
+	}
+	p.until(`document.getElementById("list").textContent.indexOf("Row 2, edited") >= 0`)
+	if got := selectedKeys(p); got != "VAQ-1,VAQ-2" {
+		t.Fatalf("after the refresh: %q", got)
+	}
+	p.key("p")
+	p.until(`document.querySelector('#vq-bulk details[data-menu="bulk-priority"]').open`)
+	p.click(`#vq-bulk button[name="set"][value="priority:2"]`)
+	p.until(`(document.getElementById("vq-toast") || {textContent: ""}).textContent.indexOf("Changed 1 of 2 tickets. VAQ-2: ") >= 0`)
+	if got := selectedKeys(p); got != "VAQ-2" {
+		t.Fatalf("after the stale failure: %q", got)
+	}
+	tk, err := env.DB.RQ.GetTicket(context.Background(), f.tickets[0].ID)
+	if err != nil || tk.Priority != 2 {
+		t.Fatalf("VAQ-1 priority %d (%v)", tk.Priority, err)
+	}
+}
+
+// A selected row that leaves the shown rows (moved into the closed Done
+// group) is unselected, and the bar says so.
+func TestE2EBulkRowLeaves(t *testing.T) {
+	env, f := bulkWorld(t, 4)
+	p := open(t, env, 1280, 800)
+	p.goTo("/p/VAQ/list")
+	p.click(box("VAQ-3"))
+	p.click(box("VAQ-4"))
+	if _, err := env.Deps.Core.MoveTicket(context.Background(), env.Deps.Actor.ID, f.tickets[3].ID, f.status["Done"].ID, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	p.until(`document.querySelector("[data-bulk-note]").textContent === "1 selected row changed and was unselected."`)
+	if got := selectedKeys(p); got != "VAQ-3" {
+		t.Fatalf("selected %q", got)
+	}
+	if got := eval[string](p, `document.querySelector("[data-bulk-count]").textContent`); got != "1 selected" {
+		t.Fatalf("count %q", got)
+	}
+}

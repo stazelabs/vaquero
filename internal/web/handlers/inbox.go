@@ -425,15 +425,20 @@ func coversLine(asked []api.DecisionAsked) string {
 	return "Covers " + strings.Join(parts, ", ") + " as asked"
 }
 
-// localBack is the form's back when it is a path on this site, else the
-// inbox. A control character refuses it: a TAB makes "/\t/evil.example" a
-// protocol-relative address to a browser.
+// isLocalPath is whether s is a path on this site: it starts with one "/",
+// holds no backslash, and no control character (a TAB makes
+// "/\t/evil.example" a protocol-relative address to a browser).
+func isLocalPath(s string) bool {
+	return strings.HasPrefix(s, "/") && !strings.HasPrefix(s, "//") && !strings.ContainsRune(s, '\\') &&
+		strings.IndexFunc(s, func(r rune) bool { return r < 0x20 || r == 0x7f }) < 0
+}
+
+// localBack is the form's back when it is a local path, else the inbox.
 func localBack(r *http.Request) string {
-	b := r.PostFormValue("back")
-	if !strings.HasPrefix(b, "/") || strings.HasPrefix(b, "//") || strings.ContainsRune(b, '\\') || strings.IndexFunc(b, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
-		return inboxPath
+	if b := r.PostFormValue("back"); isLocalPath(b) {
+		return b
 	}
-	return b
+	return inboxPath
 }
 
 // InboxAnswer is POST /inbox/{id}/answer: the owner's direct answer, an
