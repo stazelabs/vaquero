@@ -224,7 +224,7 @@ var shortcuts = [][2]string{
 	{"Shift+click", "On a list, select the rows from the last one you picked"},
 	{"s p a m l", "With rows selected, open the bulk bar's Status, Priority, Assignee, Milestone and Tags menus"},
 	{"?", "This list"},
-	{"esc", "Close"},
+	{"esc", "Close; on a list, clear the selection"},
 }
 
 func adminNavClass(current bool) string {

@@ -169,7 +169,7 @@ func bulkUpdate(r *http.Request, d Deps, set string) (ticketRequest, bool) {
 // address, where a post without htmx returns.
 func bulkBar(r *http.Request, d Deps, covered []gen.Project, tags []string, back string) (templates.BulkBarView, error) {
 	ctx := r.Context()
-	v := templates.BulkBarView{Tags: tags, Spanning: len(covered) != 1, Return: back}
+	v := templates.BulkBarView{Tags: tags, Return: back}
 	seenS, seenM := map[string]bool{}, map[string]bool{}
 	for _, p := range covered {
 		ss, err := d.R.ListStatuses(ctx, p.ID)

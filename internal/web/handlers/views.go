@@ -70,11 +70,10 @@ func canonicalView(raw string) string {
 
 // localFrom is the form's from: a path on this site, else /list.
 func localFrom(r *http.Request) string {
-	b := r.PostFormValue("from")
-	if !strings.HasPrefix(b, "/") || strings.HasPrefix(b, "//") || strings.ContainsRune(b, '\\') || strings.IndexFunc(b, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
-		return "/list"
+	if b := r.PostFormValue("from"); isLocalPath(b) {
+		return b
 	}
-	return b
+	return "/list"
 }
 
 // sortViews orders views by name with case folded, then id.
@@ -218,7 +217,8 @@ func ViewShow(d Deps) http.HandlerFunc {
 
 // ViewUpdate is POST /views/{id}: name renames it (a refusal draws the page
 // again with the menu open), query saves the address's filters (Save
-// changes). Either goes back to the view with a toast.
+// changes). Either goes back to the view with a toast; a post with neither
+// goes back and changes nothing.
 func ViewUpdate(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		v, ok := viewFromURL(w, r, d, "/")
@@ -228,10 +228,15 @@ func ViewUpdate(d Deps) http.HandlerFunc {
 		var p core.ViewPatch
 		query := r.PostFormValue("query") // parses the form
 		_, renaming := r.PostForm["name"]
-		if renaming {
+		_, saving := r.PostForm["query"]
+		switch {
+		case renaming:
 			p.Name = new(r.PostFormValue("name"))
-		} else {
+		case saving:
 			p.Query = new(canonicalView(query))
+		default: // nothing to change; an empty query would widen it (AB-R8)
+			http.Redirect(w, r, "/views/"+v.ID, http.StatusSeeOther)
+			return
 		}
 		got, err := d.Core.UpdateView(r.Context(), d.Actor.ID, v.ID, p)
 		var inv *core.Invalid

@@ -136,3 +136,25 @@ func TestPaletteHrefsLocal(t *testing.T) {
 		}
 	}
 }
+
+// TestPaletteGlobalHints: on a project's page g v and g a open the
+// project's Live and Activity, so the global rows carry no key there.
+func TestPaletteGlobalHints(t *testing.T) {
+	e := paletteEnv(t)
+	hint := regexp.MustCompile(`href="(/[a-z/A-Z]+)"[^>]*>[\s\S]*?(?:<span class="shrink-0 font-mono text-xs text-muted">([^<]*)</span>)?\s*</a>`)
+	hints := func(body string) map[string]string {
+		m := map[string]string{}
+		for _, s := range hint.FindAllStringSubmatch(body, -1) {
+			m[s[1]] = s[2]
+		}
+		return m
+	}
+	here := hints(palette(e, url.Values{"project": {"VAQ"}}))
+	if here["/live"] != "" || here["/activity"] != "" || here["/p/VAQ/live"] != "g v" || here["/p/VAQ/activity"] != "g a" {
+		t.Errorf("on a project: %v", here)
+	}
+	away := hints(palette(e, url.Values{}))
+	if away["/live"] != "g v" || away["/activity"] != "g a" {
+		t.Errorf("off a project: %v", away)
+	}
+}

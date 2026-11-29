@@ -4,9 +4,12 @@ package e2e
 
 import (
 	"fmt"
+	"net/http"
 	"testing"
 
 	"github.com/chromedp/chromedp/kb"
+
+	"github.com/stazelabs/vaquero/internal/web/webtest"
 )
 
 const (
@@ -184,4 +187,70 @@ func TestE2EPaletteLayout(t *testing.T) {
 			})
 		}
 	}
+}
+
+// The review's fixes to the palette (VAQ-177): the sidebar box says it
+// opens a dialog, a menu left open behind it doesn't take the first
+// Escape, a failed load never runs a row later unprompted, and New ticket
+// with no project goes to the new-project form, as c does.
+func TestE2EPaletteEdges(t *testing.T) {
+	t.Run("the sidebar box opens a dialog", func(t *testing.T) {
+		env, _ := quickWorld(t)
+		p := open(t, env, 1280, 800)
+		p.goTo("/p/WEB")
+		p.until(`document.getElementById("vq-search").getAttribute("aria-haspopup") === "dialog"`)
+	})
+
+	t.Run("an open menu behind it", func(t *testing.T) {
+		env, _ := quickWorld(t)
+		p := open(t, env, 1280, 800)
+		p.goTo("/p/WEB/list")
+		p.click(`details[data-menu="priority"] > summary`)
+		p.until(`document.querySelector('details[data-menu="priority"]').open`)
+		p.keyWith(kb.ModifierMeta, "k")
+		p.until(paletteOpen)
+		p.key(escape)
+		p.until(paletteShut)
+	})
+
+	t.Run("a failed load runs nothing later", func(t *testing.T) {
+		env, _ := quickWorld(t)
+		rec := record(t, env)
+		p := open(t, env, 1280, 800)
+		p.goTo("/p/WEB")
+		// Count settled palette fetches, so the test knows the failure has
+		// been handled before Enter.
+		eval[bool](p, `(function () {
+			window.__pf = 0;
+			var f = window.fetch;
+			window.fetch = function (u) {
+				var r = f.apply(this, arguments);
+				if (String(u).indexOf("/palette") === 0) { r.then(function () {}, function () {}).then(function () { window.__pf++; }); }
+				return r;
+			};
+			return true;
+		})()`)
+		rec.failWhen(func(r *http.Request) bool { return r.URL.Path == "/palette" })
+		p.key("/")
+		p.until(paletteOpen + ` && window.__pf > 0`)
+		p.until(`true`) // the failed answer's handlers have run
+		p.key("\r")
+		rec.failWhen(nil)
+		p.key("inbox")
+		p.until(`location.pathname !== "/p/WEB" || (window.__pf > 1 && ` + paletteRows + `)`)
+		if path := eval[string](p, `location.pathname`); path != "/p/WEB" || !eval[bool](p, paletteOpen) {
+			t.Fatalf("a row ran unprompted: at %s", path)
+		}
+	})
+
+	t.Run("new ticket with no project", func(t *testing.T) {
+		env := webtest.New(t)
+		p := open(t, env, 1280, 800)
+		p.goTo("/")
+		p.key("/")
+		p.until(paletteOpen)
+		p.typeInto("#vq-palette-input", "new tick")
+		p.until(`document.querySelector('#vq-palette-list [data-palette-create]') !== null`)
+		p.reloaded(func() { p.key("\r") }, `location.pathname === "/projects/new"`)
+	})
 }

@@ -302,3 +302,40 @@ func TestViewDeleteGone(t *testing.T) {
 	}
 	contains(t, hx.Header.Get("HX-Trigger"), `"vq:toast"`, "That no longer exists.")
 }
+
+// TestViewEmptyPostKeepsQuery: a POST with neither name nor query changes
+// nothing, so it can't widen a view to every project (AB-R8).
+func TestViewEmptyPostKeepsQuery(t *testing.T) {
+	e := webtest.New(t)
+	p := project(t, e)
+	v, err := e.Deps.Core.CreateView(bg, e.Deps.Actor.ID, core.ViewInput{Name: "Mine", Query: "project=" + p.ID + "&tag=x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := e.Client().Post("/views/"+v.ID, url.Values{})
+	if r.Status != http.StatusSeeOther || r.Location != "/views/"+v.ID {
+		t.Fatalf("%d %q", r.Status, r.Location)
+	}
+	if got := viewNamed(t, e, "Mine"); got.Query != v.Query {
+		t.Fatalf("stored %q, want %q", got.Query, v.Query)
+	}
+}
+
+// TestViewBareQueryOverrides: a bare ? in the address is an empty filter
+// that overrides the stored one (AB-R28): every ticket, shown as a change.
+func TestViewBareQueryOverrides(t *testing.T) {
+	e := webtest.New(t)
+	p := project(t, e)
+	ticket(t, e, p, core.TicketInput{Title: "Tagged", Tags: []string{"x"}})
+	ticket(t, e, p, core.TicketInput{Title: "Plain"})
+	v, err := e.Deps.Core.CreateView(bg, e.Deps.Actor.ID, core.ViewInput{Name: "X", Query: "tag=x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := e.Client()
+	stored := c.Get("/views/" + v.ID).Body
+	contains(t, stored, `data-card="VAQ-1"`)
+	lacks(t, stored, `data-card="VAQ-2"`, "Showing changes to this view.")
+	bare := c.Get("/views/" + v.ID + "?").Body
+	contains(t, bare, `data-card="VAQ-1"`, `data-card="VAQ-2"`, "Showing changes to this view.")
+}

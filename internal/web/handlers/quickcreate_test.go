@@ -98,6 +98,11 @@ func TestQuickCreate(t *testing.T) {
 				t.Fatalf("%q: %d", key, r.Status)
 			}
 			contains(t, r.Body, "Choose a project.", `value="x"`)
+			// With More open the form goes back to its short shape: there
+			// is no project to draw the fields for.
+			r = e.Client().PostHX("/tickets/new", url.Values{"project": {key}, "title": {"x"}, "more": {"1"}})
+			contains(t, r.Body, "Choose a project.", "More fields", `aria-expanded="false"`)
+			lacks(t, r.Body, "Fewer fields", `data-create-more-flag value="1"`, `name="more" value="1"`)
 		}
 		if n := dbCount(t, e, `SELECT count(*) FROM tickets`); n != 0 {
 			t.Fatalf("%d tickets", n)

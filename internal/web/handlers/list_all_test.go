@@ -114,3 +114,45 @@ func TestProjectsMenu(t *testing.T) {
 	span := a.e.Client().Get("/list?project=" + a.vaq.ID + "&project=" + a.oth.ID).Body
 	contains(t, span, "Projects: OTH, VAQ")
 }
+
+// TestAllListPaging: a spanning list's and a view's closed groups are
+// paged by their ids across projects (done), as a project's list is.
+func TestAllListPaging(t *testing.T) {
+	a := newAllEnv(t)
+	e := a.e
+	for _, p := range []gen.Project{a.vaq, a.oth} {
+		done := statusIn(t, e, p, "Done")
+		for range 30 {
+			ticket(t, e, p, core.TicketInput{Title: "finished", StatusID: done})
+		}
+	}
+	v, err := e.Deps.Core.CreateView(bg, e.Deps.Actor.ID, core.ViewInput{Name: "Both", Query: "project=" + a.oth.ID + "&project=" + a.vaq.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := e.Client()
+	rows := func(body string) int {
+		return strings.Count(body, `data-card="VAQ-`) + strings.Count(body, `data-card="OTH-`)
+	}
+	for _, base := range []string{"/list", "/views/" + v.ID} {
+		body := c.Get(base).Body
+		contains(t, body, `data-list-group="done"`, "group=done")
+		if n := rows(body); n != 4+50 {
+			t.Fatalf("%s: %d rows, want 4 open and 50 finished", base, n)
+		}
+		page := c.Get(base + "?" + url.Values{"project": {a.oth.ID, a.vaq.ID}, "group": {"done"}, "offset": {"50"}}.Encode()).Body
+		if n := rows(page); n != 10 || strings.Contains(page, "<html") {
+			t.Fatalf("%s page: %d rows", base, n)
+		}
+		all := c.Get(base + "?" + url.Values{"project": {a.oth.ID, a.vaq.ID}, "shown": {"done:100"}}.Encode()).Body
+		if n := rows(all); n != 64 {
+			t.Fatalf("%s shown=done:100: %d rows", base, n)
+		}
+		for _, bad := range []string{"500", "-1"} {
+			r := c.Get(base + "?" + url.Values{"project": {a.oth.ID, a.vaq.ID}, "group": {"done"}, "offset": {bad}}.Encode())
+			if r.Status != 200 || strings.TrimSpace(r.Body) != "" {
+				t.Errorf("%s offset %s: %d %.80q", base, bad, r.Status, r.Body)
+			}
+		}
+	}
+}

@@ -826,11 +826,12 @@ window.vqFocusTarget = function (card) {
   document.body.addEventListener("htmx:afterSwap", fill);
 })();
 
-// Keyboard shortcuts (listed in the ? dialog): c new ticket, / search,
-// g f Focus, g b board, g l list, g r runs, g d docs, g v live, g a activity, g i inbox, j/k next/previous card (enter
-// on its focused link opens it), ? shortcuts.
-// Ignored while typing in a field, except Cmd+K or Ctrl+K, which focuses
-// the search box from anywhere.
+// Keyboard shortcuts (listed in the ? dialog): c quick create, / the
+// command palette, g f Focus, g b board, g l list, g r runs, g d docs,
+// g v live, g a activity, g i inbox, j/k next/previous card (enter on its
+// focused link opens it), ? shortcuts.
+// Ignored while typing in a field, except Cmd+K or Ctrl+K, which opens the
+// command palette from anywhere.
 (function () {
   var dialog = document.getElementById("vq-shortcuts");
   var opener = document.querySelector("[data-shortcuts-open]");
@@ -2816,7 +2817,14 @@ document.addEventListener("change", function (ev) {
         waiting = false;
         run();
       }
-    }).catch(function () { /* aborted or offline: the rows stay as they were */ });
+    }).catch(function () {
+      // Aborted or offline: the rows stay as they were, and an Enter that
+      // waited for these rows is dropped, so a later load runs nothing.
+      if (ctl === mine) {
+        ctl = null;
+        waiting = false;
+      }
+    });
   }
   function open(text) {
     if (dlg.open) {
@@ -2826,6 +2834,8 @@ document.addEventListener("change", function (ev) {
     if (document.querySelector("dialog[open]")) {
       return false;
     }
+    // A menu left open behind the palette would take its first Escape.
+    document.querySelectorAll("details[data-menu][open]").forEach(function (d) { d.open = false; });
     var a = document.activeElement;
     opener = a && a !== document.body ? a : null;
     input.value = text || "";
@@ -2887,7 +2897,12 @@ document.addEventListener("change", function (ev) {
     if (key) {
       finish(function () { if (!(window.vqOpenBulk && window.vqOpenBulk(key))) { window.vqOpenField(key); } });
     } else if (b.hasAttribute("data-palette-create")) {
-      finish(function () { window.vqQuickCreate({ project: project }); });
+      // With no project to create in there is no dialog: the forms, as c goes.
+      finish(function () {
+        if (!window.vqQuickCreate || !window.vqQuickCreate({ project: project })) {
+          window.location.href = project ? "/p/" + project + "/new" : "/projects/new";
+        }
+      });
     } else if (b.hasAttribute("data-palette-save-view")) {
       finish(function () {
         var d = document.querySelector('details[data-menu="save-view"]');
@@ -2935,6 +2950,11 @@ document.addEventListener("change", function (ev) {
     open(text);
     opener = box;
   }
+  // The box opens a dialog once JavaScript runs; the page as served (and
+  // without JavaScript) is a plain search form.
+  document.querySelectorAll("[data-palette-open]").forEach(function (box) {
+    box.setAttribute("aria-haspopup", "dialog");
+  });
   document.addEventListener("focusin", fromBox);
   document.addEventListener("click", fromBox);
   document.addEventListener("input", fromBox);

@@ -134,8 +134,15 @@ func Palette(d Deps) http.HandlerFunc {
 		}
 		page("Inbox", "g i", "/inbox")
 		page("My work", "", "/my")
-		page("Live", "g v", "/live")
-		page("Activity", "g a", "/activity")
+		// On a project's page g v and g a open the project's own pages.
+		global := func(key string) string {
+			if here != "" {
+				return ""
+			}
+			return key
+		}
+		page("Live", global("g v"), "/live")
+		page("Activity", global("g a"), "/activity")
 		page("Tickets", "", "/list")
 		page("Help", "", "/help")
 		page("Admin", "", "/admin")
