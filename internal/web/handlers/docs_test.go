@@ -55,7 +55,7 @@ func TestDocsPage(t *testing.T) {
 
 func TestDocsPageEmptyStates(t *testing.T) {
 	e, c, _ := apiWorld(t)
-	contains(t, html.UnescapeString(c.Get("/p/VAQ/docs").Body), "Set this project's repository in settings to see its documents.", `href="/p/VAQ/settings#repository"`)
+	contains(t, html.UnescapeString(c.Get("/p/VAQ/docs").Body), "Set this project's repository in settings to see its documents.", `href="/p/VAQ/settings/repository"`)
 
 	r := gittest.Repo(t)
 	r.WriteCommit("main.go", "package main\n", "code")

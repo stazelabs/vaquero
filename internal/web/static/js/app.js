@@ -31,6 +31,20 @@
   }
 })();
 
+// A bookmark of a project's settings with an old #anchor (the settings were
+// one long page) is replaced by the page that holds that section (AA-R12).
+(function () {
+  var m = /^\/p\/([^/]+)\/settings\/?$/.exec(window.location.pathname);
+  var pages = {
+    workflow: "workflow", repository: "repository", tags: "tags", links: "links",
+    statuses: "statuses", milestones: "milestones", icon: "", key: "", archive: "archive"
+  };
+  var h = window.location.hash.replace(/^#/, "").toLowerCase();
+  if (m && Object.prototype.hasOwnProperty.call(pages, h) && pages[h] !== "") {
+    window.location.replace("/p/" + m[1] + "/settings/" + pages[h]);
+  }
+})();
+
 // vqToast shows an error toast for a failure the page sees itself (an
 // upload, a board drop), cloned from the Shell's #vq-toast-template.
 window.vqToast = function (message, ok) {

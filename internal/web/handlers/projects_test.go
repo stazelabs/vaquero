@@ -122,7 +122,7 @@ func TestStatusSettings(t *testing.T) {
 	p := project(t, e)
 	c := e.Client()
 	r := c.Post("/p/VAQ/statuses", url.Values{"name": {"Blocked"}, "category": {"in_progress"}})
-	if r.Status != 303 || r.Location != "/p/VAQ/settings" {
+	if r.Status != 303 || r.Location != "/p/VAQ/settings/statuses" {
 		t.Fatalf("%d %q", r.Status, r.Location)
 	}
 	contains(t, c.Follow(r).Body, "Status added.", "Blocked")
@@ -233,7 +233,7 @@ func TestKeyChangeFlow(t *testing.T) {
 	e := webtest.New(t)
 	ticket(t, e, project(t, e), core.TicketInput{Title: "x"})
 	c := e.Client()
-	contains(t, c.Get("/p/VAQ/settings").Body, `action="/p/VAQ/key"`, "will stop working")
+	contains(t, c.Get("/p/VAQ/settings").Body, `action="/p/VAQ/key"`, "will stop working", `data-confirm="Change the key of VAQ? Ticket links, branch names and commit messages that use VAQ stop working."`)
 	r := c.Post("/p/VAQ/key", url.Values{"key": {"vq"}})
 	if r.Status != 303 || r.Location != "/p/VQ/settings" {
 		t.Fatalf("%d %q", r.Status, r.Location)
@@ -243,16 +243,19 @@ func TestKeyChangeFlow(t *testing.T) {
 	if r := c.Get("/t/VQ-1"); r.Status != 200 {
 		t.Fatalf("VQ-1: %d", r.Status)
 	}
-	// A refusal comes back as a toast on settings.
+	// A refusal shows under the key box, with what was typed.
 	r = c.Post("/p/VQ/key", url.Values{"key": {"9"}})
-	contains(t, c.Follow(r).Body, "Use 2 to 10 capital letters")
+	if r.Status != 422 {
+		t.Fatalf("refused key: %d", r.Status)
+	}
+	contains(t, r.Body, "Use 2 to 10 capital letters", `value="9"`)
 }
 
 func TestDeleteFlow(t *testing.T) {
 	e := webtest.New(t)
 	ticket(t, e, project(t, e), core.TicketInput{Title: "x"})
 	c := e.Client()
-	contains(t, c.Get("/p/VAQ/settings").Body, `action="/p/VAQ/delete"`, "Type VAQ to delete")
+	contains(t, c.Get("/p/VAQ/settings/archive").Body, `action="/p/VAQ/delete"`, "Type VAQ to delete")
 	r := c.Post("/p/VAQ/delete", url.Values{"confirm": {"VAQ"}})
 	if r.Status != 303 || r.Location != "/" {
 		t.Fatalf("%d %q", r.Status, r.Location)
@@ -288,7 +291,7 @@ func TestDeleteWhenSnapshotFails(t *testing.T) {
 	e.Rebuild()
 	c := e.Client()
 	r := c.Post("/p/VAQ/delete", url.Values{"confirm": {"VAQ"}})
-	if r.Status != 303 || r.Location != "/p/VAQ/settings" {
+	if r.Status != 303 || r.Location != "/p/VAQ/settings/archive" {
 		t.Fatalf("%d %q", r.Status, r.Location)
 	}
 	contains(t, c.Follow(r).Body, "Couldn&#39;t save a backup in ", ", so nothing was deleted.")
@@ -330,17 +333,23 @@ func TestTwoDeletesInOneSecond(t *testing.T) {
 	}
 }
 
-// Each settings field has its own id, so every label names one field.
+// Each settings field has its own id on every section, so every label
+// names one field.
 func TestSettingsFieldIDsUnique(t *testing.T) {
 	e := webtest.New(t)
-	project(t, e)
-	page := e.Client().Get("/p/VAQ/settings").Body
-	seen := map[string]bool{}
-	for _, m := range regexp.MustCompile(` id="([^"]+)"`).FindAllStringSubmatch(page, -1) {
-		if seen[m[1]] {
-			t.Errorf("id %q is used twice", m[1])
+	p := project(t, e)
+	if _, err := e.Deps.Core.CreateMilestone(bg, e.Deps.Actor.ID, p.ID, core.MilestoneInput{Name: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, sec := range []string{"", "/workflow", "/repository", "/statuses", "/milestones", "/tags", "/links", "/archive"} {
+		page := e.Client().Get("/p/VAQ/settings" + sec).Body
+		seen := map[string]bool{}
+		for _, m := range regexp.MustCompile(` id="([^"]+)"`).FindAllStringSubmatch(page, -1) {
+			if seen[m[1]] {
+				t.Errorf("%s: id %q is used twice", sec, m[1])
+			}
+			seen[m[1]] = true
 		}
-		seen[m[1]] = true
 	}
 }
 
@@ -353,7 +362,7 @@ func TestMilestoneSettingsEditDescription(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page := c.Get("/p/VAQ/settings")
+	page := c.Get("/p/VAQ/settings/milestones")
 	contains(t, page.Body, `id="m-desc-`+m.ID+`"`, `name="description"`, "The first cut.</textarea>")
 
 	seq := seqNow(t, e)
@@ -542,5 +551,5 @@ func TestQuickSettingsIconLoadsOnDemand(t *testing.T) {
 func TestSettingsSaysWorkflowIsTheOwners(t *testing.T) {
 	e := webtest.New(t)
 	project(t, e)
-	contains(t, e.Client().Get("/p/VAQ/settings").Body, "Only the owner turns the workflow on or off and changes the tier map.")
+	contains(t, e.Client().Get("/p/VAQ/settings/workflow").Body, "Only the owner turns the workflow on or off and changes the tier map.")
 }

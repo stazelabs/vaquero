@@ -8,6 +8,18 @@ order: 1
 
 A project has a name and a key. The key is 2 to 10 capital letters or digits, starting with a letter, such as `VAQ`. Its tickets are numbered from 1: `VAQ-1`, `VAQ-2`. Addresses accept any case and leading zeros (`/t/vaq-012` goes to `VAQ-12`).
 
+## Project settings
+
+A project's settings are eight pages under one side list, at `/p/{key}/settings` and `/p/{key}/settings/{section}`:
+
+- **General** (`/settings`): name and description, the icon, and the key.
+- **Workflow** (`/settings/workflow`): the agent workflow switch and the tier map.
+- **Repository** (`/settings/repository`): the path, main branch, remote and fetching.
+- **Statuses** (`/settings/statuses`), **Milestones** (`/settings/milestones`), **Tags** (`/settings/tags`) and **Links** (`/settings/links`), to other projects.
+- **Archive or delete** (`/settings/archive`).
+
+Each form returns to its own page, and a refusal shows there with its message. An old address with a `#anchor`, such as `/settings#repository`, opens the page that holds it. The Admin pages use the same side list. Anything that removes something for good, or breaks what points at it, asks first: deleting a status, tag, link or project, removing an icon image, changing the key, merging two tags.
+
 ## The projects page
 
 The projects page shows each active project as a card, or as a row in a list: switch with Cards and List at the top, and the page remembers your choice. Each shows the project's icon, name and key, the start of its description, and:
@@ -17,13 +29,13 @@ The projects page shows each active project as a card, or as a row in a list: sw
 - **Last change**: when anything in the project last changed.
 - **Links**: the projects it depends on, the projects that depend on it ("used by") and the ones it relates to, when it has any. See [Project links](#project-links).
 
-The "⋯" button opens quick settings in place: the project's name and description, and its icon. Saving brings you back to the projects page. "All settings →" opens the project's full settings. Archived projects are listed under Archived at the end.
+The "⋯" button opens quick settings in place: the project's name and description, and its icon. Saving brings you back to the projects page. "All settings →" opens the project's [settings](#project-settings); the quick forms are the General page's own. Archived projects are listed under Archived at the end.
 
 ## Project icons
 
 Every project shows an icon beside its name: on the projects page, in the sidebar, in the bar above the project's views, in the breadcrumb on its ticket pages and beside its tickets in search results. Until you choose one it is the project's monogram: the first letter or digit of each of the first two words of its name (or the first two characters of its key) on a colour of its own. The colour never changes, not even when the key does.
 
-In project settings, under Icon, choose the monogram, a glyph, or an image of your own: a PNG, JPEG or WebP of up to 256 KB, shown square and cropped to fit. An uploaded image is kept when you switch back to the monogram or a glyph, so you can choose it again without uploading it. Remove image, under Icon, deletes it (it asks first); if the project was showing it, it shows its monogram instead. `vaquero project icon` and [the API](/help/api) make the same changes.
+In project settings, General, under Icon, choose the monogram, a glyph, or an image of your own: a PNG, JPEG or WebP of up to 256 KB, shown square and cropped to fit. An uploaded image is kept when you switch back to the monogram or a glyph, so you can choose it again without uploading it. Remove image, under Icon, on the General page, deletes it (it asks first); if the project was showing it, it shows its monogram instead. `vaquero project icon` and [the API](/help/api) make the same changes.
 
 The glyphs: folder, rocket, smartphone, globe, server, database, book, wrench, code, terminal, cloud, cpu, package, layers, palette, camera, music, gamepad, heart, star, sun, leaf, flame, zap, shield, bell, mail, map, compass, truck, plane, briefcase, graduation-cap, flask, bug, puzzle, lightbulb, hammer, chart and users.
 
@@ -117,7 +129,7 @@ On a ticket's page, open the "…" menu beside the title, choose a project under
 
 ## Changing a project key
 
-In project settings, under Key. The old key stops working at once: links, branch names and commit messages that use it no longer lead anywhere, and another project may take it.
+In project settings, General, under Key. Vaquero asks first. The old key stops working at once: links, branch names and commit messages that use it no longer lead anywhere, and another project may take it.
 
 ## Archiving and deleting
 

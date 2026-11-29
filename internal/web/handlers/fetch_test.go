@@ -126,7 +126,7 @@ func TestFetchFailureShown(t *testing.T) {
 		t.Fatalf("%+v", p.Repo)
 	}
 	// The settings page says why, and reads keep working.
-	body := c.Get("/p/VAQ/settings").Body
+	body := c.Get("/p/VAQ/settings/repository").Body
 	contains(t, body, "Last fetch failed", "nowhere.git")
 	if r := c.API("GET", "/api/v1/projects/VAQ/files/README.md", tok, nil); r.Status != 200 {
 		t.Fatalf("%d %s", r.Status, r.Body)
@@ -148,7 +148,7 @@ func TestFetchNowFromTheSettingsPage(t *testing.T) {
 	if got := repo.Git("rev-parse", "origin/main"); got != seed.Rev("main") {
 		t.Fatalf("origin/main %q, want %q", got, seed.Rev("main"))
 	}
-	contains(t, c.Get("/p/VAQ/settings").Body, "Fetch now", "Last fetched")
+	contains(t, c.Get("/p/VAQ/settings/repository").Body, "Fetch now", "Last fetched")
 }
 
 func TestFetchWritesNoEvent(t *testing.T) {
@@ -190,7 +190,7 @@ func TestFetchFailureHidesTheRemotesCredential(t *testing.T) {
 	if strings.Contains(page.Body, tok) || !strings.Contains(page.Body, "Last fetch failed") {
 		t.Errorf("settings page: %d", page.Status)
 	}
-	if strings.Contains(c.Get("/p/VAQ/settings").Body, tok) || strings.Contains(logs.String(), tok) {
+	if strings.Contains(c.Get("/p/VAQ/settings/repository").Body, tok) || strings.Contains(logs.String(), tok) {
 		t.Error("the token is on the page or in the log")
 	}
 }

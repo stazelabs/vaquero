@@ -8,7 +8,7 @@ A project can name the git repository its work lives in. Vaquero reads it to sho
 
 ## Settings
 
-Open the project's settings and find Repository. It has four fields:
+Open the project's settings and choose Repository (`/p/{key}/settings/repository`). It has four fields:
 
 - Repository path: an absolute path to the repository's work tree. Vaquero saves the work tree's root, even when you name a folder inside it.
 - Main branch: the branch Vaquero treats as the truth, `main` unless you change it. The repository must have it.

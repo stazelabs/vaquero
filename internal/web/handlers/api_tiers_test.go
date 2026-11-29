@@ -155,7 +155,7 @@ func TestSettingsWorkflow(t *testing.T) {
 	e := webtest.New(t)
 	p := project(t, e)
 	c := e.Client()
-	body := c.Get("/p/VAQ/settings").Body
+	body := c.Get("/p/VAQ/settings/workflow").Body
 	contains(t, body, `action="/p/VAQ/workflow"`, `name="workflow"`, `name="tier_map"`, "claude-opus-5-5")
 	if strings.Contains(body, "Add the triage statuses") {
 		t.Fatal("triage statuses offered with the workflow off")
@@ -164,7 +164,7 @@ func TestSettingsWorkflow(t *testing.T) {
 	// The map as shown, saved unchanged, keeps the default.
 	shown := core.DefaultTierMap().Indent()
 	r := c.Post("/p/VAQ/workflow", url.Values{"workflow": {"on"}, "tier_map": {shown}})
-	if r.Status != 303 || r.Location != "/p/VAQ/settings" {
+	if r.Status != 303 || r.Location != "/p/VAQ/settings/workflow" {
 		t.Fatalf("%d %s", r.Status, r.Body)
 	}
 	got, _ := e.Deps.R.GetProject(bg, p.ID)
@@ -195,11 +195,11 @@ func TestWorkflowOffersTriageStatuses(t *testing.T) {
 	if _, err := e.Deps.Core.CreateStatus(bg, e.Deps.Actor.ID, p.ID, "needs design", "backlog"); err != nil {
 		t.Fatal(err)
 	}
-	contains(t, c.Get("/p/VAQ/settings").Body, "Add the triage statuses", `action="/p/VAQ/triage-statuses"`, "Needs decision")
+	contains(t, c.Get("/p/VAQ/settings/workflow").Body, "Add the triage statuses", `action="/p/VAQ/triage-statuses"`, "Needs decision")
 
 	before := eventCount(t, e)
 	r := c.Post("/p/VAQ/triage-statuses", nil)
-	if r.Status != 303 || r.Location != "/p/VAQ/settings" {
+	if r.Status != 303 || r.Location != "/p/VAQ/settings/workflow" {
 		t.Fatalf("%d %s", r.Status, r.Body)
 	}
 	if n := eventCount(t, e); n != before+1 {
@@ -214,7 +214,7 @@ func TestWorkflowOffersTriageStatuses(t *testing.T) {
 	if got := strings.Join(names, ","); !strings.HasPrefix(got, "Backlog/backlog,needs design/backlog,Needs decision/backlog,Todo/todo") {
 		t.Fatalf("%s", got)
 	}
-	if strings.Contains(c.Get("/p/VAQ/settings").Body, "Add the triage statuses") {
+	if strings.Contains(c.Get("/p/VAQ/settings/workflow").Body, "Add the triage statuses") {
 		t.Fatal("still offered")
 	}
 	// With nothing missing, the post changes nothing.
@@ -263,7 +263,7 @@ func TestTriageStatusesNeedTheWorkflow(t *testing.T) {
 	project(t, e)
 	before := eventCount(t, e)
 	r := e.Client().Post("/p/VAQ/triage-statuses", nil)
-	if r.Status != 303 || r.Location != "/p/VAQ/settings" || eventCount(t, e) != before {
+	if r.Status != 303 || r.Location != "/p/VAQ/settings/workflow" || eventCount(t, e) != before {
 		t.Fatalf("%d %q, %d events", r.Status, r.Location, eventCount(t, e)-before)
 	}
 }
@@ -312,7 +312,7 @@ func TestSettingsRepoRoundTrip(t *testing.T) {
 	e := webtest.New(t)
 	p := project(t, e)
 	c := e.Client()
-	body := c.Get("/p/VAQ/settings").Body
+	body := c.Get("/p/VAQ/settings/repository").Body
 	contains(t, body, `action="/p/VAQ/repo"`, `name="repo_path"`, `name="main_branch"`, `name="remote"`, `name="fetch_minutes"`)
 	r := gittest.Repo(t)
 	r.WriteCommit("a.md", "a", "first")
@@ -325,7 +325,7 @@ func TestSettingsRepoRoundTrip(t *testing.T) {
 	if got.RepoPath == "" || got.Remote != "origin" || got.FetchMinutes != 15 {
 		t.Fatalf("%+v", got)
 	}
-	page := c.Get("/p/VAQ/settings").Body
+	page := c.Get("/p/VAQ/settings/repository").Body
 	contains(t, page, "https://example.com/x.git", `value="15"`)
 	if strings.Contains(page, "secret") {
 		t.Fatal("credentials shown")
@@ -347,7 +347,7 @@ func TestSettingsRepoWithoutGit(t *testing.T) {
 	project(t, e)
 	e.Deps.Git, e.Deps.Core.Git = nil, nil
 	e.Rebuild()
-	contains(t, e.Client().Get("/p/VAQ/settings").Body, "installed, so repository features are off.", "disabled")
+	contains(t, e.Client().Get("/p/VAQ/settings/repository").Body, "installed, so repository features are off.", "disabled")
 }
 
 // Below git 2.31 the repository features are off and say why.
@@ -357,5 +357,5 @@ func TestSettingsRepoWithOldGit(t *testing.T) {
 	old := gitread.NewWithVersion("git version 2.30.2")
 	e.Deps.Git, e.Deps.Core.Git = old, old
 	e.Rebuild()
-	contains(t, e.Client().Get("/p/VAQ/settings").Body, "Git 2.31 or later is needed, so repository features are off.", "disabled")
+	contains(t, e.Client().Get("/p/VAQ/settings/repository").Body, "Git 2.31 or later is needed, so repository features are off.", "disabled")
 }

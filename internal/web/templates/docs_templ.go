@@ -97,7 +97,7 @@ func DocsPage(v DocsView) templ.Component {
 			}
 			switch {
 			case v.NoRepo:
-				templ_7745c5c3_Err = emptyStateLink("docs", "Set this project's repository in settings to see its documents.", "/p/"+v.Project.Key+"/settings#repository", "Open settings").Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = emptyStateLink("docs", "Set this project's repository in settings to see its documents.", "/p/"+v.Project.Key+"/settings/repository", "Open settings").Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

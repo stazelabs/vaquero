@@ -12,34 +12,22 @@ var AdminPages = [][2]string{{"/admin", "Overview"}, {"/admin/backups", "Backups
 // adminIcons are the side list's glyphs.
 var adminIcons = map[string]string{"/admin": "overview", "/admin/backups": "backups", "/admin/tokens": "token", "/admin/mcp": "agent"}
 
-// AdminShell is an admin page: the side list, then the page.
+// AdminShell is an admin page: the settings layout's side list, then the page.
 templ AdminShell(title, current string) {
 	@Shell(title) {
-		<div class="flex flex-col gap-8 md:flex-row">
-			<nav aria-label="Admin" class="shrink-0 md:w-48">
-				<p class={ h2Class }>Admin</p>
-				<ul class="mt-2 space-y-1">
-					for _, p := range AdminPages {
-						<li>
-							<a
-								href={ templ.SafeURL(p[0]) }
-								if p[0] == current {
-									aria-current="page"
-								}
-								class={ adminNavClass(p[0] == current) }
-							>
-								@Icon(adminIcons[p[0]])
-								{ p[1] }
-							</a>
-						</li>
-					}
-				</ul>
-			</nav>
-			<div class="min-w-0 flex-1">
-				{ children... }
-			</div>
-		</div>
+		@SettingsLayout("Admin", adminItems(), current) {
+			{ children... }
+		}
 	}
+}
+
+// adminItems are the admin pages as a settings side list.
+func adminItems() []SettingsItem {
+	items := make([]SettingsItem, 0, len(AdminPages))
+	for _, p := range AdminPages {
+		items = append(items, SettingsItem{Href: p[0], Label: p[1], Icon: adminIcons[p[0]]})
+	}
+	return items
 }
 
 // AdminInfo is the admin home's facts. Uptime and Since are empty when the

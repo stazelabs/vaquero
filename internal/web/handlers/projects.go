@@ -115,12 +115,12 @@ func projectsPage(w http.ResponseWriter, r *http.Request, d Deps, status int, ed
 
 // returnPath is where a settings form goes back to: the projects page when
 // it was posted from there (?return=/, the only other address honoured),
-// else the project's settings.
-func returnPath(r *http.Request, p gen.Project) string {
+// else the project's settings section.
+func returnPath(r *http.Request, p gen.Project, section string) string {
 	if r.URL.Query().Get("return") == "/" {
 		return "/"
 	}
-	return projectPath(p, "/settings")
+	return templates.SectionHref(p.Key, section)
 }
 
 // ProjectNew is the new-project form.
@@ -152,7 +152,7 @@ func ProjectCreate(d Deps) http.HandlerFunc {
 
 // settingsPage renders the settings page with form f and status; set, if
 // given, fills in a refused smaller form.
-func settingsPage(w http.ResponseWriter, r *http.Request, d Deps, p gen.Project, f templates.ProjectForm, status int, set ...func(*templates.SettingsView)) {
+func settingsPage(w http.ResponseWriter, r *http.Request, d Deps, p gen.Project, section string, f templates.ProjectForm, status int, set ...func(*templates.SettingsView)) {
 	templates.LoadEventSeq(r.Context()) // before the page data is read
 	ctx := r.Context()
 	statuses, err := d.R.ListStatuses(ctx, p.ID)
@@ -170,7 +170,7 @@ func settingsPage(w http.ResponseWriter, r *http.Request, d Deps, p gen.Project,
 		serverError(w, r, d, err)
 		return
 	}
-	v := templates.SettingsView{Project: p, Form: f, Milestones: milestones}
+	v := templates.SettingsView{Section: section, Project: p, Form: f, Milestones: milestones}
 	for _, t := range tags {
 		v.Tags = append(v.Tags, templates.TagRow{ID: t.ID, Name: t.Name, Tickets: t.Tickets})
 	}
@@ -245,7 +245,7 @@ func ProjectFetch(d Deps) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		to := "/p/" + p.Key + "/settings#repository"
+		to := templates.SectionHref(p.Key, "repository")
 		out, f, err := fetchRepo(r.Context(), d, p)
 		switch {
 		case err != nil:
@@ -270,7 +270,7 @@ func ProjectRepo(d Deps) http.HandlerFunc {
 		}
 		vals := formValues(r, "repo_path", "main_branch", "remote", "fetch_minutes")
 		sf := templates.SubForm{Values: vals}
-		settingsForm(w, r, d, p, "Repository saved.", sf, func(v *templates.SettingsView, sf templates.SubForm) { v.Repo.Form = sf }, func() error {
+		settingsForm(w, r, d, p, "repository", "Repository saved.", sf, func(v *templates.SettingsView, sf templates.SubForm) { v.Repo.Form = sf }, func() error {
 			minutes, err := strconv.ParseInt(strings.TrimSpace(vals["fetch_minutes"]), 10, 64)
 			if err != nil {
 				return &core.Invalid{Fields: map[string]string{"fetch_minutes": "Fetch every 5 to 1440 minutes, or 0 for never."}}
@@ -282,14 +282,28 @@ func ProjectRepo(d Deps) http.HandlerFunc {
 	}
 }
 
-// ProjectSettings edits a project, its statuses and milestones.
+// ProjectSettings is a project's settings: General at /settings, the other
+// sections at /settings/{section} (AA-R12). An unknown section is the 404
+// page; "general" has the one address, /settings.
 func ProjectSettings(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		section := chi.URLParam(r, "section")
+		if section == "" {
+			section = "general"
+		}
+		if templates.SectionLabel(section) == "" {
+			NotFound(d)(w, r)
+			return
+		}
 		p, ok := projectFromURL(w, r, d)
 		if !ok {
 			return
 		}
-		settingsPage(w, r, d, p, templates.ProjectForm{Key: p.Key, Name: p.Name, Description: p.Description}, http.StatusOK)
+		if chi.URLParam(r, "section") == "general" {
+			http.Redirect(w, r, templates.SectionHref(p.Key, "general"), http.StatusMovedPermanently)
+			return
+		}
+		settingsPage(w, r, d, p, section, templates.ProjectForm{Key: p.Key, Name: p.Name, Description: p.Description}, http.StatusOK)
 	}
 }
 
@@ -301,7 +315,7 @@ func ProjectUpdate(d Deps) http.HandlerFunc {
 			return
 		}
 		f := templates.ProjectForm{Key: p.Key, Name: r.PostFormValue("name"), Description: r.PostFormValue("description")}
-		to := returnPath(r, p)
+		to := returnPath(r, p, "general")
 		if _, err := d.Core.UpdateProject(r.Context(), d.Actor.ID, p.ID, core.ProjectPatch{Name: &f.Name, Description: &f.Description}); err != nil {
 			invalidOrError(w, r, d, err, func(fields map[string]string) {
 				f.Errors = fields
@@ -309,7 +323,7 @@ func ProjectUpdate(d Deps) http.HandlerFunc {
 					projectsPage(w, r, d, http.StatusUnprocessableEntity, templates.QuickEdit{Key: p.Key, Name: f.Name, Description: f.Description, Errors: fields})
 					return
 				}
-				settingsPage(w, r, d, p, f, http.StatusUnprocessableEntity)
+				settingsPage(w, r, d, p, "general", f, http.StatusUnprocessableEntity)
 			})
 			return
 		}
@@ -344,7 +358,7 @@ func ProjectWorkflow(d Deps) http.HandlerFunc {
 		on := r.PostFormValue("workflow") == "on"
 		tierMap := r.PostFormValue("tier_map")
 		sf := templates.SubForm{Values: map[string]string{"workflow": r.PostFormValue("workflow"), "tier_map": tierMap}}
-		settingsForm(w, r, d, p, "Workflow saved.", sf, func(v *templates.SettingsView, sf templates.SubForm) { v.Workflow = sf }, func() error {
+		settingsForm(w, r, d, p, "workflow", "Workflow saved.", sf, func(v *templates.SettingsView, sf templates.SubForm) { v.Workflow = sf }, func() error {
 			_, err := d.Core.UpdateProject(r.Context(), d.Actor.ID, p.ID, core.ProjectPatch{Workflow: &on, TierMap: &tierMap})
 			return err
 		})
@@ -361,10 +375,10 @@ func TriageStatuses(d Deps) http.HandlerFunc {
 		}
 		if p.Workflow != 1 {
 			// The offer shows only with the workflow on; a stale page changes nothing.
-			http.Redirect(w, r, projectPath(p, "/settings"), http.StatusSeeOther)
+			http.Redirect(w, r, templates.SectionHref(p.Key, "workflow"), http.StatusSeeOther)
 			return
 		}
-		settingsAction(w, r, d, p, "Triage statuses added.", func() error {
+		settingsAction(w, r, d, p, "workflow", "Triage statuses added.", func() error {
 			ss, err := d.R.ListStatuses(r.Context(), p.ID)
 			if err != nil {
 				return err
@@ -382,8 +396,8 @@ func TriageStatuses(d Deps) http.HandlerFunc {
 // settingsAction runs one settings-page change and returns to the settings
 // page (or the projects page, for quick settings: returnPath) with a
 // toast: okMsg on success, the refusal's message otherwise.
-func settingsAction(w http.ResponseWriter, r *http.Request, d Deps, p gen.Project, okMsg string, fn func() error) {
-	to := returnPath(r, p)
+func settingsAction(w http.ResponseWriter, r *http.Request, d Deps, p gen.Project, section, okMsg string, fn func() error) {
+	to := returnPath(r, p, section)
 	err := fn()
 	var inv *core.Invalid
 	switch {
@@ -401,16 +415,16 @@ func settingsAction(w http.ResponseWriter, r *http.Request, d Deps, p gen.Projec
 // settingsForm runs a settings-page form with typed fields. A refusal that
 // names only those fields re-renders the page with 422, the messages and
 // what was typed (sf, put in place by set); anything else is settingsAction's.
-func settingsForm(w http.ResponseWriter, r *http.Request, d Deps, p gen.Project, okMsg string, sf templates.SubForm, set func(*templates.SettingsView, templates.SubForm), fn func() error) {
+func settingsForm(w http.ResponseWriter, r *http.Request, d Deps, p gen.Project, section, okMsg string, sf templates.SubForm, set func(*templates.SettingsView, templates.SubForm), fn func() error) {
 	err := fn()
 	var inv *core.Invalid
 	if errors.As(err, &inv) && namesOnly(inv.Fields, sf.Values) {
 		sf.Errors = inv.Fields
-		settingsPage(w, r, d, p, templates.ProjectForm{Key: p.Key, Name: p.Name, Description: p.Description}, http.StatusUnprocessableEntity,
+		settingsPage(w, r, d, p, section, templates.ProjectForm{Key: p.Key, Name: p.Name, Description: p.Description}, http.StatusUnprocessableEntity,
 			func(v *templates.SettingsView) { set(v, sf) })
 		return
 	}
-	settingsAction(w, r, d, p, okMsg, func() error { return err })
+	settingsAction(w, r, d, p, section, okMsg, func() error { return err })
 }
 
 // namesOnly reports whether every field in errs is one of the form's.
@@ -432,20 +446,21 @@ func formValues(r *http.Request, names ...string) map[string]string {
 	return v
 }
 
-// ProjectKeyChange gives the project a new key and goes to its settings
-// under that key; a refusal returns to settings with the message.
+// ProjectKeyChange gives the project a new key and goes to its general
+// settings under that key; a refusal shows under the key box.
 func ProjectKeyChange(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := projectFromURL(w, r, d)
 		if !ok {
 			return
 		}
-		np, err := d.Core.ChangeProjectKey(r.Context(), d.Actor.ID, p.ID, r.PostFormValue("key"))
-		if err != nil {
-			settingsAction(w, r, d, p, "", func() error { return err })
+		sf := templates.SubForm{Values: formValues(r, "key")}
+		np, err := d.Core.ChangeProjectKey(r.Context(), d.Actor.ID, p.ID, sf.Values["key"])
+		if err == nil {
+			redirectWithFlash(w, r, flash.Success, "Key changed to "+np.Key+".", templates.SectionHref(np.Key, "general"))
 			return
 		}
-		redirectWithFlash(w, r, flash.Success, "Key changed to "+np.Key+".", projectPath(np, "/settings"))
+		settingsForm(w, r, d, p, "general", "", sf, func(v *templates.SettingsView, f templates.SubForm) { v.NewKey = f }, func() error { return err })
 	}
 }
 
@@ -473,7 +488,7 @@ func ProjectDelete(d Deps) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		settings := projectPath(p, "/settings")
+		settings := templates.SectionHref(p.Key, "archive")
 		confirm := r.PostFormValue("confirm")
 		if !strings.EqualFold(strings.TrimSpace(confirm), p.Key) {
 			redirectWithFlash(w, r, flash.Error, "Type "+p.Key+" to confirm.", settings)
@@ -488,7 +503,7 @@ func ProjectDelete(d Deps) http.HandlerFunc {
 			d.Logger.WarnContext(r.Context(), "prune backups", "err", err)
 		}
 		if err := d.Core.DeleteProject(r.Context(), d.Actor.ID, p.ID, confirm); err != nil {
-			settingsAction(w, r, d, p, "", func() error { return err })
+			settingsAction(w, r, d, p, "archive", "", func() error { return err })
 			return
 		}
 		redirectWithFlash(w, r, flash.Success, "Project "+p.Key+" deleted. A backup was saved first.", "/")
@@ -505,7 +520,7 @@ func projectArchived(d Deps, archived bool, msg string) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		settingsAction(w, r, d, p, msg, func() error {
+		settingsAction(w, r, d, p, "archive", msg, func() error {
 			return d.Core.SetProjectArchived(r.Context(), d.Actor.ID, p.ID, archived)
 		})
 	}
@@ -527,7 +542,7 @@ func statusAction(d Deps, okMsg string, fn func(r *http.Request, s gen.Status) e
 		if !ok {
 			return
 		}
-		settingsAction(w, r, d, p, okMsg, func() error {
+		settingsAction(w, r, d, p, "statuses", okMsg, func() error {
 			s, err := ownedStatus(r, d, p)
 			if err != nil {
 				return err
@@ -545,7 +560,7 @@ func StatusCreate(d Deps) http.HandlerFunc {
 			return
 		}
 		sf := templates.SubForm{Values: formValues(r, "name", "category")}
-		settingsForm(w, r, d, p, "Status added.", sf, func(v *templates.SettingsView, f templates.SubForm) { v.NewStatus = f }, func() error {
+		settingsForm(w, r, d, p, "statuses", "Status added.", sf, func(v *templates.SettingsView, f templates.SubForm) { v.NewStatus = f }, func() error {
 			_, err := d.Core.CreateStatus(r.Context(), d.Actor.ID, p.ID, sf.Values["name"], sf.Values["category"])
 			return err
 		})
@@ -560,7 +575,7 @@ func StatusRename(d Deps) http.HandlerFunc {
 			return
 		}
 		sf := templates.SubForm{ID: chi.URLParam(r, "id"), Values: formValues(r, "name")}
-		settingsForm(w, r, d, p, "Status renamed.", sf, func(v *templates.SettingsView, f templates.SubForm) { v.EditStatus = f }, func() error {
+		settingsForm(w, r, d, p, "statuses", "Status renamed.", sf, func(v *templates.SettingsView, f templates.SubForm) { v.EditStatus = f }, func() error {
 			s, err := ownedStatus(r, d, p)
 			if err != nil {
 				return err
@@ -595,7 +610,7 @@ func milestoneAction(d Deps, okMsg string, fn func(r *http.Request, m gen.Milest
 		if !ok {
 			return
 		}
-		settingsAction(w, r, d, p, okMsg, func() error {
+		settingsAction(w, r, d, p, "milestones", okMsg, func() error {
 			m, err := ownedMilestone(r, d, p)
 			if err != nil {
 				return err
@@ -626,7 +641,7 @@ func MilestoneCreate(d Deps) http.HandlerFunc {
 			return
 		}
 		sf := templates.SubForm{Values: formValues(r, "name", "due_on")}
-		settingsForm(w, r, d, p, "Milestone added.", sf, func(v *templates.SettingsView, f templates.SubForm) { v.NewMilestone = f }, func() error {
+		settingsForm(w, r, d, p, "milestones", "Milestone added.", sf, func(v *templates.SettingsView, f templates.SubForm) { v.NewMilestone = f }, func() error {
 			_, err := d.Core.CreateMilestone(r.Context(), d.Actor.ID, p.ID, milestoneInput(r))
 			return err
 		})
@@ -641,7 +656,7 @@ func MilestoneUpdate(d Deps) http.HandlerFunc {
 			return
 		}
 		sf := templates.SubForm{ID: chi.URLParam(r, "id"), Values: formValues(r, "name", "due_on", "description")}
-		settingsForm(w, r, d, p, "Milestone saved.", sf, func(v *templates.SettingsView, f templates.SubForm) { v.EditMilestone = f }, func() error {
+		settingsForm(w, r, d, p, "milestones", "Milestone saved.", sf, func(v *templates.SettingsView, f templates.SubForm) { v.EditMilestone = f }, func() error {
 			m, err := ownedMilestone(r, d, p)
 			if err != nil {
 				return err
@@ -702,7 +717,7 @@ func TagRename(d Deps) http.HandlerFunc {
 		}
 		if merging && r.PostFormValue("merge") != "1" {
 			sf.Errors = map[string]string{"name": p.Key + " already has the tag " + into.Name + ". Merge the two, or choose another name."}
-			settingsPage(w, r, d, p, templates.ProjectForm{Key: p.Key, Name: p.Name, Description: p.Description}, http.StatusUnprocessableEntity,
+			settingsPage(w, r, d, p, "tags", templates.ProjectForm{Key: p.Key, Name: p.Name, Description: p.Description}, http.StatusUnprocessableEntity,
 				func(v *templates.SettingsView) { v.EditTag, v.MergeInto = sf, into.Name })
 			return
 		}
@@ -711,7 +726,7 @@ func TagRename(d Deps) http.HandlerFunc {
 			msg = "Tags merged."
 		}
 		mergeInto := ""
-		settingsForm(w, r, d, p, msg, sf, func(v *templates.SettingsView, f templates.SubForm) { v.EditTag, v.MergeInto = f, mergeInto }, func() error {
+		settingsForm(w, r, d, p, "tags", msg, sf, func(v *templates.SettingsView, f templates.SubForm) { v.EditTag, v.MergeInto = f, mergeInto }, func() error {
 			err := d.Core.RenameTag(r.Context(), d.Actor.ID, p.ID, id, sf.Values["name"], r.PostFormValue("merge") == "1")
 			// A tag that took the name since the check above: core refused
 			// the merge, and the form offers it.
@@ -731,7 +746,7 @@ func TagDelete(d Deps) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		settingsAction(w, r, d, p, "Tag deleted.", func() error {
+		settingsAction(w, r, d, p, "tags", "Tag deleted.", func() error {
 			return d.Core.DeleteTag(r.Context(), d.Actor.ID, p.ID, chi.URLParam(r, "id"))
 		})
 	}
@@ -746,7 +761,7 @@ func ProjectLinkCreate(d Deps) http.HandlerFunc {
 			return
 		}
 		sf := templates.SubForm{Values: formValues(r, "kind", "project")}
-		settingsForm(w, r, d, p, "Link added.", sf, func(v *templates.SettingsView, f templates.SubForm) { v.NewLink = f }, func() error {
+		settingsForm(w, r, d, p, "links", "Link added.", sf, func(v *templates.SettingsView, f templates.SubForm) { v.NewLink = f }, func() error {
 			_, err := d.Core.AddProjectLink(r.Context(), d.Actor.ID, p.ID, r.PostFormValue("kind"), r.PostFormValue("project"))
 			return err
 		})
@@ -761,7 +776,7 @@ func ProjectLinkDelete(d Deps) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		settingsAction(w, r, d, p, "Link removed.", func() error {
+		settingsAction(w, r, d, p, "links", "Link removed.", func() error {
 			return d.Core.RemoveProjectLink(r.Context(), d.Actor.ID, p.ID, chi.URLParam(r, "id"))
 		})
 	}

@@ -10,7 +10,7 @@ Only you, the owner, turn the workflow on or off and change the [tier map](#the-
 
 ## Turning it on
 
-With the workflow on, the Workflow section of the settings page offers to add two backlog statuses, Needs decision and Needs design, if the project lacks them. The workflow parks tickets there: one waiting on an answer from you, one that needs a spec or a plan first. Each is added at the end of the backlog category, as any new status is.
+With the workflow on, the Workflow page of the project's settings (`/p/{key}/settings/workflow`) offers to add two backlog statuses, Needs decision and Needs design, if the project lacks them. The workflow parks tickets there: one waiting on an answer from you, one that needs a spec or a plan first. Each is added at the end of the backlog category, as any new status is.
 
 ## Execution tiers
 

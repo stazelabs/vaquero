@@ -26,7 +26,7 @@ func TestE2ERepositorySettings(t *testing.T) {
 				newProject(t, env, "REP")
 				p := open(t, env, w, 900)
 				p.scheme(scheme)
-				p.goTo("/p/REP/settings")
+				p.goTo("/p/REP/settings/repository")
 				p.typeInto("#f-repo-path", r.Dir)
 				p.typeInto("#f-fetch-minutes", "30")
 				p.reloaded(func() { p.click("#repository button[type=submit]") },

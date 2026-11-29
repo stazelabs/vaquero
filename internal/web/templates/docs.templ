@@ -52,7 +52,7 @@ templ DocsPage(v DocsView) {
 		<div data-docs class="mt-2">
 			switch {
 				case v.NoRepo:
-					@emptyStateLink("docs", "Set this project's repository in settings to see its documents.", "/p/"+v.Project.Key+"/settings#repository", "Open settings")
+					@emptyStateLink("docs", "Set this project's repository in settings to see its documents.", "/p/"+v.Project.Key+"/settings/repository", "Open settings")
 				case v.Problem != "":
 					@emptyState("docs", v.Problem)
 				case v.Empty:
