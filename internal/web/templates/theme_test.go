@@ -128,6 +128,27 @@ func TestThemeTokens(t *testing.T) {
 // tokens (X-R11).
 var adhocSize = regexp.MustCompile(`text-\[(1[013]|2[0-9]|6[0-9])px\]`)
 
+// No custom property is declared twice in input.css's @theme block.
+func TestThemeDeclaresEachPropertyOnce(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "static", "css", "input.css"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(b)
+	start := strings.Index(src, "@theme {")
+	if start < 0 {
+		t.Fatal("no @theme block")
+	}
+	end := strings.Index(src[start:], "\n}")
+	seen := map[string]bool{}
+	for _, m := range regexp.MustCompile(`(?m)^\s*(--[a-z0-9-]+):`).FindAllStringSubmatch(src[start:start+end], -1) {
+		if seen[m[1]] {
+			t.Errorf("%s is declared twice in @theme", m[1])
+		}
+		seen[m[1]] = true
+	}
+}
+
 func TestNoAdHocSizesCatches(t *testing.T) {
 	for _, bad := range []string{"text-[64px]", "text-[22px]", "text-[10px]"} {
 		if !adhocSize.MatchString(bad) {

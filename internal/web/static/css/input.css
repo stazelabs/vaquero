@@ -65,13 +65,6 @@
   --text-wall: 22px;
   --text-wall--line-height: 28px;
   --spacing-wall-row: 34px;
-  /* Wall mode (X-R11), read across a room: the counts, a line of text and a
-     row's height. Used only by the wall variant of Live. */
-  --text-wall-num: 64px;
-  --text-wall-num--line-height: 68px;
-  --text-wall: 22px;
-  --text-wall--line-height: 28px;
-  --spacing-wall-row: 34px;
   /* rounded-sm for controls, chips and panels, rounded-md for
      dialogs and tiles. */
   --radius-sm: 4px;
