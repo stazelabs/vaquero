@@ -43,13 +43,19 @@ func eventsWorld(t *testing.T) (e *webtest.Env, c *webtest.Client, tok string, a
 }
 
 // TestEventsAPIUnchanged holds today's answer to after= and newest= byte
-// for byte (ids and sequence numbers blanked).
+// for byte (ids and sequence numbers blanked), with the headers old callers
+// read: Vaquero-Seq, which they poll on, and Vaquero-More (X-R14).
 func TestEventsAPIUnchanged(t *testing.T) {
 	_, c, tok, after := eventsWorld(t)
 	var b strings.Builder
 	for _, q := range []string{fmt.Sprintf("after=%d", after), "newest=5"} {
 		r := c.API("GET", "/api/v1/events?"+q, tok, nil)
-		fmt.Fprintf(&b, "GET /api/v1/events?%s -> %d\n%s\n", regexp.MustCompile(`=\d+`).ReplaceAllString(q, "=N"), r.Status, ulidRE.ReplaceAllString(r.Body, "ID"))
+		more := r.Header.Get("Vaquero-More")
+		if more == "" {
+			more = "none"
+		}
+		fmt.Fprintf(&b, "GET /api/v1/events?%s -> %d\nVaquero-Seq: %s\nVaquero-More: %s\n%s\n", regexp.MustCompile(`=\d+`).ReplaceAllString(q, "=N"), r.Status,
+			regexp.MustCompile(`\d+`).ReplaceAllString(r.Header.Get("Vaquero-Seq"), "N"), more, ulidRE.ReplaceAllString(r.Body, "ID"))
 	}
 	got := regexp.MustCompile(`"seq": ?\d+`).ReplaceAllString(b.String(), `"seq": N`)
 	path := filepath.Join("testdata", "events", "unchanged.golden")
@@ -67,5 +73,31 @@ func TestEventsAPIUnchanged(t *testing.T) {
 	}
 	if got != string(want) {
 		t.Fatalf("answer changed:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// Plain /events says when more lie in the direction read (X-R14): newest=N
+// and after=SEQ with a limit, by reading one past it.
+func TestEventsAPIMoreWithoutFilters(t *testing.T) {
+	_, c, tok, after := eventsWorld(t)
+	for _, tc := range []struct {
+		q    string
+		n    int
+		more bool
+	}{
+		{fmt.Sprintf("after=%d&limit=2", after), 2, true},
+		{"newest=2", 2, true},
+		{fmt.Sprintf("after=%d", after), -1, false},
+		{"newest=100", -1, false},
+	} {
+		r := c.API("GET", "/api/v1/events?"+tc.q, tok, nil)
+		if got := r.Header.Get("Vaquero-More") == "true"; got != tc.more {
+			t.Errorf("%s: More %v, want %v", tc.q, got, tc.more)
+		}
+		if tc.n >= 0 {
+			if got := strings.Count(r.Body, `"seq"`); got != tc.n {
+				t.Errorf("%s: %d events, want %d", tc.q, got, tc.n)
+			}
+		}
 	}
 }

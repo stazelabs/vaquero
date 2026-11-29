@@ -1,4 +1,6 @@
 GET /api/v1/events?after=N -> 200
+Vaquero-Seq: N
+Vaquero-More: none
 [
   {
     "seq": N,
@@ -94,6 +96,8 @@ GET /api/v1/events?after=N -> 200
 ]
 
 GET /api/v1/events?newest=N -> 200
+Vaquero-Seq: N
+Vaquero-More: true
 [
   {
     "seq": N,

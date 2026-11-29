@@ -518,16 +518,27 @@ func APIEvents(d Deps) http.HandlerFunc {
 			apiEventsFiltered(w, r, d, newestSeq)
 			return
 		}
+		// One row past the limit says whether more lie in the direction read
+		// (Vaquero-More, X-R14); the body is what it always was.
 		var rows []gen.ListEventsAfterRow
+		var more bool
 		if n, perr := strconv.ParseInt(r.URL.Query().Get("newest"), 10, 64); perr == nil && n > 0 {
 			var newest []gen.ListEventsNewestRow
-			newest, err = d.R.ListEventsNewest(r.Context(), min(n, maxAPIList))
+			n = min(n, maxAPIList)
+			newest, err = d.R.ListEventsNewest(r.Context(), n+1)
+			if int64(len(newest)) > n {
+				newest, more = newest[:n], true
+			}
 			for _, n := range slices.Backward(newest) {
 				rows = append(rows, gen.ListEventsAfterRow(n))
 			}
 		} else {
 			after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
-			rows, err = d.R.ListEventsAfter(r.Context(), gen.ListEventsAfterParams{Seq: after, Limit: limitParam(r, 100, maxAPIList)})
+			limit := limitParam(r, 100, maxAPIList)
+			rows, err = d.R.ListEventsAfter(r.Context(), gen.ListEventsAfterParams{Seq: after, Limit: limit + 1})
+			if int64(len(rows)) > limit {
+				rows, more = rows[:limit], true
+			}
 		}
 		if err != nil {
 			apiFail(w, r, d, api.Internal(), err)
@@ -539,6 +550,9 @@ func APIEvents(d Deps) http.HandlerFunc {
 			return
 		}
 		w.Header().Set("Vaquero-Seq", strconv.FormatInt(newestSeq, 10))
+		if more {
+			w.Header().Set("Vaquero-More", "true")
+		}
 		api.WriteJSON(w, http.StatusOK, out)
 	}
 }

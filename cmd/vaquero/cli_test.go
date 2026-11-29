@@ -256,6 +256,21 @@ func TestCLIActivityNewest(t *testing.T) {
 	}
 }
 
+// Plain `vaquero activity` prints the More line too (X-R14).
+func TestCLIActivityPlainMore(t *testing.T) {
+	cliEnv(t)
+	for range 4 {
+		mustCLI(t, "ticket", "new", "VAQ", "t")
+	}
+	code, stdout, errOut := cli(t, "activity", "--limit", "2")
+	if code != 0 || !strings.Contains(errOut, "More: run with --before ") || strings.Contains(stdout, "More:") {
+		t.Errorf("exit %d, stderr %q, stdout %q", code, errOut, stdout)
+	}
+	if _, _, errOut := cli(t, "activity", "--limit", "100"); strings.Contains(errOut, "More:") {
+		t.Errorf("stderr %q", errOut)
+	}
+}
+
 func TestCLIActivityFilters(t *testing.T) {
 	cliEnv(t)
 	for range 6 {
