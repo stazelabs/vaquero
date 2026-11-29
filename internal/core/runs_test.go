@@ -380,6 +380,61 @@ func TestRunJoinMovesTickets(t *testing.T) {
 	}
 }
 
+// An archived project takes no new runs and no run changes; its runs can
+// still be removed.
+func TestRunArchivedProject(t *testing.T) {
+	c, d, f := newFixture(t)
+	w, err := c.CreateRun(bg, f.Owner.ID, f.Project.ID, core.RunInput{Name: "run-w", TicketIDs: []string{f.T1.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetProjectArchived(bg, f.Owner.ID, f.Project.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	snap := snapshot(t, d)
+	_, err = c.CreateRun(bg, f.Owner.ID, f.Project.ID, core.RunInput{Name: "run-x"})
+	fieldErr(t, err, "project", "Restore this project to add tickets.")
+	_, err = c.UpdateRun(bg, f.Owner.ID, w.ID, core.RunPatch{Add: []string{f.T2.ID}})
+	fieldErr(t, err, "project", "Restore this project to add tickets.")
+	_, err = c.UpdateRun(bg, f.Owner.ID, w.ID, core.RunPatch{Branch: new("other")})
+	fieldErr(t, err, "project", "Restore this project to add tickets.")
+	if !maps.Equal(snapshot(t, d), snap) {
+		t.Fatal("a refused change wrote")
+	}
+	if err := c.RemoveRun(bg, f.Owner.ID, w.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// W-R27: a run's tickets don't change while a merge approval on it is
+// open; withdrawing it frees them.
+func TestRunTicketsHeldByOpenMerge(t *testing.T) {
+	c, d, f := newFixture(t)
+	w, err := c.CreateRun(bg, f.Owner.ID, f.Project.ID, core.RunInput{Name: "run-w", TicketIDs: []string{f.T1.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := askMerge(t, c, f, "run-w", f.T1.ID)
+	snap := snapshot(t, d)
+	_, err = c.UpdateRun(bg, f.Owner.ID, w.ID, core.RunPatch{Add: []string{f.T2.ID}})
+	fieldErr(t, err, "tickets", "Withdraw run-w's merge approval first.")
+	_, err = c.UpdateRun(bg, f.Owner.ID, w.ID, core.RunPatch{Remove: []string{f.T1.ID}})
+	fieldErr(t, err, "tickets", "Withdraw run-w's merge approval first.")
+	if !maps.Equal(snapshot(t, d), snap) {
+		t.Fatal("a refused change wrote")
+	}
+	// No change is still no change.
+	if _, err := c.UpdateRun(bg, f.Owner.ID, w.ID, core.RunPatch{Add: []string{f.T1.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.WithdrawDecision(bg, f.Owner.ID, m.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.UpdateRun(bg, f.Owner.ID, w.ID, core.RunPatch{Add: []string{f.T2.ID}, Remove: []string{f.T1.ID}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // W-R3, W-R24: an unmerged run is removed unless its merge approval is
 // open; a merged one stays; its decisions keep the name.
 func TestRemoveRun(t *testing.T) {

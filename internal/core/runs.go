@@ -39,6 +39,9 @@ const (
 	runNameRule   = "Use lower-case letters, digits and hyphens, at most 40."
 	runBranchRule = "Use a branch name git takes, at most 200 characters."
 	runTooBig     = "A run holds at most 100 tickets."
+	// archivedRuns is CreateTicket's refusal: an archived project takes no
+	// new runs and no changes to its runs' tickets or branches.
+	archivedRuns = "Restore this project to add tickets."
 )
 
 // RunInput is a new run: its name (any case; stored in lower case), its
@@ -85,7 +88,7 @@ func ResolveRun(ctx context.Context, q *gen.Queries, projectID, name string) (ge
 // fine). Joining moves a backlog or todo ticket to the project's first In
 // progress status, without assigning or claiming it (W-R13). Refused: a
 // name that isn't lower-case letters, digits and hyphens up to 40 (after
-// lower-casing), a name the project has, a branch git wouldn't take or
+// lower-casing), an archived project, a name the project has, a branch git wouldn't take or
 // another unmerged run of the project uses, and the tickets joinable
 // refuses. One run.created event, a project event naming the tickets.
 func (c *Core) CreateRun(ctx context.Context, by, projectID string, in RunInput) (gen.Run, error) {
@@ -107,6 +110,9 @@ func (c *Core) CreateRun(ctx context.Context, by, projectID string, in RunInput)
 		p, err := q.GetProject(ctx, projectID)
 		if err != nil {
 			return notFound(err, "get project")
+		}
+		if p.ArchivedAt.Valid {
+			return invalid("project", archivedRuns)
 		}
 		if _, err := q.GetRunByName(ctx, gen.GetRunByNameParams{ProjectID: p.ID, Name: name}); err == nil {
 			return invalid("name", "There's already a run called "+name+".")
@@ -141,10 +147,11 @@ func (c *Core) CreateRun(ctx context.Context, by, projectID string, in RunInput)
 // Adding a ticket the run has, removing one it hasn't, or naming its own
 // branch changes nothing, and a patch that changes nothing writes nothing.
 // Added tickets move as joining does in CreateRun. Refused: any change to a
-// merged run, a branch change while a merge approval on the run is open
-// ("Withdraw run-w's merge approval first.") or onto another unmerged
-// run's branch, more than MaxRunTickets, and the tickets joinable refuses.
-// One run.updated event naming the tickets added and removed.
+// merged run or to a run of an archived project, any change while a merge
+// approval on the run is open ("Withdraw run-w's merge approval first.",
+// on branch or tickets, W-R27), a branch another unmerged run is on, more
+// than MaxRunTickets, and the tickets joinable refuses. One run.updated
+// event naming the tickets added and removed.
 func (c *Core) UpdateRun(ctx context.Context, by, runID string, patch RunPatch) (gen.Run, error) {
 	var r gen.Run
 	err := c.tx(ctx, func(q *gen.Queries) error {
@@ -187,6 +194,9 @@ func (c *Core) UpdateRun(ctx context.Context, by, runID string, patch RunPatch) 
 		if len(add) == 0 && len(remove) == 0 && !moveBranch {
 			return nil
 		}
+		if p.ArchivedAt.Valid {
+			return invalid("project", archivedRuns)
+		}
 		if r.MergedHead != "" {
 			switch {
 			case len(add) > 0:
@@ -202,6 +212,13 @@ func (c *Core) UpdateRun(ctx context.Context, by, runID string, patch RunPatch) 
 				return err
 			}
 			if err := noOpenMerge(ctx, q, r, "branch"); err != nil {
+				return err
+			}
+		}
+		// W-R27: the tickets a merge approval asks about stay put while it
+		// is open.
+		if len(add) > 0 || len(remove) > 0 {
+			if err := noOpenMerge(ctx, q, r, "tickets"); err != nil {
 				return err
 			}
 		}
