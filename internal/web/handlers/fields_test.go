@@ -111,7 +111,7 @@ func TestFieldsPatchOne(t *testing.T) {
 	r = fields(t, e, c, "VAQ-1", url.Values{"body": {"Now *this*."}})
 	contains(t, r.Body, `id="ticket-desc"`, "<em>this</em>")
 	// The head comes along out of band, at the new version.
-	contains(t, r.Body, `id="ticket-head" hx-swap-oob="true"`, `name="version" value="5"`)
+	contains(t, r.Body, `id="ticket-head" data-version="5" data-saved-from="4" hx-swap-oob="true"`, `name="version" value="5"`)
 	if got := ticketNow(t, e, tk.ID); got.Title != "A new title" || got.Body != "Now *this*." || got.Priority != 2 {
 		t.Fatalf("%+v", got)
 	}
@@ -128,6 +128,25 @@ func TestFieldsPatchOne(t *testing.T) {
 	// A refused description keeps what was typed in the open editor.
 	r = fields(t, e, c, "VAQ-1", url.Values{"body": {"bad \x00 text"}})
 	contains(t, r.Body, `id="ticket-desc"`, `aria-invalid="true"`, "bad")
+}
+
+// TestFieldsOwnSaveMarked: a head answered for the page's own save names
+// the version it was saved from and the version now, so app.js can carry
+// an open description editor forward (only when it was at that version);
+// a stale answer and a live refresh name no save.
+func TestFieldsOwnSaveMarked(t *testing.T) {
+	e := webtest.New(t)
+	tk := ticket(t, e, project(t, e), core.TicketInput{Title: "x"})
+	c := e.Client()
+	r := fields(t, e, c, "VAQ-1", url.Values{"priority": {"2"}, "version": {"1"}})
+	contains(t, r.Body, `id="ticket-head" data-version="2" data-saved-from="1"`)
+	contains(t, c.Get("/t/VAQ-1").Body, `id="ticket-head" data-version="2" hx-get=`)
+	if _, err := e.Deps.Core.UpdateTicket(bg, e.Deps.Actor.ID, tk.ID, core.TicketInput{Title: "Theirs", StatusID: tk.StatusID}); err != nil {
+		t.Fatal(err)
+	}
+	r = fields(t, e, c, "VAQ-1", url.Values{"priority": {"1"}, "version": {"2"}})
+	contains(t, r.Body, `id="ticket-head" data-version="3" hx-get=`)
+	lacks(t, r.Body, "data-saved-from")
 }
 
 // TestFieldsStale (Review focus 1): a chip saved from a page opened before

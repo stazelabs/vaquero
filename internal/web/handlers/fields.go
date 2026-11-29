@@ -142,7 +142,10 @@ func TicketFields(d Deps) http.HandlerFunc {
 		if note != "" {
 			w.Header().Set("HX-Trigger", toastTrigger(note, false))
 		}
-		fieldsPart(w, r, d, saved, p, desc, func(*templates.TicketView) {})
+		// The head names the version this save was checked against: core
+		// refused any other, so the head's version is that one plus only
+		// this save, and an open description editor still at it may follow.
+		fieldsPart(w, r, d, saved, p, desc, func(v *templates.TicketView) { v.SavedFrom = version })
 	}
 }
 

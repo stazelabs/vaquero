@@ -119,6 +119,11 @@ type TicketView struct {
 	// FieldErr is a refused field save's message by field, Typed what was
 	// typed in a box, kept across the refusal.
 	FieldErr, Typed map[string]string
+	// SavedFrom is the version the page's own save was made from, set on
+	// the head that answers it (data-saved-from): app.js moves an open
+	// description editor still at that version to the head's, so the
+	// page's own change never makes it stale. 0 otherwise.
+	SavedFrom int64
 }
 
 // FieldChoices are the field bar's menu choices.
@@ -214,6 +219,10 @@ templ TicketPage(v TicketView) {
 templ TicketHead(v TicketView, oob bool) {
 	<div
 		id="ticket-head"
+		data-version={ strconv.FormatInt(v.Ticket.Version, 10) }
+		if v.SavedFrom > 0 {
+			data-saved-from={ strconv.FormatInt(v.SavedFrom, 10) }
+		}
 		if oob {
 			hx-swap-oob="true"
 		}
@@ -342,8 +351,9 @@ templ moveToProject(v TicketView) {
 // Milestone, Tags, then Tier with the workflow on. Each chip opens a menu
 // (one button per choice) or a type-ahead (Parent, Tags), and choosing
 // saves at once with the page's version. An unset field is a dashed
-// "+ {Field}" chip. It wraps, labels kept; below md an open menu spans the
-// bar (its positioned parent), so it never runs off a phone's screen.
+// "+ {Field}" chip. It wraps, labels kept; below lg an open menu spans the
+// bar (its positioned parent), so it never runs off a narrow screen or
+// the side-by-side pane.
 templ fieldBar(v TicketView) {
 	<dl data-field-bar class="relative mt-3 flex flex-wrap items-start gap-x-4 gap-y-2">
 		@barField("Status") {
@@ -477,13 +487,13 @@ templ barField(label string) {
 // Each choice is a submit button; the current one is marked. The tier's
 // menu also holds the model, with the workflow on.
 templ fieldMenu(v TicketView, name, label string, opts []Option, current string) {
-	<details data-menu={ "field-" + name } data-field={ name } class="md:relative">
+	<details data-menu={ "field-" + name } data-field={ name } class="lg:relative">
 		<summary
 			class="inline-flex max-w-full min-w-0 cursor-pointer list-none rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 [&::-webkit-details-marker]:hidden"
 		>
 			{ children... }
 		</summary>
-		<div class="absolute left-0 z-30 mt-1 w-full rounded-md border border-line bg-paper p-1 shadow-lg md:w-56">
+		<div class="absolute left-0 z-30 mt-1 w-full rounded-md border border-line bg-paper p-1 shadow-lg lg:w-56">
 			@fieldForm(v, "", false) {
 				<ul class="max-h-64 overflow-y-auto">
 					for _, o := range opts {
@@ -543,14 +553,14 @@ templ typeAhead(v TicketView, name, label, list, placeholder string) {
 			data-field="parent"
 		}
 		open?={ v.FieldErr[name] != "" }
-		class="md:relative"
+		class="lg:relative"
 	>
 		<summary
 			class="inline-flex max-w-full min-w-0 cursor-pointer list-none rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 [&::-webkit-details-marker]:hidden"
 		>
 			{ children... }
 		</summary>
-		<div class="absolute left-0 z-30 mt-1 w-full rounded-md border border-line bg-paper p-2 shadow-lg md:w-64">
+		<div class="absolute left-0 z-30 mt-1 w-full rounded-md border border-line bg-paper p-2 shadow-lg lg:w-64">
 			@fieldForm(v, "", false) {
 				<label for={ "f-" + name } class={ labelClass }>{ label }</label>
 				<div class="mt-1 flex gap-2">

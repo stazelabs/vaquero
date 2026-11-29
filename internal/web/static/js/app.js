@@ -1577,7 +1577,26 @@ window.vqFocusTarget = function (card) {
     var field = form.closest("[data-field], details[data-menu]");
     savedFrom = form.matches("[data-title-form]") ? "title" : field ? field.getAttribute("data-menu") || field.getAttribute("data-field") : "";
   });
+  // A head answering the page's own save names the version it was saved
+  // from (data-saved-from) beside its version now (data-version). An open
+  // description editor still at that version moves to the new one, so the
+  // page's own change (a chip, the title) never makes it stale; an editor
+  // at any other version saw a change made elsewhere, and stays as it was,
+  // to be refused.
+  function carryVersion() {
+    var head = document.getElementById("ticket-head");
+    var from = head && head.getAttribute("data-saved-from");
+    if (!from) {
+      return;
+    }
+    head.removeAttribute("data-saved-from");
+    var box = document.querySelector('[data-desc-form] input[name="version"]');
+    if (box && box.value === from) {
+      box.value = head.getAttribute("data-version");
+    }
+  }
   document.body.addEventListener("htmx:afterSettle", function (ev) {
+    carryVersion();
     var target = ev.detail && ev.detail.target;
     if (!target) {
       return;
