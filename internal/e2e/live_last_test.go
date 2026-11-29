@@ -56,3 +56,30 @@ func TestE2ELiveLastShowsNewEvent(t *testing.T) {
 	}
 	pg.until(last + `.includes("VAQ-2")`)
 }
+
+// One session start is one refresh of #live: the stream's change and
+// sessions events together trigger a single request (X-R9).
+func TestE2ELiveOneRefreshPerChange(t *testing.T) {
+	env := webtest.New(t)
+	ctx := context.Background()
+	newProject(t, env, "VAQ")
+	agent, err := env.Deps.Core.EnsureAgent(ctx, env.Deps.Actor.ID, "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := record(t, env)
+	pg := open(t, env, 1280, 900)
+	pg.goTo("/live")
+	pg.until(visible(`[data-live-stream]`))
+	// Let the page's own first requests settle before counting.
+	time.Sleep(500 * time.Millisecond)
+	before := rec.requests("GET /live/fragment")
+	if _, err := env.Deps.Core.StartSession(ctx, agent.ID, core.SessionInput{}); err != nil {
+		t.Fatal(err)
+	}
+	pg.until(`document.querySelector("[data-live-working]").textContent.includes("claude")`)
+	time.Sleep(700 * time.Millisecond)
+	if got := rec.requests("GET /live/fragment") - before; got != 1 {
+		t.Fatalf("%d fragment requests for one session start, want 1", got)
+	}
+}
