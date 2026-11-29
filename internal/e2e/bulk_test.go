@@ -269,3 +269,49 @@ func TestE2EBulkRowLeaves(t *testing.T) {
 		t.Fatalf("count %q", got)
 	}
 }
+
+// Re-picking a row takes the version it shows now: after a stale failure
+// and a refresh, unticking and ticking it again applies.
+func TestE2EBulkRepickTakesCurrentVersion(t *testing.T) {
+	env, f := bulkWorld(t, 2)
+	p := open(t, env, 1280, 800)
+	p.goTo("/p/VAQ/list")
+	p.click(box("VAQ-1"))
+	p.click(box("VAQ-2"))
+	title := "Row 2, edited"
+	if _, err := env.Deps.Core.PatchTicket(context.Background(), env.Deps.Actor.ID, f.tickets[1].ID, core.TicketPatch{Title: &title}, 0); err != nil {
+		t.Fatal(err)
+	}
+	p.until(`document.getElementById("list").textContent.indexOf("Row 2, edited") >= 0`)
+	apply := func() {
+		p.key("p")
+		p.until(`document.querySelector('#vq-bulk details[data-menu="bulk-priority"]').open`)
+		p.click(`#vq-bulk button[name="set"][value="priority:2"]`)
+	}
+	apply()
+	p.until(`(document.getElementById("vq-toast") || {textContent: ""}).textContent.indexOf("Changed 1 of 2 tickets. VAQ-2: ") >= 0`)
+	p.click(box("VAQ-2")) // unpick
+	p.click(box("VAQ-2")) // pick again, at the version it shows now
+	p.key("a")
+	p.until(`document.querySelector('#vq-bulk details[data-menu="bulk-assignee"]').open`)
+	p.click(`#vq-bulk button[name="set"][value="assignee:` + env.Deps.Actor.ID + `"]`)
+	p.until(`(document.getElementById("vq-toast") || {textContent: ""}).textContent.indexOf("Changed 1 ticket.") >= 0`)
+	if got := selectedKeys(p); got != "" {
+		t.Fatalf("selected %q after the second apply", got)
+	}
+}
+
+// With only a note showing and nothing selected, the bar offers no menus.
+func TestE2EBulkNoteOnlyHidesMenus(t *testing.T) {
+	env, f := bulkWorld(t, 2)
+	p := open(t, env, 1280, 800)
+	p.goTo("/p/VAQ/list")
+	p.click(box("VAQ-2"))
+	if _, err := env.Deps.Core.MoveTicket(context.Background(), env.Deps.Actor.ID, f.tickets[1].ID, f.status["Done"].ID, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	p.until(`document.querySelector("[data-bulk-note]").textContent === "1 selected row changed and was unselected."`)
+	if !eval[bool](p, `Array.from(document.querySelectorAll("#vq-bulk details[data-menu], #vq-bulk [data-bulk-clear], #vq-bulk [data-bulk-count]")).every(function (el) { return el.offsetParent === null; })`) {
+		t.Fatal("the bar offers menus with nothing selected")
+	}
+}

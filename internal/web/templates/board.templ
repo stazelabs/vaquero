@@ -561,6 +561,7 @@ templ listRow(k board.Card) {
 			name="ticket"
 			form="vq-bulk"
 			value={ k.Key + "@" + itoa(k.Version) }
+			data-version={ itoa(k.Version) }
 			aria-label={ "Select " + k.Key }
 			class="h-3.5 w-3.5 shrink-0 accent-accent"
 		/>

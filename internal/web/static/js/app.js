@@ -2396,7 +2396,9 @@ document.addEventListener("change", function (ev) {
   function bar() { return document.getElementById("vq-bulk"); }
   function boxes() { return Array.prototype.slice.call(document.querySelectorAll("input[data-select]")); }
   function keyOf(box) { return box.value.split("@")[0]; }
-  function versionOf(box) { return box.value.split("@")[1] || ""; }
+  // The version the row was drawn at, which a refresh renews: a pick takes
+  // it, and the picked one is kept apart in the Map.
+  function versionOf(box) { return box.dataset.version || ""; }
   function pick(box) { if (!selected.has(keyOf(box))) { selected.set(keyOf(box), versionOf(box)); } }
   function shown(box) {
     var row = box.closest("li") || box;
@@ -2411,11 +2413,7 @@ document.addEventListener("change", function (ev) {
     boxes().forEach(function (b) {
       b.hidden = false;
       b.checked = selected.has(keyOf(b));
-      // The bar posts the version a row had when it was picked, not the one
-      // a refresh drew, so a change made meanwhile fails that row alone.
-      if (b.checked) {
-        b.value = keyOf(b) + "@" + selected.get(keyOf(b));
-      }
+      b.value = keyOf(b) + "@" + versionOf(b);
     });
     var n = selected.size;
     form.hidden = n === 0 && !note;
@@ -2425,6 +2423,8 @@ document.addEventListener("change", function (ev) {
       noteEl.hidden = !note;
     }
     form.querySelector("[data-bulk-count]").textContent = n + " selected";
+    // With only a note showing there is nothing to change.
+    form.querySelectorAll("details[data-menu], [data-bulk-clear], [data-bulk-count]").forEach(function (el) { el.hidden = n === 0; });
     var over = n > MAX;
     var limit = form.querySelector("[data-bulk-limit]");
     if (limit) {
@@ -2461,6 +2461,24 @@ document.addEventListener("change", function (ev) {
     anchor = keyOf(box);
     note = "";
     render();
+  });
+  // The bar posts the version a row had when it was picked, not the one a
+  // refresh drew, so a change made meanwhile fails that row alone. It is
+  // written into the post as it is sent, and render puts the drawn one back.
+  document.addEventListener("submit", function (ev) {
+    if (ev.target.id !== "vq-bulk") {
+      return;
+    }
+    boxes().forEach(function (b) {
+      if (b.checked && selected.has(keyOf(b))) {
+        b.value = keyOf(b) + "@" + selected.get(keyOf(b));
+      }
+    });
+  }, true);
+  document.addEventListener("htmx:afterRequest", function (ev) {
+    if (ev.target && ev.target.id === "vq-bulk") {
+      render();
+    }
   });
   document.addEventListener("click", function (ev) {
     if (ev.target.closest && ev.target.closest("[data-bulk-clear]")) {
