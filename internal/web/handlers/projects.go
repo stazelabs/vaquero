@@ -357,6 +357,8 @@ func ProjectWorkflow(d Deps) http.HandlerFunc {
 		}
 		on := r.PostFormValue("workflow") == "on"
 		rows := tierRowsPosted(r)
+		// "tier_map" has no input of its own; it names the field core's
+		// refusals come back under, which namesOnly lets through.
 		sf := templates.SubForm{Values: map[string]string{"workflow": r.PostFormValue("workflow"), "tier_map": ""}}
 		set := func(v *templates.SettingsView, sf templates.SubForm) { v.Workflow, v.TierRows = sf, rows }
 		var tierMap string

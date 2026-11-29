@@ -14,7 +14,7 @@ import (
 )
 
 // pristine is md as it was before the linker: no transformer, no ref
-// renderer. Render must still match it byte for byte.
+// renderer. Render must still match it where the text names nothing.
 var pristine = goldmark.New(
 	goldmark.WithExtensions(extension.GFM),
 	goldmark.WithRendererOptions(renderer.WithNodeRenderers(util.Prioritized(rawAsText{}, 100), util.Prioritized(images{}, 100))),

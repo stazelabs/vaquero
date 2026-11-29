@@ -155,6 +155,15 @@ func TestHistoryLinks(t *testing.T) {
 	lacks(t, page, `<a href="/t/VAQ-1" title`)
 }
 
+// VAQ-226: a moved ticket's own page names its old key in the move line as
+// text; it isn't a link to the page itself.
+func TestOldKeyOnOwnPageIsText(t *testing.T) {
+	e, _, _ := keysWorld(t)
+	page := e.Client().Get("/t/OTH-1").Body
+	contains(t, page, "VAQ-3")
+	lacks(t, page, `<a href="/t/OTH-1" title`)
+}
+
 // VAQ-226, AA-R6: a decision id leads where its answer is.
 func TestDecisionLinkTargets(t *testing.T) {
 	e, p, one := keysWorld(t)

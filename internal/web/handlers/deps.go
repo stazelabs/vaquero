@@ -25,7 +25,9 @@
 // request's faces), stream.go (the server-sent events stream), search.go,
 // help.go, profile.go, attachments.go (uploads, downloads, previews),
 // admin.go, admin_backups.go and admin_mcp.go (the /admin pages),
-// about.go, linktargets.go, misc.go.
+// about.go, linktargets.go, misc.go, linker.go (the Markdown linker's resolved names),
+// gitlinks.go (the git-name lookup), gitviews.go (the branch, release and
+// commit views), tiermap.go (the tier map form).
 //
 // The REST API is api_*.go: api.go and api_read.go (projects, tickets,
 // events), api_write.go (ticket writes and the per-project name lookups),

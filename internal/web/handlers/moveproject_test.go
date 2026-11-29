@@ -171,7 +171,7 @@ func TestWebMoveTicketToProject(t *testing.T) {
 		t.Fatalf("%d %s", r.Status, r.Location)
 	}
 	// The history says what happened, naming both projects.
-	if body := c.Get("/t/OTH-2").Body; !strings.Contains(body, `>VAQ-1</a> to <a href="/p/OTH"`) {
+	if body := c.Get("/t/OTH-2").Body; !strings.Contains(body, `VAQ-1 to <a href="/p/OTH"`) {
 		t.Fatal("history lacks the move")
 	}
 }

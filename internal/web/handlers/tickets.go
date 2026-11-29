@@ -19,6 +19,7 @@ import (
 	"github.com/stazelabs/vaquero/internal/board"
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/db/gen"
+	"github.com/stazelabs/vaquero/internal/markdown"
 	"github.com/stazelabs/vaquero/internal/readiness"
 	"github.com/stazelabs/vaquero/internal/timefmt"
 	"github.com/stazelabs/vaquero/internal/units"
@@ -399,11 +400,12 @@ func ticketView(r *http.Request, d Deps, t gen.Ticket, p gen.Project) (templates
 		return v, err
 	}
 	// A line on a ticket's own page doesn't link the ticket to itself.
+	// Its old keys resolve to the same page, so every entry whose target is
+	// this ticket goes, not only the key now.
 	evLinks := links
-	if _, own := links.Tickets[v.Key]; own {
-		evLinks.Tickets = maps.Clone(links.Tickets)
-		delete(evLinks.Tickets, v.Key)
-	}
+	own := "/t/" + v.Key
+	evLinks.Tickets = maps.Clone(links.Tickets)
+	maps.DeleteFunc(evLinks.Tickets, func(_ string, t markdown.Target) bool { return t.Href == own })
 	for i := range v.Events {
 		v.Events[i].Links = evLinks
 	}

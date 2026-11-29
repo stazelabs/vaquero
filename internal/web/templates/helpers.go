@@ -17,7 +17,8 @@
 // (fields, selects, the Markdown help link, projectMark), helpers.go
 // (class recipes), labels.go (category and priority labels and icons),
 // avatar.templ and faces.go (actors' faces), projecticon.templ,
-// projects.templ (the projects page and settings), focus.templ and
+// projects.templ (the projects page), settings.templ (project settings),
+// gitviews.templ (the branch, release and commit views), focus.templ and
 // focus.go, board.templ and board.go (board, list, cards), filters.templ
 // and filters.go (the filter bar), tickets.templ and ticketpage.go (the
 // ticket page: head, field bar, tabs), strip.templ (the lifecycle strip),
