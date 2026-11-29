@@ -9,13 +9,16 @@ import (
 	"net/http/httptest"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stazelabs/vaquero/internal/client"
 	"github.com/stazelabs/vaquero/internal/db/gen"
+	"github.com/stazelabs/vaquero/internal/gitread"
 	"github.com/stazelabs/vaquero/internal/gitread/gittest"
 )
 
@@ -374,6 +377,73 @@ func TestMCPBridgeEndsASessionRegisteredAtExit(t *testing.T) {
 // VAQ-233: each touch reads the branch again, so a checkout between ticks
 // shows on the next touch; only a touch after a tool call says the session
 // was active, never a timed one.
+// VAQ-233: the bridge makes one gitread.Repos (one git version) and reads
+// its place at registration and on the timed touch only; the touch after
+// each tool call sends the branch it last read, running no git.
+func TestBridgeReadsPlaceOnTheTickOnly(t *testing.T) {
+	r := gittest.Repo(t)
+	r.WriteCommit("README.md", "x", "one")
+	t.Chdir(r.Dir)
+	var made atomic.Int32
+	var recorded atomic.Pointer[gittest.Recorder] // set on the bridge's goroutine
+	old := newBridgeRepos
+	newBridgeRepos = func() *gitread.Repos {
+		made.Add(1)
+		g := gitread.New()
+		recorded.Store(gittest.Record(g))
+		return g
+	}
+	t.Cleanup(func() { newBridgeRepos = old })
+	f := &fakeServer{touchEvery: time.Hour}
+	w, done, errOut := fakeBridge(t, f)
+	if _, err := io.WriteString(w, initLine+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "registered", func() bool { return f.seen("POST /api/v1/sessions") == 1 })
+	rec := recorded.Load()
+	if rec == nil {
+		t.Fatal("the bridge made no gitread.Repos of its own")
+	}
+	read := rec.Count("rev-parse")
+	if read == 0 {
+		t.Fatal("registration read no place")
+	}
+	active := func() int {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		n := 0
+		for _, m := range f.touches {
+			if m["active"] == true {
+				n++
+			}
+		}
+		return n
+	}
+	for i := range 3 {
+		if _, err := io.WriteString(w, `{"jsonrpc":"2.0","id":`+strconv.Itoa(i+2)+`,"method":"tools/call","params":{"name":"list_projects","arguments":{}}}`+"\n"); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, "a touch after the call", func() bool { return active() == i+1 })
+	}
+	f.mu.Lock()
+	for _, m := range f.touches {
+		if m["branch"] != "main" {
+			t.Errorf("touch %v, want branch main", m)
+		}
+	}
+	f.mu.Unlock()
+	if n := rec.Count("rev-parse"); n != read {
+		t.Errorf("touches after calls ran git: rev-parse %d, then %d", read, n)
+	}
+	w.Close()
+	if code := <-done; code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	if made.Load() != 1 {
+		t.Errorf("%d gitread.Repos made, want 1", made.Load())
+	}
+}
+
 func TestBridgeTouchSendsBranch(t *testing.T) {
 	r := gittest.Repo(t)
 	r.WriteCommit("README.md", "x", "one")

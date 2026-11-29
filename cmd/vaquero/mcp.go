@@ -107,6 +107,7 @@ func cmdMCP(ctx context.Context, stdout, stderr io.Writer, args []string) int {
 		model: headerValue(model),
 		http:  &http.Client{Timeout: 2 * time.Minute}, out: stdout, log: stderr, restart: c.restartLocal,
 		harnessSeen: make(chan struct{}, 1), poke: make(chan struct{}, 1),
+		repos: newBridgeRepos(),
 	}
 	kctx, stopKeeper := context.WithCancel(ctx)
 	kept := make(chan struct{})
@@ -243,6 +244,8 @@ type mcpBridge struct {
 	restarts int
 	// outMu keeps each answer line whole on out.
 	outMu sync.Mutex
+	// repos reads the bridge's place in git, made once (nil: no git).
+	repos *gitread.Repos
 }
 
 // write sends one answer line, whole.
@@ -508,9 +511,10 @@ func (b *mcpBridge) sessionID() string {
 
 // keepSession registers the session and keeps it live until ctx ends.
 // The place is read while initialize is awaited, and again for each later
-// registration and each touch, so the session follows a checkout.
+// registration and each timed touch, so the session follows a checkout;
+// the touch after a tool call sends the place last read, running no git.
 func (b *mcpBridge) keepSession(ctx context.Context) {
-	place := bridgePlace(ctx)
+	place := b.place(ctx)
 	read := true
 	select {
 	case <-b.harnessSeen:
@@ -524,7 +528,7 @@ func (b *mcpBridge) keepSession(ctx context.Context) {
 			return // input ended: no new session now
 		}
 		if !read {
-			place = bridgePlace(ctx)
+			place = b.place(ctx)
 		}
 		read = false
 		if err := b.register(ctx, place); err != nil {
@@ -552,7 +556,10 @@ func (b *mcpBridge) keepSession(ctx context.Context) {
 		case b.sessionID() != "":
 			// A session the server no longer has is registered again at
 			// once, so calls go without one for as short a time as can be.
-			if b.touch(ctx) {
+			if ticked {
+				place = b.place(ctx)
+			}
+			if b.touch(ctx, place) {
 				register()
 			}
 		case ticked:
@@ -560,6 +567,10 @@ func (b *mcpBridge) keepSession(ctx context.Context) {
 		}
 	}
 }
+
+// newBridgeRepos makes the bridge's one gitread.Repos (its git version read
+// once); a test records its commands.
+var newBridgeRepos = gitread.New
 
 // sessionPlace is what registration reports of where the bridge runs.
 type sessionPlace struct {
@@ -569,19 +580,25 @@ type sessionPlace struct {
 
 // bridgePlace is the bridge's parent process (the harness; 0 when the
 // bridge was orphaned to pid 1) and where its working directory sits in
-// git (nothing outside a work tree, or without git).
-func bridgePlace(ctx context.Context) sessionPlace {
+// git (nothing outside a work tree, or without git), read through repos.
+func bridgePlace(ctx context.Context, repos *gitread.Repos) sessionPlace {
 	p := sessionPlace{pid: os.Getppid()}
 	if p.pid <= 1 {
 		p.pid = 0
 	}
+	if repos == nil {
+		return p
+	}
 	if wd, err := os.Getwd(); err == nil {
-		if g, err := gitread.New().PlaceOf(ctx, wd); err == nil {
+		if g, err := repos.PlaceOf(ctx, wd); err == nil {
 			p.worktree, p.root, p.branch = g.TopLevel, g.RepoRoot, g.Branch
 		}
 	}
 	return p
 }
+
+// place is bridgePlace through the bridge's own repos.
+func (b *mcpBridge) place(ctx context.Context) sessionPlace { return bridgePlace(ctx, b.repos) }
 
 // register starts the session. It runs to its end (within
 // sessionCallWait) even when ctx ends meanwhile, at exit, so the id of a
@@ -622,13 +639,13 @@ func sharedWords(o api.SharedSession) string {
 
 // touch keeps the session live, and reports whether the server no longer
 // has it (it lapsed while the machine slept, say, or was ended), which
-// forgets its id. It sends the branch checked out now (when the bridge's
-// folder is in a work tree), and active when a tool call was forwarded
-// since the last touch (VAQ-233): a timed touch alone is never activity.
-func (b *mcpBridge) touch(ctx context.Context) (gone bool) {
+// forgets its id. It sends p's branch (when the bridge's folder is in a
+// work tree), and active when a tool call was forwarded since the last
+// touch (VAQ-233): a timed touch alone is never activity.
+func (b *mcpBridge) touch(ctx context.Context, p sessionPlace) (gone bool) {
 	id := b.sessionID()
 	body := map[string]any{}
-	if p := bridgePlace(ctx); p.worktree != "" {
+	if p.worktree != "" {
 		body["branch"] = p.branch
 	}
 	if b.called.Swap(false) {
