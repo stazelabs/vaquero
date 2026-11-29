@@ -12,7 +12,7 @@ Every ticket has a version number that rises each time the ticket changes. A tic
 
 If the ticket changed after your page read it (someone saved it, or a tag change in project settings), your change is refused and nothing is saved. A toast says "This ticket changed since you opened it.", and the field bar shows the ticket as it is now, so you see their change rather than overwrite it. Choose again if you still want yours. The page follows changes as they happen, so this mostly comes up when two changes land at once.
 
-A description you are writing stays open with your text when its save is refused; it then carries the current version, so saving again replaces the other change knowingly. Open the ticket in another tab first to see what changed.
+A description you are writing stays open with your text when its save is refused, with "This ticket changed since you opened it." above the box until you save or cancel; it then carries the current version, so saving again replaces the other change knowingly. Open the ticket in another tab first to see what changed.
 
 Comments don't change a ticket's version, so a new comment never blocks your edit.
 
