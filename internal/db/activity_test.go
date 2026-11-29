@@ -265,7 +265,7 @@ func TestEventFilterTicket(t *testing.T) {
 		t.Errorf("ticket + kind: %v", got)
 	}
 	got, _ = a.seqs(t, appdb.EventFilter{TicketID: a.t1.ID, Kinds: allKinds(), Agents: true, Limit: 100})
-	if len(got) != 2 { // claclaude's comment and claim
+	if len(got) != 2 { // claude's comment and claim
 		t.Errorf("ticket + agents: %v", got)
 	}
 }

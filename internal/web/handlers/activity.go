@@ -85,13 +85,12 @@ func activityAsked(r *http.Request, p *gen.Project) (eventsAsked, url.Values) {
 	return a, shown
 }
 
-func activityBar(r *http.Request, d Deps, p *gen.Project, shown url.Values) (templates.ActivityBar, error) {
+func activityBar(p *gen.Project, shown url.Values) templates.ActivityBar {
 	b := templates.ActivityBar{Base: "/activity", Q: shown}
 	if p != nil {
 		b.Base, b.Fixed = "/p/"+p.Key+"/activity", true
-		return b, nil
 	}
-	return b, nil
+	return b
 }
 
 // fillMenus reads what the Project and Who menus offer.
@@ -123,7 +122,7 @@ func fillMenus(r *http.Request, d Deps, b *templates.ActivityBar) error {
 func activityPage(d Deps, w http.ResponseWriter, r *http.Request, p *gen.Project) {
 	ctx := r.Context()
 	asked, shown := activityAsked(r, p)
-	bar, _ := activityBar(r, d, p, shown)
+	bar := activityBar(p, shown)
 	if err := fillMenus(r, d, &bar); err != nil {
 		serverError(w, r, d, err)
 		return
@@ -271,7 +270,7 @@ func firstLines(ctx context.Context, d Deps, views []templates.EventView) error 
 func activityNew(d Deps, w http.ResponseWriter, r *http.Request, p *gen.Project) {
 	ctx := r.Context()
 	asked, shown := activityAsked(r, p)
-	bar, _ := activityBar(r, d, p, shown)
+	bar := activityBar(p, shown)
 	since := r.URL.Query().Get("since")
 	n, _ := strconv.ParseInt(since, 10, 64)
 	text := ""
