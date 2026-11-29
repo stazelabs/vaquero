@@ -24,8 +24,9 @@ type RunsView struct {
 	Open       []RunRow
 	Merged     []RunRow
 	MergedMore bool
-	Lazy       bool
-	Problem    string
+	// Lazy shows each state as "…"; Fetch asks the fragment for them.
+	Lazy, Fetch bool
+	Problem     string
 }
 
 // RunsPage is the runs list.
@@ -66,8 +67,8 @@ templ RunsPart(v RunsView) {
 				</details>
 			}
 		}
-		if v.Lazy {
-			<span hidden hx-get={ "/p/" + v.Project.Key + "/runs-state" } hx-trigger="load" hx-swap="none"></span>
+		if v.Fetch {
+			<span hidden hx-get={ "/p/" + v.Project.Key + "/runs-state" } hx-trigger="load" hx-swap="none" hx-sync="this:replace"></span>
 		}
 	</div>
 }
@@ -223,7 +224,7 @@ templ RunPage(v RunView) {
 		@RunCommits(v.Commits, false)
 		@runWork(v)
 		if v.Head.Lazy {
-			<span hidden data-live data-live-sessions hx-get={ "/p/" + v.Head.Project.Key + "/runs/" + v.Head.Name + "/git" } hx-trigger="load, vq:change" hx-swap="none"></span>
+			<span hidden data-live data-live-sessions hx-get={ "/p/" + v.Head.Project.Key + "/runs/" + v.Head.Name + "/git" } hx-trigger="load, vq:change" hx-swap="none" hx-sync="this:replace"></span>
 		}
 	}
 }
@@ -409,7 +410,7 @@ templ runWork(v RunView) {
 								</div>
 							</div>
 						} else {
-							<details data-work-group>
+							<details data-work-group data-keep={ "w-" + g.Entries[0].ID }>
 								<summary class="flex cursor-pointer flex-wrap items-center gap-x-1.5 text-xs text-muted hover:text-accent">
 									@Avatar(ActorOf(ctx, g.AuthorID, g.Author), "sm")
 									<span class="font-medium text-ink">{ g.Author }</span> · <span class="font-mono">{ g.Key }</span> · { g.Ago } · { strconv.Itoa(len(g.Entries)) } entries

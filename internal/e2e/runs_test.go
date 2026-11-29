@@ -72,3 +72,81 @@ func TestE2ERuns(t *testing.T) {
 		}
 	}
 }
+
+// A live refresh of the runs list keeps every chip at its state (never "…"
+// again) and the merged fold open; the run page keeps an opened work log
+// fold open.
+func TestE2ERunsLiveRefresh(t *testing.T) {
+	r := gittest.Repo(t)
+	r.WriteCommit("README.md", "# Readme\n", "first")
+	env := webtest.New(t)
+	f := newProject(t, env, "RUN")
+	ctx := context.Background()
+	dir, main := r.Dir, "main"
+	if _, err := env.Deps.Core.UpdateProject(ctx, env.Deps.Actor.ID, f.project.ID, core.ProjectPatch{RepoPath: &dir, MainBranch: &main}); err != nil {
+		t.Fatal(err)
+	}
+	tk := f.ticket("Work", "")
+	for _, n := range []string{"run-a", "run-b"} {
+		in := core.RunInput{Name: n}
+		if n == "run-a" {
+			in.TicketIDs = []string{tk.ID}
+		}
+		if _, err := env.Deps.Core.CreateRun(ctx, env.Deps.Actor.ID, f.project.ID, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := env.Deps.Core.CreateRun(ctx, env.Deps.Actor.ID, f.project.ID, core.RunInput{Name: "run-old"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.DB.W.Exec(`UPDATE runs SET merged_head = 'abc1234' WHERE name = 'run-old'`); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{"one", "two"} {
+		if _, err := env.Deps.Core.AddWorkLog(ctx, env.Deps.Actor.ID, tk.ID, body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const watch = `window.sawDots = false;
+		new MutationObserver(function () {
+			document.querySelectorAll("[data-run-state]").forEach(function (c) {
+				if (c.textContent.trim() === "…") { window.sawDots = true; }
+			});
+		}).observe(document.body, {childList: true, subtree: true, characterData: true});
+		true`
+	const refresh = `(function () {
+		var el = document.querySelector("%s");
+		el.dataset.old = "1";
+		window.htmx.trigger(el, "vq:change");
+		return true;
+	})()`
+	p := open(t, env, 1280, 900)
+	p.goTo("/p/RUN/runs")
+	p.until(`document.querySelectorAll("[data-run-state]").length === 3 && ![...document.querySelectorAll("[data-run-state]")].some(function (c) { return c.textContent.trim() === "…"; })`)
+	p.click(`[data-runs-merged] summary`)
+	p.until(`document.querySelector("[data-runs-merged]").open`)
+	eval[bool](p, watch)
+	eval[bool](p, fmt.Sprintf(refresh, "[data-runs]"))
+	p.until(`document.querySelector("[data-runs]") !== null && document.querySelector("[data-runs]").dataset.old === undefined`)
+	p.until(`window.htmx !== undefined`)
+	if eval[bool](p, `window.sawDots`) {
+		t.Error("a chip read … during the live refresh")
+	}
+	if !eval[bool](p, `document.querySelector("[data-runs-merged]").open`) {
+		t.Error("the merged fold closed")
+	}
+
+	p.goTo("/p/RUN/runs/run-a")
+	p.click(`[data-work-group] summary`)
+	p.until(`document.querySelector("details[data-work-group]").open`)
+	eval[bool](p, `(function () {
+		var el = document.querySelector("#run-work");
+		el.dataset.old = "1";
+		window.htmx.trigger(el, "vq:change");
+		return true;
+	})()`)
+	p.until(`document.querySelector("#run-work").dataset.old === undefined`)
+	if !eval[bool](p, `document.querySelector("details[data-work-group]").open`) {
+		t.Error("the work log fold closed")
+	}
+}

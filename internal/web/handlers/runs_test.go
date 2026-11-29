@@ -316,3 +316,16 @@ func TestRunNamedGit(t *testing.T) {
 		t.Fatalf("fragment %d", f.Status)
 	}
 }
+
+// A live refresh of the list keeps each chip at its state, never "…", and
+// still asks for git; the full page starts at "…".
+func TestRunsListRefreshKeepsState(t *testing.T) {
+	_, c, tok, _ := runsWorld(t)
+	if r := c.API("POST", "/api/v1/projects/VAQ/runs", tok, map[string]any{"name": "run-m"}); r.Status != 201 {
+		t.Fatalf("%d %s", r.Status, r.Body)
+	}
+	contains(t, c.Get("/p/VAQ/runs").Body, "…")
+	b := c.GetHX("/p/VAQ/runs").Body
+	lacks(t, b, "…")
+	contains(t, b, "Working", `hx-get="/p/VAQ/runs-state"`, `hx-sync="this:replace"`)
+}

@@ -1134,15 +1134,17 @@ window.vqFocusTarget = function (card) {
   document.body.addEventListener("htmx:oobAfterSwap", after);
 })();
 
-// Focus and the inbox: a live refresh replaces #focus or #inbox, and the
-// disclosures that were open ("N more ready", "M waiting", a group's "N
-// more"; a ruling, Show plan, Answered today) stay open.
+// Focus, the inbox and the runs pages: a live refresh replaces #focus,
+// #inbox, #runs or #run-work, and the disclosures that were open ("N more
+// ready", "M waiting", a group's "N more"; a ruling, Show plan, Answered
+// today; the merged runs, a folded work log entry) stay open.
 (function () {
+  var keepIDs = ["focus", "inbox", "runs", "run-work"];
   var keep = null;
   var keepID = "";
   document.body.addEventListener("htmx:beforeSwap", function (ev) {
     var target = ev.detail && ev.detail.target;
-    if (!target || (target.id !== "focus" && target.id !== "inbox") || !ev.detail.shouldSwap) {
+    if (!target || !keepIDs.includes(target.id) || !ev.detail.shouldSwap) {
       return;
     }
     keepID = target.id;

@@ -120,7 +120,10 @@ func RunsList(d Deps) http.HandlerFunc {
 		}
 		v := templates.RunsView{Project: p, Open: open, Merged: merged, MergedMore: more}
 		if v.Problem = runsGitProblem(d, p); v.Problem == "" {
-			v.Lazy = len(open)+len(merged) > 0
+			// A full page starts at "…"; a live refresh keeps each chip at
+			// the database's state until the fragment answers.
+			v.Fetch = len(open)+len(merged) > 0
+			v.Lazy = v.Fetch && r.Header.Get("HX-Request") != "true"
 		}
 		render(w, r, d, http.StatusOK, templates.RunsPage(v))
 	}
