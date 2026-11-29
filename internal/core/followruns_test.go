@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stazelabs/vaquero/internal/core"
@@ -190,8 +191,13 @@ func TestRunsNeverWriteGit(t *testing.T) {
 	for _, call := range rec.Calls() {
 		sub := gitread.Subcommand(call)
 		i := slices.Index(call, sub)
+		// Each in its read form alone: rev-parse (Open's work-tree check
+		// and BranchHead's verify), merge-base only asking ancestry,
+		// for-each-ref only listing with a format; never fetch.
 		switch {
-		case sub == "rev-parse", sub == "merge-base", sub == "for-each-ref":
+		case sub == "rev-parse":
+		case sub == "merge-base" && slices.Contains(call, "--is-ancestor"):
+		case sub == "for-each-ref" && len(call) > i+1 && strings.HasPrefix(call[i+1], "--format="):
 		case sub == "remote" && len(call) > i+1 && call[i+1] == "get-url":
 		case sub == "config" && slices.Contains(call, "--get-regexp"): // the promisor read under an old git
 		default:

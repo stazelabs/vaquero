@@ -398,8 +398,8 @@ func TestWorkPromptSafety(t *testing.T) {
 	if u, b := strings.Index(out, "`update_run`"), strings.Index(out, "## 4. Build"); u < b {
 		t.Errorf("sub-tickets join the run before the build step: %d %d", u, b)
 	}
-	if strings.Contains(out, "`move_ticket`") || strings.Contains(out, "to In review") && !strings.Contains(out, "Vaquero moves") {
-		t.Error("the work prompt still moves its tickets by hand")
+	if bad := handMoves(out); len(bad) != 0 {
+		t.Errorf("the work prompt still moves its tickets by hand: %q", bad)
 	}
 	if merge, run := strings.Index(out, "git merge --no-ff --no-edit"), strings.LastIndex(out, "`get_run`"); run < merge {
 		t.Errorf("get_run isn't read after the merge: %d %d", merge, run)
@@ -748,4 +748,52 @@ func qaPackProblems(text string) (problems []string, blocks int) {
 		}
 	}
 	return problems, blocks
+}
+
+// moveWord is "move" as a word of its own: not moves, moved or remove.
+var moveWord = regexp.MustCompile(`(?i)\bmove\b`)
+
+// handMoves is every sentence of text that tells the agent to move a
+// ticket itself (W-R13: Vaquero moves a run's tickets): any naming
+// `move_ticket`, and any with the verb "move" but "Move no ticket
+// yourself.".
+func handMoves(text string) []string {
+	var bad []string
+	for line := range strings.SplitSeq(text, "\n") {
+		for s := range strings.SplitSeq(line, ". ") {
+			s = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(s), "- "))
+			switch {
+			case strings.Contains(s, "`move_ticket`"):
+				bad = append(bad, s)
+			case strings.HasPrefix(s, "Move no ticket yourself"):
+			case moveWord.MatchString(s):
+				bad = append(bad, s)
+			}
+		}
+	}
+	return bad
+}
+
+// TestHandMovesCatches holds handMoves to what it guards: a line telling
+// the agent to move its tickets fails even beside Vaquero's own moves, and
+// the shipped wording passes.
+func TestHandMovesCatches(t *testing.T) {
+	work, _ := Get("work")
+	out, err := Render(work, map[string]string{"ticket": "VAQ-12"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{
+		"- Move VAQ-12 to In review.",
+		"- Then move each sub-ticket to Done with the API.",
+		"- Move the run's tickets to Done.",
+		"- Use `move_ticket` on VAQ-12.",
+	} {
+		if len(handMoves(out+"\n"+bad+"\n")) == 0 {
+			t.Errorf("handMoves passes %q", bad)
+		}
+	}
+	if bad := handMoves(out); len(bad) != 0 {
+		t.Errorf("the shipped prompt: %q", bad)
+	}
 }
