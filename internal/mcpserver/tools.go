@@ -51,8 +51,15 @@ type (
 	}
 
 	activityArgs struct {
-		After  int64 `json:"after,omitempty" jsonschema:"Only changes after this sequence number: pass the last seq you saw."`
-		Newest int64 `json:"newest,omitempty" jsonschema:"The newest this many changes, oldest of them first."`
+		After   int64    `json:"after,omitempty" jsonschema:"Only changes after this sequence number: pass the last seq you saw."`
+		Newest  int64    `json:"newest,omitempty" jsonschema:"The newest this many changes, oldest of them first."`
+		Before  int64    `json:"before,omitempty" jsonschema:"Only changes before this sequence number: the page below it, oldest first. Not with after."`
+		Project string   `json:"project,omitempty" jsonschema:"Only this project's changes, by key."`
+		Who     string   `json:"who,omitempty" jsonschema:"owner (people), agents, or agent:NAME."`
+		Kind    []string `json:"kind,omitempty" jsonschema:"Kinds of change: tickets, comments, work-log, attachments, links, claims, decisions, runs, sessions, settings, access, reorders."`
+		Ticket  string   `json:"ticket,omitempty" jsonschema:"A ticket's whole history, by key (an old key works)."`
+		From    string   `json:"from,omitempty" jsonschema:"From this day, YYYY-MM-DD in UTC."`
+		To      string   `json:"to,omitempty" jsonschema:"To this day, YYYY-MM-DD in UTC, inclusive."`
 	}
 
 	createArgs struct {
@@ -440,11 +447,20 @@ func addTools(s *mcp.Server, c *caller) {
 		"Find tickets by words in their titles, descriptions and comments: at most 50, best first.",
 		func(in searchArgs) request { return get("/search", url.Values{"q": {in.Query}}) })
 	add(s, c, "recent_activity", "Recent activity", true,
-		"Changes across every project, oldest first, each with a seq: pass after to see only newer ones, or newest for the latest few.",
+		"Changes across every project, oldest first, each with a seq: pass after to see only newer ones, or newest for the latest few. Filter by project, who, kind, ticket, from and to. A page holds at most 100: to read further back, call again with before set to the lowest seq you got, until an answer is empty.",
 		func(in activityArgs) request {
 			q := url.Values{}
 			num(q, "after", in.After)
 			num(q, "newest", in.Newest)
+			num(q, "before", in.Before)
+			for k, v := range map[string]string{"project": in.Project, "who": in.Who, "ticket": in.Ticket, "from": in.From, "to": in.To} {
+				if v != "" {
+					q.Set(k, v)
+				}
+			}
+			for _, k := range in.Kind {
+				q.Add("kind", k)
+			}
 			return get("/events", q)
 		})
 	add(s, c, "create_ticket", "Create a ticket", false,

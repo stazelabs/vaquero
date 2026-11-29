@@ -515,6 +515,10 @@ func APIEvents(d Deps) http.HandlerFunc {
 			apiFail(w, r, d, api.Internal(), err)
 			return
 		}
+		if eventsFiltered(r) {
+			apiEventsFiltered(w, r, d, newestSeq)
+			return
+		}
 		var rows []gen.ListEventsAfterRow
 		if n, perr := strconv.ParseInt(r.URL.Query().Get("newest"), 10, 64); perr == nil && n > 0 {
 			var newest []gen.ListEventsNewestRow

@@ -43,7 +43,7 @@ While it runs, `vaquero mcp` is the agent's [session](/help/agents-and-claims#ag
 | `get_ticket` | One ticket with its description, tags, sub-tickets, links, comments, attachments, claim, version and tier, and with the [agent workflow](/help/agent-workflow#readiness) on its readiness: `key` |
 | `ready_tickets` | Tickets ready to be worked on, most urgent first, applying [readiness](/help/agent-workflow#readiness) where the agent workflow is on: optionally `project`, `limit`, and `work` (`build`, the default, or `plan`: the tickets that need a plan, oldest change first) |
 | `search` | Find tickets by words: `query`. At most 50, best first; the REST answer's `Vaquero-Total` header counts every match |
-| `recent_activity` | Changes, oldest first: `after` a sequence number, or the `newest` few; reorders within a column are left out |
+| `recent_activity` | Changes, oldest first: `after` a sequence number, `before` one, or the `newest` few; filter by `project`, `who` (`owner`, `agents` or `agent:NAME`), `kind` (a list of groups), `ticket`, `from` and `to`. Reorders within a column are left out unless `kind` has `reorders`. A page holds at most 100: to read further back, call again with `before` set to the lowest `seq` until an answer is empty |
 | `create_ticket` | `project`, `title`, and optionally `body`, `status`, `priority`, `assignee`, `milestone`, `parent`, `tags`, `tier`, `model` |
 | `update_ticket` | `key` and any fields to change (`tier` and `model` among them), plus `add_tags`, `remove_tags` and `version` |
 | `move_ticket` | `key`, `status` |

@@ -44,8 +44,8 @@ func TestActivityLineNamesTicketOnce(t *testing.T) {
 	c.Post("/projects", url.Values{"key": {"VAQ"}, "name": {"Vaquero"}})
 	c.Follow(c.Post("/p/VAQ/tickets", url.Values{"title": {"Old title"}})) // consume the toast
 	page := c.Get("/activity").Body
-	if n := strings.Count(page, "VAQ-1"); n != 2 { // the href and the sentence
-		t.Fatalf("VAQ-1 appears %d times, want 2", n)
+	if n := strings.Count(page, "VAQ-1"); n != 3 { // the href, the ticket column and the sentence
+		t.Fatalf("VAQ-1 appears %d times, want 3", n)
 	}
 	c.Post("/t/VAQ-1/fields", url.Values{"title": {"New title"}})
 	contains(t, c.Get("/activity").Body, "created VAQ-1 Old title", "changed the title of VAQ-1")

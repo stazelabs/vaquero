@@ -1,36 +1,168 @@
 package templates
 
-// ActivityPage is the newest changes across every project.
-templ ActivityPage(events []EventView) {
-	@Shell("Activity") {
+import "github.com/stazelabs/vaquero/internal/board"
+
+// ActivityPage is the full history (VAQ-176): every change, filtered in the
+// address and paged, on its own or fixed to one project.
+templ ActivityPage(v ActivityView) {
+	if v.Project != nil {
+		@ShellWith(v.Project.Name+" activity", projectBar(*v.Project, "activity", board.Filter{})) {
+			@activityBody(v)
+		}
+	} else {
+		@Shell("Activity") {
+			@activityBody(v)
+		}
+	}
+}
+
+templ activityBody(v ActivityView) {
+	if v.Project != nil {
+		<h2 class="text-lg font-semibold text-ink">Activity</h2>
+	} else {
 		<h1 class={ h1Class }>Activity</h1>
-		<div id="feed" hx-get="/activity" hx-trigger="vq:change" hx-select="#feed" hx-swap="outerHTML" data-live>
-			if len(events) == 0 {
-				@emptyState("empty", "Nothing has happened yet.")
-			} else {
-				<ul class="mt-6 space-y-2">
-					for _, e := range events {
-						<li class="flex flex-wrap items-center gap-x-2 text-sm text-ink/80">
-							<span class="text-muted">
-								@Icon(EventIcon(e.Kind))
-							</span>
-							<span class="font-medium text-ink">{ e.Actor }</span>
-							if parts := EventParts(e); hasLinks(parts) {
-								<span>
-									@sentenceParts(parts)
-								</span>
-							} else if href := eventHref(e); href != "" {
-								<a href={ templ.SafeURL(href) } class="wrap-anywhere hover:text-accent hover:underline">{ EventSentence(e) }</a>
-							} else {
-								<span>{ EventSentence(e) }</span>
-							}
-							<span class="text-xs text-muted">· { e.Ago }</span>
-						</li>
-					}
-				</ul>
-			}
+	}
+	@activityBar(v)
+	for _, n := range v.Notices {
+		<p class="mt-4 flex flex-wrap items-center gap-x-3 rounded-sm border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-ink" role="note">
+			{ n.Text }
+			<a href={ templ.SafeURL(n.Clear) } class="text-accent hover:underline">Clear this filter</a>
+		</p>
+	}
+	if v.Note != "" {
+		<p class="mt-4 text-sm text-muted" data-activity-note>{ v.Note }</p>
+	}
+	if !v.Live {
+		@FeedNew(v.Bar, PageSince(ctx), "", "")
+	}
+	if v.Live {
+		<div id="feed" hx-get={ v.Self } hx-trigger="vq:change" hx-select="#feed" hx-swap="outerHTML" data-live>
+			@activityRows(v)
+		</div>
+	} else {
+		<div id="feed">
+			@activityRows(v)
 		</div>
 	}
+}
+
+templ activityRows(v ActivityView) {
+	if len(v.Notices) == 0 {
+		if len(v.Events) == 0 {
+			if v.Filtered {
+				@emptyStateLink("empty", "No events match these filters.", v.Bar.Clear(), "Clear filters")
+			} else {
+				@emptyState("empty", "Nothing has happened yet.")
+			}
+		} else {
+			<ul class="mt-4 divide-y divide-line">
+				for _, e := range v.Events {
+					@activityRow(e)
+				}
+			</ul>
+			if v.Newer != "" || v.Older != "" {
+				<nav class="mt-4 flex items-center justify-between text-sm" aria-label="Pages">
+					if v.Newer != "" {
+						<a data-page="newer" href={ templ.SafeURL(v.Newer) } class="text-accent hover:underline">← Newer</a>
+					} else {
+						<span></span>
+					}
+					if v.Older != "" {
+						<a data-page="older" href={ templ.SafeURL(v.Older) } class="text-accent hover:underline">Older →</a>
+					}
+				</nav>
+			}
+		}
+	}
+}
+
+templ activityRow(e EventView) {
+	<li data-event-row={ e.Kind }>
+		<details data-keep={ eventKeep(e) } class="group py-2">
+			<summary class="flex cursor-pointer list-none flex-col gap-0.5 text-sm text-ink/80 sm:flex-row sm:items-baseline sm:gap-3 [&::-webkit-details-marker]:hidden">
+				<span class="flex shrink-0 flex-wrap items-baseline gap-x-2 sm:w-64">
+					<span class="text-xs text-muted" title={ e.Ago }>{ e.When }</span>
+					<span class="font-medium text-ink">{ e.Actor }</span>
+					if b := e.Badge(); b != "" {
+						<span class="rounded-sm border border-line px-1 text-xs text-muted">{ b }</span>
+					}
+				</span>
+				if e.TicketKey != "" {
+					<a href={ templ.SafeURL("/t/" + e.TicketKey) } title={ e.TicketTitle } class="shrink-0 text-xs font-medium text-accent hover:underline sm:w-20">{ e.TicketKey }</a>
+				} else if e.ProjectKey != "" {
+					<a href={ templ.SafeURL("/p/" + e.ProjectKey) } class="shrink-0 text-xs font-medium text-accent hover:underline sm:w-20">{ e.ProjectKey }</a>
+				} else {
+					<span class="sm:w-20"></span>
+				}
+				<span class="min-w-0 wrap-anywhere">
+					if parts := EventParts(e); hasLinks(parts) {
+						@sentenceParts(parts)
+					} else {
+						{ EventSentence(e) }
+					}
+				</span>
+			</summary>
+			<div class="mt-2 space-y-1 border-l border-line pl-3 text-xs text-muted">
+				{{ changes, bodyEdited := Changes(e) }}
+				for _, c := range changes {
+					<p><span class="text-ink/80">{ c.Field }</span>: { c.From } → { c.To }</p>
+				}
+				if bodyEdited {
+					<p>The description changed. <a href={ templ.SafeURL("/t/" + e.TicketKey + "#history") } class="text-accent hover:underline">See it in the ticket's history</a>.</p>
+				}
+				for _, f := range e.Entries {
+					<p data-fold-entry>{ f.When } · seq { itoa(f.Seq) } · logged work</p>
+				}
+				if v := e.Via(); v != "" {
+					<p>{ v }</p>
+				}
+				<p>seq { itoa(e.Seq) } · { e.Second }</p>
+			</div>
+		</details>
+	</li>
+}
+
+func eventKeep(e EventView) string { return "e" + itoa(e.Seq) }
+
+// FeedNew is #feed-new: on a page that isn't the first, the count of
+// matching events newer than the page was read at, with a link to the first
+// page. since is the sequence it counts from.
+templ FeedNew(b ActivityBar, since, text, show string) {
+	<div id="feed-new" hx-get={ b.NewHref(since) } hx-trigger="vq:change" hx-swap="outerHTML" data-live class="mt-4 text-sm">
+		if text != "" {
+			<a href={ templ.SafeURL(show) } class="rounded-sm border border-accent px-2 py-1 text-accent hover:bg-accent hover:text-paper">{ text }</a>
+		}
+	</div>
+}
+
+// activityBar is the filter row, as the board's: chips and menus whose
+// choices are links, plus one small form for the ticket and the dates.
+templ activityBar(v ActivityView) {
+	<div data-filter-bar class="relative mt-4 flex flex-wrap items-center gap-2" role="group" aria-label="Filters">
+		if !v.Bar.Fixed {
+			@filterMenu("project", "Project", v.Bar.projectItems(), false)
+		}
+		@filterMenu("who", "Who", v.Bar.whoItems(), true)
+		@filterMenu("kind", "Kind", v.Bar.kindItems(), false)
+		@filterMenu("order", "Order", v.Bar.orderItems(), false)
+		<form method="get" action={ templ.SafeURL(v.Bar.Base) } data-autosubmit class="flex flex-wrap items-center gap-2">
+			for _, h := range v.Bar.hiddenFilters() {
+				<input type="hidden" name={ h[0] } value={ h[1] }/>
+			}
+			<input type="search" name="ticket" value={ v.Bar.Q.Get("ticket") } placeholder="Ticket" aria-label="Ticket" autocomplete="off" class="h-chip w-24 rounded-sm border border-line bg-paper px-2 text-xs text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30"/>
+			<input type="date" name="from" value={ v.Bar.Q.Get("from") } aria-label="From" class="h-chip rounded-sm border border-line bg-paper px-2 text-xs text-ink focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30"/>
+			<input type="date" name="to" value={ v.Bar.Q.Get("to") } aria-label="To" class="h-chip rounded-sm border border-line bg-paper px-2 text-xs text-ink focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30"/>
+		</form>
+		for _, c := range v.Bar.chips() {
+			<a href={ templ.SafeURL(c.Href) } aria-label={ "Remove filter " + c.Label } class={ chipClass(true) + " inline-flex items-center gap-1" }>
+				{ c.Label }
+				@IconClass("close", "h-3 w-3 shrink-0")
+			</a>
+		}
+		if v.Bar.Active() {
+			<a href={ templ.SafeURL(v.Bar.Clear()) } class="text-xs text-muted hover:text-accent">Clear filters</a>
+		}
+	</div>
 }
 
 // sentenceParts is an event's sentence with its linked tickets as links.

@@ -252,6 +252,8 @@ func TestMCPToolsMatchTheAPI(t *testing.T) {
 		{"ready_tickets", map[string]any{}, "/api/v1/ready"},
 		{"search", map[string]any{"query": "board"}, "/api/v1/search?q=board"},
 		{"recent_activity", map[string]any{"newest": 3}, "/api/v1/events?newest=3"},
+		{"recent_activity", map[string]any{"project": "VAQ", "who": "agents", "kind": []string{"comments", "tickets"}, "ticket": "VAQ-2", "from": "2026-11-01", "to": "2026-11-30", "before": 99},
+			"/api/v1/events?before=99&from=2026-11-01&kind=comments&kind=tickets&project=VAQ&ticket=VAQ-2&to=2026-11-30&who=agents"},
 		{"list_sessions", map[string]any{"all": true}, "/api/v1/sessions?all=1"},
 		{"list_work_log", map[string]any{"key": "VAQ-2", "limit": 5}, "/api/v1/tickets/VAQ-2/work-log?limit=5"},
 	} {

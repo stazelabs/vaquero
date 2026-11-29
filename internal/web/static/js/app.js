@@ -1139,7 +1139,7 @@ window.vqFocusTarget = function (card) {
 // ready", "M waiting", a group's "N more"; a ruling, Show plan, Answered
 // today; the merged runs, a folded work log entry) stay open.
 (function () {
-  var keepIDs = ["focus", "inbox", "runs", "run-work"];
+  var keepIDs = ["focus", "inbox", "runs", "run-work", "feed"];
   var keep = null;
   var keepID = "";
   document.body.addEventListener("htmx:beforeSwap", function (ev) {
@@ -1166,6 +1166,15 @@ window.vqFocusTarget = function (card) {
     keep = null;
   });
 })();
+
+// Activity's ticket and date boxes (VAQ-176) apply as soon as they change;
+// Enter submits their form on its own.
+document.addEventListener("change", function (ev) {
+  var f = ev.target && ev.target.closest ? ev.target.closest("[data-autosubmit]") : null;
+  if (f && f.requestSubmit) {
+    f.requestSubmit();
+  }
+});
 
 // The list: each status group is a disclosure, and which are open is
 // remembered per project in this browser (a click on a group's header

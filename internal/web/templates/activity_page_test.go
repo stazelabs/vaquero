@@ -10,7 +10,7 @@ import (
 // replaces it (VAQ-44).
 func TestActivityEmptyStateIsLive(t *testing.T) {
 	var b strings.Builder
-	if err := ActivityPage(nil).Render(context.Background(), &b); err != nil {
+	if err := ActivityPage(ActivityView{Live: true, Bar: ActivityBar{Base: "/activity"}}).Render(context.Background(), &b); err != nil {
 		t.Fatal(err)
 	}
 	page := b.String()

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -252,6 +253,36 @@ func TestCLIActivityNewest(t *testing.T) {
 		if code, _, _ := cli(t, "activity", "--limit", bad); code != 2 {
 			t.Errorf("--limit %s: exit %d", bad, code)
 		}
+	}
+}
+
+func TestCLIActivityFilters(t *testing.T) {
+	cliEnv(t)
+	for range 6 {
+		mustCLI(t, "ticket", "new", "VAQ", "t")
+	}
+	mustCLI(t, "comment", "new", "VAQ-1", "hello")
+	mustCLI(t, "comment", "new", "VAQ-2", "hello")
+	out := mustCLI(t, "activity", "--kind", "comments", "--kind", "tickets", "--limit", "3", "--json")
+	var evs []struct {
+		Seq  int64
+		Kind string
+	}
+	if err := json.Unmarshal([]byte(out), &evs); err != nil || len(evs) != 3 {
+		t.Fatalf("%v %q", err, out)
+	}
+	code, stdout, errOut := cli(t, "activity", "--kind", "comments", "--kind", "tickets", "--limit", "3", "--json")
+	if code != 0 || !strings.Contains(errOut, fmt.Sprintf("More: run with --before %d", evs[0].Seq)) || strings.Contains(stdout, "More:") {
+		t.Fatalf("%d out %q err %q", code, stdout, errOut)
+	}
+	if got := mustCLI(t, "activity", "--ticket", "VAQ-1", "--limit", "50"); !strings.Contains(got, "commented on VAQ-1") || strings.Contains(got, "VAQ-2") {
+		t.Fatalf("%s", got)
+	}
+	if code, _, errOut := cli(t, "activity", "--kind", "bogus"); code == 0 || !strings.Contains(errOut, "No kind of change called bogus.") {
+		t.Fatalf("%d %q", code, errOut)
+	}
+	if code, _, _ := cli(t, "activity", "--after", "1", "--before", "5"); code != 2 {
+		t.Fatalf("exit %d", code)
 	}
 }
 

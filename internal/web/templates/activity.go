@@ -28,6 +28,22 @@ type EventView struct {
 	// Target is a link event's other ticket as it is now, looked up by
 	// payload.to_id (ResolveTargets); unset, the recorded key is shown.
 	Target LinkTarget
+
+	// The feed row (Activity): When is the time as "Nov 26 14:03" in UTC
+	// and Ago its title; Second is the time to the second; ActorKind is
+	// "agent" or "human"; Meta is where the change came from as reported.
+	When, Second string
+	ActorKind    string
+	Meta         map[string]string
+	// Entries lists the work log entries a folded line stands for, newest
+	// first, as FoldWorkLog found them.
+	Entries []FoldEntry
+}
+
+// FoldEntry is one event inside a folded line.
+type FoldEntry struct {
+	When, Second string
+	Seq          int64
 }
 
 // LinkTarget is a link event's other ticket, looked up by id when the
@@ -141,6 +157,10 @@ func FoldWorkLog(evs []EventView) []EventView {
 		if n := len(out); n > 0 && e.Kind == core.EvWorkLogged {
 			last := &out[n-1]
 			if last.Kind == core.EvWorkLogged && last.ActorID == e.ActorID && last.TicketKey == e.TicketKey {
+				if len(last.Entries) == 0 {
+					last.Entries = []FoldEntry{{When: last.When, Second: last.Second, Seq: last.Seq}}
+				}
+				last.Entries = append(last.Entries, FoldEntry{When: e.When, Second: e.Second, Seq: e.Seq})
 				last.Times = max(last.Times, 1) + 1
 				continue
 			}
@@ -498,17 +518,6 @@ func joinAnd(xs []string) string {
 	return strings.Join(slices.Clone(xs[:len(xs)-1]), ", ") + " and " + xs[len(xs)-1]
 }
 
-// eventHref is where an activity line links: its ticket, else its project.
-func eventHref(e EventView) string {
-	switch {
-	case e.TicketKey != "":
-		return "/t/" + e.TicketKey
-	case e.ProjectKey != "":
-		return "/p/" + e.ProjectKey
-	}
-	return ""
-}
-
 // refTarget is a reference event's target with its anchor.
 func refTarget(e EventView) string {
 	t, _ := e.Payload["target"].(string)
@@ -570,4 +579,119 @@ func actorUpdated(e EventView) string {
 		return "changed their avatar"
 	}
 	return "updated their profile"
+}
+
+// ParseMeta decodes an event's stored meta; a bad one, or none, is nil.
+func ParseMeta(raw string) map[string]string {
+	var m map[string]string
+	if json.Unmarshal([]byte(raw), &m) != nil || len(m) == 0 {
+		return nil
+	}
+	return m
+}
+
+// Badge is an agent's harness and model as recorded ("claude-code · opus"),
+// "" for a person or an event that recorded neither.
+func (e EventView) Badge() string {
+	if e.ActorKind != "agent" {
+		return ""
+	}
+	var parts []string
+	for _, k := range []string{"harness", "model"} {
+		if v := e.Meta[k]; v != "" {
+			parts = append(parts, v)
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
+// Via is where an event came from as recorded: "via cli", then the other
+// fields that were: "client vaquero-cli/1 · harness x · model y · run R ·
+// session S". "" when nothing was recorded.
+func (e EventView) Via() string {
+	if len(e.Meta) == 0 {
+		return ""
+	}
+	out := "via " + e.Meta["surface"]
+	if e.Meta["surface"] == "" {
+		out = "via unknown"
+	}
+	for _, k := range []string{"client", "harness", "model", "run", "session"} {
+		if v := e.Meta[k]; v != "" {
+			out += " · " + k + " " + v
+		}
+	}
+	return out
+}
+
+// Change is one field of a ticket or project change, before and after.
+type Change struct{ Field, From, To string }
+
+// Changes lists the fields an event changed with their old and new values.
+// A description edit is not inlined: BodyEdited says it happened.
+func Changes(e EventView) (list []Change, bodyEdited bool) {
+	changes, _ := e.Payload["changes"].(map[string]any)
+	seen := map[string]bool{}
+	add := func(field, label string) {
+		c, ok := changes[field].(map[string]any)
+		if !ok {
+			return
+		}
+		seen[field] = true
+		if field == "body" {
+			bodyEdited = true
+			return
+		}
+		list = append(list, Change{Field: label, From: changeValue(c["from"]), To: changeValue(c["to"])})
+	}
+	for _, f := range fieldWords {
+		add(f[0], f[1])
+	}
+	var rest []string
+	for k := range changes {
+		if !seen[k] {
+			rest = append(rest, k)
+		}
+	}
+	slices.Sort(rest)
+	for _, k := range rest {
+		add(k, strings.ReplaceAll(k, "_", " "))
+	}
+	if _, ok := e.Payload["body_before"]; ok {
+		bodyEdited = true
+	}
+	if _, ok := e.Payload["body_too_long"]; ok {
+		bodyEdited = true
+	}
+	return list, bodyEdited
+}
+
+// changeValue words one side of a change.
+func changeValue(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return "none"
+	case string:
+		if x == "" {
+			return "none"
+		}
+		return x
+	case bool:
+		if x {
+			return "on"
+		}
+		return "off"
+	case float64:
+		return fmt.Sprint(int64(x))
+	case []any:
+		if len(x) == 0 {
+			return "none"
+		}
+		parts := make([]string, len(x))
+		for i, p := range x {
+			parts[i] = changeValue(p)
+		}
+		return strings.Join(parts, ", ")
+	}
+	return "changed"
 }

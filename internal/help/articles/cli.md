@@ -73,7 +73,7 @@ Every command that talks to a server takes `--server NAME`, `--agent NAME` and `
 | `vaquero worklog new TICKET TEXT` | Log what was done on a ticket, apart from its comments; `-` reads standard input. Prints "Logged on VAQ-1." |
 | `vaquero worklog list TICKET` | A ticket's work log, newest first: when, who, and the first line of each entry cut to 80 characters |
 | `vaquero search WORDS...` | Search titles, descriptions and comments |
-| `vaquero activity [--after SEQ] [--limit N]` | The newest changes (oldest of them first), or those after SEQ; reorders within a column are left out |
+| `vaquero activity [--after SEQ \| --before SEQ] [--limit N] [--project KEY] [--who owner\|agents\|agent:NAME] [--kind GROUP]... [--ticket KEY] [--from DAY] [--to DAY]` | The newest changes (oldest of them first), or those after or before SEQ; reorders within a column are left out unless `--kind reorders`. `--kind` repeats and takes the groups listed under [the Activity page](/help/the-board#the-activity-page); `--ticket` gives a ticket's whole history, old keys included; `--from` and `--to` are UTC days, inclusive. When more match than were shown, stderr says "More: run with --before SEQ" (so `--json` and pipes stay clean) |
 | `vaquero ready [KEY] [--limit N] [--plan]` | Tickets ready to be worked on, most urgent first; every project unless KEY. `--plan` lists the tickets that need a plan instead, oldest change first |
 | `vaquero claim TICKET [--lease 30m]` | Claim a ticket for 1 minute to 2 hours (default 15 minutes); see [Agents and claims](/help/agents-and-claims) |
 | `vaquero heartbeat TICKET [--lease 30m]` | Extend your claim from now |

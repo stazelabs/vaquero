@@ -1,0 +1,166 @@
+GET /api/v1/events?after=N -> 200
+[
+  {
+    "seq": N,
+    "at": "2026-11-18T12:00:00.000Z",
+    "actor": "Owner",
+    "kind": "project.created",
+    "project": "VAQ",
+    "text": "created project VAQ",
+    "payload": {
+      "key": "VAQ",
+      "name": "Vaquero"
+    }
+  },
+  {
+    "seq": N,
+    "at": "2026-11-18T12:00:00.000Z",
+    "actor": "Owner",
+    "kind": "ticket.created",
+    "project": "VAQ",
+    "ticket": "VAQ-1",
+    "text": "created VAQ-1 Board work",
+    "payload": {
+      "title": "Board work"
+    }
+  },
+  {
+    "seq": N,
+    "at": "2026-11-18T12:00:00.000Z",
+    "actor": "Owner",
+    "kind": "ticket.created",
+    "project": "VAQ",
+    "ticket": "VAQ-2",
+    "text": "created VAQ-2 Columns",
+    "payload": {
+      "title": "Columns"
+    }
+  },
+  {
+    "seq": N,
+    "at": "2026-11-18T12:00:00.000Z",
+    "actor": "Owner",
+    "kind": "comment.created",
+    "project": "VAQ",
+    "ticket": "VAQ-1",
+    "text": "commented on VAQ-1",
+    "payload": {
+      "comment_id": "ID"
+    }
+  },
+  {
+    "seq": N,
+    "at": "2026-11-18T12:00:00.000Z",
+    "actor": "Owner",
+    "kind": "link.created",
+    "project": "VAQ",
+    "ticket": "VAQ-1",
+    "text": "marked VAQ-1 as blocking VAQ-2",
+    "payload": {
+      "kind": "blocks",
+      "link_id": "ID",
+      "to": "VAQ-2",
+      "to_id": "ID"
+    }
+  },
+  {
+    "seq": N,
+    "at": "2026-11-18T12:00:00.000Z",
+    "actor": "Owner",
+    "kind": "actor.created",
+    "text": "joined",
+    "payload": {
+      "kind": "agent",
+      "name": "claude"
+    }
+  },
+  {
+    "seq": N,
+    "at": "2026-11-18T12:00:00.000Z",
+    "actor": "claude",
+    "kind": "comment.created",
+    "project": "VAQ",
+    "ticket": "VAQ-2",
+    "text": "commented on VAQ-2",
+    "payload": {
+      "comment_id": "ID"
+    },
+    "meta": {
+      "harness": "claude-code",
+      "model": "opus",
+      "surface": "mcp"
+    }
+  }
+]
+
+GET /api/v1/events?newest=N -> 200
+[
+  {
+    "seq": N,
+    "at": "2026-11-18T12:00:00.000Z",
+    "actor": "Owner",
+    "kind": "ticket.created",
+    "project": "VAQ",
+    "ticket": "VAQ-2",
+    "text": "created VAQ-2 Columns",
+    "payload": {
+      "title": "Columns"
+    }
+  },
+  {
+    "seq": N,
+    "at": "2026-11-18T12:00:00.000Z",
+    "actor": "Owner",
+    "kind": "comment.created",
+    "project": "VAQ",
+    "ticket": "VAQ-1",
+    "text": "commented on VAQ-1",
+    "payload": {
+      "comment_id": "ID"
+    }
+  },
+  {
+    "seq": N,
+    "at": "2026-11-18T12:00:00.000Z",
+    "actor": "Owner",
+    "kind": "link.created",
+    "project": "VAQ",
+    "ticket": "VAQ-1",
+    "text": "marked VAQ-1 as blocking VAQ-2",
+    "payload": {
+      "kind": "blocks",
+      "link_id": "ID",
+      "to": "VAQ-2",
+      "to_id": "ID"
+    }
+  },
+  {
+    "seq": N,
+    "at": "2026-11-18T12:00:00.000Z",
+    "actor": "Owner",
+    "kind": "actor.created",
+    "text": "joined",
+    "payload": {
+      "kind": "agent",
+      "name": "claude"
+    }
+  },
+  {
+    "seq": N,
+    "at": "2026-11-18T12:00:00.000Z",
+    "actor": "claude",
+    "kind": "comment.created",
+    "project": "VAQ",
+    "ticket": "VAQ-2",
+    "text": "commented on VAQ-2",
+    "payload": {
+      "comment_id": "ID"
+    },
+    "meta": {
+      "harness": "claude-code",
+      "model": "opus",
+      "surface": "mcp"
+    }
+  }
+]
+

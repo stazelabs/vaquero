@@ -802,19 +802,38 @@ func cmdSearch(ctx context.Context, stdout, stderr io.Writer, args []string) int
 }
 
 func cmdActivity(ctx context.Context, stdout, stderr io.Writer, args []string) int {
-	c := newCmd(stdout, stderr, "vaquero activity [--after SEQ] [--limit N]")
+	c := newCmd(stdout, stderr, "vaquero activity [--after SEQ | --before SEQ] [--limit N] [--project KEY] [--who owner|agents|agent:NAME] [--kind GROUP]... [--ticket KEY] [--from DAY] [--to DAY]")
 	after := c.fs.Int64("after", 0, "only events after this sequence number")
-	limit := c.fs.Int("limit", 20, "at most this many (the newest, unless --after)")
+	before := c.fs.Int64("before", 0, "only events before this sequence number")
+	limit := c.fs.Int("limit", 20, "at most this many (the newest, unless --after or --before)")
+	project := c.fs.String("project", "", "only this project's events")
+	who := c.fs.String("who", "", "owner, agents or agent:NAME")
+	ticket := c.fs.String("ticket", "", "a ticket's whole history")
+	from := c.fs.String("from", "", "from this day, YYYY-MM-DD (UTC)")
+	to := c.fs.String("to", "", "to this day, YYYY-MM-DD (UTC), inclusive")
+	var kinds stringList
+	c.fs.Var(&kinds, "kind", "a kind of change: tickets, comments, work-log, attachments, links, claims, decisions, runs, sessions, settings, access, reorders (repeatable)")
 	_, err := c.parse(args, 0, 0)
 	return c.connected(ctx, err, func() error {
-		if *limit < 1 {
+		if *limit < 1 || (*after > 0 && *before > 0) {
 			return usageError{usage: c.usage}
 		}
 		q := url.Values{"limit": {strconv.Itoa(*limit)}}
-		if *after > 0 {
+		switch {
+		case *after > 0:
 			q.Set("after", strconv.FormatInt(*after, 10))
-		} else {
+		case *before > 0:
+			q.Set("before", strconv.FormatInt(*before, 10))
+		default:
 			q = url.Values{"newest": {strconv.Itoa(*limit)}}
+		}
+		for k, v := range map[string]string{"project": *project, "who": *who, "ticket": *ticket, "from": *from, "to": *to} {
+			if v != "" {
+				q.Set(k, v)
+			}
+		}
+		for _, k := range kinds {
+			q.Add("kind", k)
 		}
 		var evs []api.Event
 		if err := c.call(ctx, "GET", "/api/v1/events?"+q.Encode(), nil, &evs); err != nil {
@@ -827,6 +846,14 @@ func cmdActivity(ctx context.Context, stdout, stderr io.Writer, args []string) i
 			}
 			c.table(rows)
 		})
+		// More goes to stderr, so --json and pipes stay clean (X-R14).
+		if c.client.More() && len(evs) > 0 {
+			if *after > 0 {
+				fmt.Fprintf(c.stderr, "More: run with --after %d\n", evs[len(evs)-1].Seq)
+			} else {
+				fmt.Fprintf(c.stderr, "More: run with --before %d\n", evs[0].Seq)
+			}
+		}
 		return nil
 	})
 }

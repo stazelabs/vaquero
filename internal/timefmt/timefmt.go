@@ -236,3 +236,19 @@ func DayLabel(at, now time.Time) string {
 		return DayOf(at)
 	}
 }
+
+// Stamp words an instant for a feed row, in UTC: "Nov 26 14:03", with the
+// year ("Nov 26, 2025 14:03") when it isn't now's.
+func Stamp(t, now time.Time) string {
+	t = t.UTC()
+	if t.Year() != now.UTC().Year() {
+		return t.Format("Jan 2, 2006 15:04")
+	}
+	return t.Format("Jan 2 15:04")
+}
+
+// Second is an instant to the second in UTC: "2026-11-26 14:03:07 UTC".
+func Second(t time.Time) string { return t.UTC().Format("2006-01-02 15:04:05") + " UTC" }
+
+// ParseDay reads a YYYY-MM-DD day as the instant it starts, in UTC.
+func ParseDay(s string) (time.Time, error) { return time.Parse("2006-01-02", s) }

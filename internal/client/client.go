@@ -33,6 +33,7 @@ type Client struct {
 
 	minClient     string   // the last answer's Vaquero-Min-Client
 	serverVersion string   // the last answer's Vaquero-Version
+	more          bool     // the last answer's Vaquero-More was "true"
 	warnings      []string // warnings from answers since the last Warnings
 }
 
@@ -206,6 +207,7 @@ func (c *Client) send(ctx context.Context, method, path string, body io.Reader, 
 	defer res.Body.Close()
 	c.minClient = res.Header.Get("Vaquero-Min-Client")
 	c.serverVersion = res.Header.Get("Vaquero-Version")
+	c.more = res.Header.Get("Vaquero-More") == "true"
 	data, err := io.ReadAll(res.Body)
 	if err != nil {
 		return err
@@ -259,6 +261,10 @@ func (c *Client) UpgradeNeeded() (min string, need bool) {
 	}
 	return c.minClient, Older(c.Version, c.minClient)
 }
+
+// More reports whether the last answer said more match beyond it
+// (Vaquero-More).
+func (c *Client) More() bool { return c.more }
 
 // ServerVersion is the server's release, as of the last answer.
 func (c *Client) ServerVersion() string { return c.serverVersion }

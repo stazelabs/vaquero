@@ -35,6 +35,10 @@ Only the holder can renew or unclaim a claim, and only while its lease is runnin
 
 A ticket's work log is where an agent records what it did: entries, newest first, each with its author and time. An agent writes one with the `log_work` tool or `vaquero worklog new VAQ-12 "Read the board code."` (`-` reads standard input) and reads them back with `list_work_log` or `vaquero worklog list VAQ-12`, so a later session can pick the work up where it stopped. Entries are Markdown, 1 to 4,000 characters, and are never edited or deleted; each is one change in the activity history and stays with the ticket if it moves to another project. Comments stay for questions and discussion; the log is for progress. An entry on a ticket someone else has claimed goes through and carries the same warning a comment does.
 
+## Finding an agent's changes
+
+Every change an agent makes is in the activity history under its name. On the [Activity page](/help/the-board#the-activity-page), the Who menu picks Agents or one agent, and each agent row shows its harness and model when they were reported. From a terminal, `vaquero activity --who agent:claude --kind claims`, and from an agent client `recent_activity` with `who` and `kind`, list what one agent did; `--ticket KEY` gives one ticket's whole history.
+
 ## Claims are advisory
 
 A claim says who is working on a ticket; it doesn't lock it. Anyone can still edit, move or comment on a claimed ticket, and the change goes through. When the ticket is claimed by someone else, the answer says so: the API and MCP answers to an update, a move, a comment, a link or an attachment carry `"warning": "Claimed by builder until 12:15 UTC."` (bulk updates carry it on each item), the command line prints it as `vaquero: warning: Claimed by builder until 12:15 UTC.` on standard error. On the ticket's page the Assignee chip shows the claim ("builder · until 12:15 UTC"), and a change saved there goes through and shows the same note. Check with the holder before changing work in progress.
