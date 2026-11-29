@@ -245,9 +245,16 @@ func TestPlanSteps(t *testing.T) {
 		"never write a copy of it, a ledger or scratch notes into the repo or a worktree", "`create_comment`",
 		// V-R21: progress goes to the work log.
 		"progress with `log_work`",
+		// AC-R12: Verification quotes the Gate section.
+		"quoted from the Gate section of the workflow settings",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the plan prompt lacks %q", want)
+		}
+	}
+	for _, bad := range []string{"quoted from its CLAUDE.md", "(or its Makefile)"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("the plan prompt still says %q", bad)
 		}
 	}
 	// The steps come in order: read, save the plan, then ask for approval.
@@ -292,9 +299,19 @@ func TestWorkPromptSafety(t *testing.T) {
 		"never stash, reset or check out", "`claim_ticket`", "`heartbeat`", "`unclaim_ticket`", "`set_doing`",
 		"`get_plan`", "`list_decisions`", "`withdraw_decision`", "`create_ticket`", "tagged `review`",
 		"never merges, tags or pushes without", "design", "CLAUDE.md", "AGENTS.md",
+		// AC-R12: the settings replace the hard-coded gate, branch, commit and merge wording.
+		"`git merge --ff-only {branch}`", "the Gate section", "the Branches section", "the run-name rule",
+		"the Commits section's subject", "the Hard stops section",
+		"every action the Hard stops section lists", "beside the two that always hold",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the work prompt lacks %q", want)
+		}
+	}
+	// The gate is the Gate section's; the authority documents bind rulings only.
+	for _, bad := range []string{"as the project's CLAUDE.md or AGENTS.md names it", "vaq-12-icons-on-cards is", "the project's commit format"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("the work prompt still says %q", bad)
 		}
 	}
 	// The steps come in order: read, claim, branch, build, gate, review,
@@ -522,6 +539,11 @@ func TestAuditSteps(t *testing.T) {
 		"`vaquero comment new TICKET -`", "`vaquero ticket link TICKET relates OTHER`",
 		"run no other `vaquero` command that talks to a server", "never a dev build (`go run ./cmd/vaquero`, `bin/vaquero`) against anything but a scratch server",
 		"`go run ./cmd/vaquero help`", "which need no server",
+		// AC-R9: the run records itself, once, when it reached step 3.
+		"`record_audit`", "`vaquero audit record VAQ hygiene --commit SHA --note TEXT --ticket TICKET… --agent NAME`",
+		"exactly once", "A run that stops before step 3 records nothing",
+		// AC-R12: the docs audit commits with the Commits section's subject.
+		"the Commits section's subject",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the audit prompt lacks %q", want)
@@ -542,6 +564,68 @@ func TestAuditSteps(t *testing.T) {
 	for _, p := range append([]string{out}, packTexts()...) {
 		if strings.Contains(p, "!") {
 			t.Errorf("an exclamation point in %.40q", p)
+		}
+	}
+}
+
+// AC-R9: step 8 calls record_audit once, with the commit and the tickets,
+// after the report's other work and never before step 3.
+func TestAuditRecordsItself(t *testing.T) {
+	audit, _ := Get("audit")
+	out, err := Render(audit, map[string]string{"project": "VAQ", "kind": "qa"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(out, "Call `record_audit`"); n != 1 {
+		t.Errorf("%d record_audit calls", n)
+	}
+	i := strings.Index(out, "## 8. Report")
+	if i < 0 {
+		t.Fatal("no step 8")
+	}
+	sec := out[i:]
+	for _, want := range []string{"Call `record_audit`", "`commit`", "`tickets`", "`note`", "git rev-parse HEAD", "before any edit", "reached step 3"} {
+		if !strings.Contains(sec, want) {
+			t.Errorf("step 8 lacks %q", want)
+		}
+	}
+	if strings.Index(out, "Call `record_audit`") > strings.Index(out, "- the kind, and the dimensions") {
+		t.Error("the record comes after the report's list")
+	}
+}
+
+// AC-R11, AC-R12: every shipped prompt reads the settings with read_file at
+// its start and stops, writing nothing, on the four refusals, word for word.
+func TestPromptsReadSettings(t *testing.T) {
+	for _, p := range List() {
+		args := map[string]string{"ticket": "VAQ-12"}
+		proj := "{project}"
+		if p.Name == "audit" {
+			args = map[string]string{"project": "VAQ", "kind": "hygiene"}
+			proj = "VAQ"
+		}
+		out, err := Render(p, args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"`read_file`", "`.vaquero/workflow.md`", "no `at`",
+			proj + " has no repository, so its workflow settings can't be read: set it with vaquero project edit " + proj + " --repo PATH.",
+			"No workflow settings on main: run vaquero connect in the repository (or vaquero workflow settings > .vaquero/workflow.md), fill it in and commit it.",
+			"The workflow settings' {Section} section is missing or unfilled: fill it in .vaquero/workflow.md and commit it.",
+			"The workflow settings' {Section} section can't be read: {what}.",
+			"never CLAUDE.md, AGENTS.md, a Makefile or a value you remember",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("the %s prompt lacks %q", p.Name, want)
+			}
+		}
+		if p.Name != "audit" && !strings.Contains(out, "the project is the key's part before the dash") {
+			t.Errorf("the %s prompt doesn't derive the project from the ticket's key", p.Name)
+		}
+		// The read comes before the first step's other work.
+		if r, s := strings.Index(out, "`.vaquero/workflow.md`"), strings.Index(out, "## 1."); r < 0 || r > s {
+			t.Errorf("%s: the settings are read at %d, step 1 at %d", p.Name, r, s)
 		}
 	}
 }

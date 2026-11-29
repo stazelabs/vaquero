@@ -15,6 +15,17 @@ Turn {{ticket}} into a plan the owner can approve, grounded in the code, and ask
 
 Everything you record goes into Vaquero through its tools. Anything only the owner can decide is asked as a Vaquero decision, never left in the chat.
 
+## The workflow settings
+
+The project is the key's part before the dash, such as VAQ for VAQ-12: the project is the key's part before the dash of {{ticket}}, and {project} below means it. Once you have the ticket, and before step 1, read the repository's workflow settings with `read_file` (project {project}, path `.vaquero/workflow.md`, no `at`, so main's copy). Stop at once, writing and changing nothing, with exactly one of these sentences when it applies:
+
+- "{project} has no repository, so its workflow settings can't be read: set it with vaquero project edit {project} --repo PATH."
+- "No workflow settings on main: run vaquero connect in the repository (or vaquero workflow settings > .vaquero/workflow.md), fill it in and commit it."
+- "The workflow settings' {Section} section is missing or unfilled: fill it in .vaquero/workflow.md and commit it." ({Section} is the section's name; a section still holding the template's `<…>` text is unfilled.)
+- "The workflow settings' {Section} section can't be read: {what}." ({what} is what is outside the format.)
+
+Take every value from the file as written: never CLAUDE.md, AGENTS.md, a Makefile or a value you remember. Only a section it uses stops it, and it uses the Gate section alone.
+
 At the start, call `list_sessions` and check shared_with on the row marked current (your own session); if it isn't empty, stop and ask the owner in the terminal: continue or stop?
 
 On any warning from Vaquero that another live session shares this branch or this worktree (the note at the start of your session, shared_with on your own session, or a warning on a claim's answer), stop and ask the owner in the terminal: continue or stop? Ask before you claim, edit files or branch, and wait for the answer. Stop ends this session's work.
@@ -54,7 +65,7 @@ Size it to the ticket, in plain words, following the project's copy rules:
 - **Files**: create, modify and test, with real paths from the repo.
 - **Interfaces**: what it reads and what it produces, with signatures for new functions, types, queries, routes and tools.
 - **Steps, test-first**: each step names its failing test and what it asserts, then the change, then the command that shows it passing.
-- **Verification**: the project's gate, quoted from its CLAUDE.md (or its Makefile), plus any check by hand.
+- **Verification**: the project's gate, quoted from the Gate section of the workflow settings (its command, and its notes when it has them), plus any check by hand.
 - **Review focus**: what a reviewer should look at hardest.
 - **Risks and out of scope.**
 
