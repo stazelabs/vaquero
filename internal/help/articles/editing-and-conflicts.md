@@ -14,6 +14,8 @@ If the ticket changed after your page read it (someone saved it, or a tag change
 
 A description you are writing stays open with your text when its save is refused, with "This ticket changed since you opened it." above the box until you save or cancel; it then carries the current version, so saving again replaces the other change knowingly. Open the ticket in another tab first to see what changed.
 
+A title you are editing stays open with your text too, with the current title under it, and it stays open while other parts of the page change; Enter then replaces the title knowingly, and Escape puts back the current one.
+
 Comments don't change a ticket's version, so a new comment never blocks your edit.
 
 ## Only what you change
