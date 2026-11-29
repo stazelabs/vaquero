@@ -4,6 +4,8 @@ package e2e
 
 import (
 	"context"
+	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stazelabs/vaquero/internal/core"
@@ -72,8 +74,10 @@ func TestTitleDraftOnStaleSave(t *testing.T) {
 	}
 }
 
-// A change from elsewhere with the box open: the box stays open, and
-// saving the draft is refused as stale.
+// A change from elsewhere with the box open: a chip saved afterwards is
+// refused as stale and swaps the head, the box comes back open with the
+// draft, and saving the draft is refused as stale too (it keeps its old
+// version: the head didn't name it as the one it was saved from).
 func TestTitleDraftAfterForeignChange(t *testing.T) {
 	env := webtest.New(t)
 	f := newProject(t, env, "TTF")
@@ -81,15 +85,42 @@ func TestTitleDraftAfterForeignChange(t *testing.T) {
 	p := open(t, env, 1280, 900)
 	p.goTo("/t/TTF-1")
 	titleOpen(p, "My draft")
-	prio := int64(3)
+	prio := int64(2)
 	if _, err := env.Deps.Core.PatchTicket(context.Background(), env.Deps.Actor.ID, tk.ID, core.TicketPatch{Priority: &prio}, 0); err != nil {
 		t.Fatal(err)
 	}
+	p.openDetails(`details[data-menu="field-priority"]`)
+	p.click(`details[data-menu="field-priority"] button[value="3"]`)
+	p.until(toastSays("This ticket changed since you opened it."))
+	p.until(chip("priority") + ` === "High"`)
 	p.until(`!document.querySelector("[data-title-form]").hidden && document.querySelector('` + titleBox + `').value === "My draft"`)
+	eval[bool](p, `(document.getElementById("vq-toast").remove(), true)`)
+	p.click(titleBox)
 	p.key(enter)
 	p.until(toastSays("This ticket changed since you opened it."))
 	p.until(`!document.querySelector("[data-title-form]").hidden && document.querySelector('` + titleBox + `').value === "My draft"`)
 	if got := f.now(tk.ID); got.Title != "Original" {
 		t.Fatalf("title %q", got.Title)
 	}
+}
+
+// A title save that fails (a 500) leaves nothing behind: a later swap of the
+// head that isn't the page's own still keeps the draft.
+func TestTitleDraftAfterFailedSave(t *testing.T) {
+	env := webtest.New(t)
+	f := newProject(t, env, "TTR")
+	f.ticket("Original", "Todo")
+	p := open(t, env, 1280, 900)
+	p.goTo("/t/TTR-1")
+	titleOpen(p, "My draft")
+	p.srv.failWhen(func(r *http.Request) bool {
+		return r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/fields")
+	})
+	eval[bool](p, `(document.body.addEventListener("htmx:afterRequest", function () { window.vqRequestDone = true; }), true)`)
+	p.key(enter)
+	p.until(`window.vqRequestDone === true`)
+	p.srv.failWhen(nil)
+	eval[bool](p, `(document.querySelector("[data-title-form]").dataset.old = "1", htmx.ajax("GET", "/t/TTR-1", { target: "#ticket-head", select: "#ticket-head", swap: "outerHTML" }), true)`)
+	p.until(`!document.querySelector("[data-title-form][data-old]")`)
+	p.until(`!document.querySelector("[data-title-form]").hidden && document.querySelector('` + titleBox + `').value === "My draft"`)
 }

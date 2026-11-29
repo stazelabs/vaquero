@@ -1686,6 +1686,14 @@ window.vqFocusTarget = function (card) {
     var field = form.closest("[data-field], details[data-menu]");
     savedFrom = form.matches("[data-title-form]") ? "title" : field ? field.getAttribute("data-menu") || field.getAttribute("data-field") : "";
   });
+  // A request that failed (no answer, an error status) never settles a
+  // head, so its chip is forgotten here; a successful one is cleared by the
+  // head's own afterSettle.
+  document.body.addEventListener("htmx:afterRequest", function (ev) {
+    if (ev.detail && ev.detail.successful === false) {
+      savedFrom = "";
+    }
+  });
   // A head answering the page's own save names the version it was saved
   // from (data-saved-from) beside its version now (data-version). An open
   // description editor still at that version moves to the new one, so the
