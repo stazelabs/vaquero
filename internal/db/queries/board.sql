@@ -1,7 +1,10 @@
 -- name: ListBoardTickets :many
 -- A project's tickets for the board and list views. Every filter is
 -- optional (NULL means any). ready: a todo ticket, unassigned and unclaimed, with no open
--- blocker, no open sub-ticket and no ancestor with an open blocker. ticket_id and parent_id narrow it to one
+-- blocker, no open sub-ticket and no ancestor with an open blocker. epic_ready
+-- (V-R19, Work this): the same, but with open sub-tickets, none of them
+-- blocked by an open ticket outside the epic (one of its sub-tickets is
+-- inside). ticket_id and parent_id narrow it to one
 -- ticket or one ticket's sub-tickets, for the API's ticket answer.
 WITH RECURSIVE down(id, depth, root, blocker_id) AS (
     -- Ruling S-R3 (VAQ-239): every ticket under an open one (root) with an
@@ -46,7 +49,28 @@ SELECT t.id, t.number, t.title, t.priority, t.status_id, t.position, t.status_ch
                 JOIN statuses cs ON cs.id = ct.status_id
                 WHERE ct.parent_id = t.id AND cs.category NOT IN ('done', 'cancelled'))
             AND t.id NOT IN (SELECT id FROM under_blocked)
-       AS BOOLEAN) AS ready
+       AS BOOLEAN) AS ready,
+       CAST(s.category = 'todo' AND t.assignee_id IS NULL AND t.claimed_by IS NULL
+            AND NOT EXISTS (
+                SELECT 1 FROM ticket_links l
+                JOIN tickets bt ON bt.id = l.from_id
+                JOIN statuses bs ON bs.id = bt.status_id
+                WHERE l.to_id = t.id AND l.kind = 'blocks' AND bs.category NOT IN ('done', 'cancelled'))
+            AND EXISTS (
+                SELECT 1 FROM tickets ct
+                JOIN statuses cs ON cs.id = ct.status_id
+                WHERE ct.parent_id = t.id AND cs.category NOT IN ('done', 'cancelled'))
+            AND NOT EXISTS (
+                SELECT 1 FROM tickets ct
+                JOIN statuses cs ON cs.id = ct.status_id
+                JOIN ticket_links l ON l.to_id = ct.id AND l.kind = 'blocks'
+                JOIN tickets bt ON bt.id = l.from_id
+                JOIN statuses bs ON bs.id = bt.status_id
+                WHERE ct.parent_id = t.id AND cs.category NOT IN ('done', 'cancelled')
+                  AND bs.category NOT IN ('done', 'cancelled')
+                  AND bt.parent_id IS NOT t.id)
+            AND t.id NOT IN (SELECT id FROM under_blocked)
+       AS BOOLEAN) AS epic_ready
 FROM tickets t
 JOIN statuses s ON s.id = t.status_id
 LEFT JOIN actors a ON a.id = t.assignee_id

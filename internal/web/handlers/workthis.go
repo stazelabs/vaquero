@@ -20,11 +20,15 @@ import (
 // Plannable is whether its plan target (readiness.PlanTarget) is open for
 // planning as the needs-a-plan queue reads it (ListPlanTargets:
 // unassigned, unclaimed, not done or cancelled, no open plan approval or
-// question naming it); plannableTargets reads it.
+// question naming it); plannableTargets reads it. EpicReady is an epic's
+// Ready (V-R19): the board's epic_ready (a todo, unassigned and unclaimed,
+// with open sub-tickets and nothing open blocking it, its ancestors or,
+// from outside it, its sub-tickets), and with the workflow on its own
+// readiness ready.
 type ticketFacts struct {
-	Key, Category                      string
-	Workflow, Ready, Plannable         bool
-	ClaimantID, Claimant, ClaimExpires string
+	Key, Category                         string
+	Workflow, Ready, EpicReady, Plannable bool
+	ClaimantID, Claimant, ClaimExpires    string
 }
 
 // claimLive says whether the ticket's claim is held at now.
@@ -47,9 +51,10 @@ func cardFacts(p gen.Project, k board.Card, category string) ticketFacts {
 // claim with no live session shows its claim note; with the workflow on,
 // planning work whose target the queue would list (the queue's own
 // predicate and Plannable) is Plan it, on the ticket the queue keys it by;
-// a Ready ticket is Work it; an
-// in-progress one with no live claim is Continue it; anything else shows
-// nothing. rd is the readiness the caller already read (nil for none).
+// a Ready ticket or epic is Work it; an in-progress one with no live claim
+// is Continue it, both through the work prompt (V-R19); anything else
+// shows nothing. rd is the readiness the caller already read (nil for
+// none).
 func workThis(t ticketFacts, rd *readiness.Readiness, sessions []board.NowSession, now time.Time) templates.WorkThis {
 	out := templates.WorkThis{At: now}
 	for i := range sessions {
@@ -69,18 +74,23 @@ func workThis(t ticketFacts, rd *readiness.Readiness, sessions []board.NowSessio
 		out.Step = templates.WorkPlan
 		out.Prompt = "/mcp__vaquero__plan " + target
 		out.Command = "vaquero workflow plan --ticket " + target
-	case t.Ready:
+	case t.Ready || t.EpicReady:
 		out.Step = templates.WorkWork
-		out.Prompt = "Claim " + t.Key + " with claim_ticket and work it."
+		out.Prompt, out.Command = workLine(t.Key)
 	case t.Category == "in_progress":
 		out.Step = templates.WorkContinue
-		out.Prompt = "Claim " + t.Key + " with claim_ticket and continue it."
+		out.Prompt, out.Command = workLine(t.Key)
 	}
 	return out
 }
 
+// workLine is the work prompt's line for key and its plain command.
+func workLine(key string) (prompt, command string) {
+	return "/mcp__vaquero__work " + key, "vaquero workflow work --ticket " + key
+}
+
 // ticketWork is the ticket page's Work this: the board's row for t (its
-// Ready and claim), the readiness the page read (rd, nil for none) and the
+// Ready, epic_ready and claim), the readiness the page read (rd, nil for none) and the
 // live sessions the sidebar read.
 func ticketWork(r *http.Request, d Deps, t gen.Ticket, p gen.Project, key string, rd *readiness.Readiness, now time.Time) (templates.WorkThis, error) {
 	rows, err := d.R.ListBoardTickets(r.Context(), gen.ListBoardTicketsParams{ProjectID: p.ID, TicketID: sqlNull(t.ID)})
@@ -89,7 +99,8 @@ func ticketWork(r *http.Request, d Deps, t gen.Ticket, p gen.Project, key string
 	}
 	f := ticketFacts{Key: key, Workflow: p.Workflow == 1}
 	for _, row := range rows {
-		f.Category, f.Ready = row.StatusCategory, row.Ready && (!f.Workflow || (rd != nil && rd.Ready))
+		ok := !f.Workflow || (rd != nil && rd.Ready)
+		f.Category, f.Ready, f.EpicReady = row.StatusCategory, row.Ready && ok, row.EpicReady && ok
 		f.ClaimantID, f.Claimant, f.ClaimExpires = row.ClaimantID, row.ClaimantName, row.ClaimExpiresAt
 	}
 	if f.Workflow && rd != nil && readiness.PlanningWork(*rd) {

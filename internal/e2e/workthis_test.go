@@ -54,7 +54,7 @@ func TestE2EWorkThisCopy(t *testing.T) {
 	env := webtest.New(t)
 	f := newProject(t, env, "WEB")
 	f.ticket("Ready one", "")
-	const line = "Claim WEB-1 with claim_ticket and work it."
+	const line = "/mcp__vaquero__work WEB-1"
 	const row = `[data-work-this-page] [data-work-this]`
 	for _, width := range []int64{640, 1280} {
 		for _, sc := range []string{"light", "dark"} {

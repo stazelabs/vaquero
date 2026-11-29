@@ -12,8 +12,8 @@ import (
 
 // TestWorkThisSteps holds Work this's rule (VAQ-232): the step comes from
 // the ticket's readiness and claim, with the needs-a-plan queue's own
-// predicate for Plan it, and the Z-R7 sentences for Work it and Continue
-// it until the work prompt exists.
+// predicate for Plan it, and the work prompt for Work it and Continue it
+// (V-R19), an epic's Work it from the board's epic_ready.
 func TestWorkThisSteps(t *testing.T) {
 	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 	later := timefmt.Format(now.Add(10 * time.Minute))
@@ -28,6 +28,10 @@ func TestWorkThisSteps(t *testing.T) {
 	shut.Plannable = false
 	epicChanged := rd(readiness.EpicChanged("VAQ-1's description"), readiness.ActionAskAgain, "VAQ-1")
 	ready := ticketFacts{Key: "VAQ-2", Category: "todo", Workflow: true, Ready: true}
+	epic := ticketFacts{Key: "VAQ-2", Category: "todo", Workflow: true, EpicReady: true}
+	// blockedEpic is an epic whose sub-ticket is blocked from outside it:
+	// the board's epic_ready is false (TestTicketPageWorkThisEpic holds it).
+	blockedEpic := ticketFacts{Key: "VAQ-2", Category: "todo", Workflow: true}
 	off := ticketFacts{Key: "VAQ-2", Category: "todo"}
 	building := ticketFacts{Key: "VAQ-2", Category: "in_progress", Workflow: true}
 	lapsed := building
@@ -62,15 +66,22 @@ func TestWorkThisSteps(t *testing.T) {
 		{"held on Go", todo, rd(readiness.OnHold, readiness.ActionGo, ""), nil, "", "", ""},
 		{"backlog", ticketFacts{Key: "VAQ-2", Category: "backlog", Workflow: true}, nil, nil, "", "", ""},
 		{"ready", ready, &readiness.Readiness{Ready: true, Reasons: []string{}}, []board.NowSession{other},
-			templates.WorkWork, "Claim VAQ-2 with claim_ticket and work it.", ""},
+			templates.WorkWork, "/mcp__vaquero__work VAQ-2", "vaquero workflow work --ticket VAQ-2"},
 		{"in progress, claim lapsed", lapsed, nil, nil,
-			templates.WorkContinue, "Claim VAQ-2 with claim_ticket and continue it.", ""},
+			templates.WorkContinue, "/mcp__vaquero__work VAQ-2", "vaquero workflow work --ticket VAQ-2"},
+		{"in progress, no claim", building, nil, nil,
+			templates.WorkContinue, "/mcp__vaquero__work VAQ-2", "vaquero workflow work --ticket VAQ-2"},
+		{"ready epic", epic, &readiness.Readiness{Ready: true, Reasons: []string{}}, nil,
+			templates.WorkWork, "/mcp__vaquero__work VAQ-2", "vaquero workflow work --ticket VAQ-2"},
+		{"epic with a sub-ticket blocked from outside", blockedEpic, &readiness.Readiness{Ready: true, Reasons: []string{}}, nil, "", "", ""},
+		{"workflow off, unblocked epic", ticketFacts{Key: "VAQ-2", Category: "todo", EpicReady: true}, nil, nil,
+			templates.WorkWork, "/mcp__vaquero__work VAQ-2", "vaquero workflow work --ticket VAQ-2"},
 		{"done", ticketFacts{Key: "VAQ-2", Category: "done", Workflow: true}, nil, nil, "", "", ""},
 		{"workflow off, ready", ticketFacts{Key: "VAQ-2", Category: "todo", Ready: true}, nil, nil,
-			templates.WorkWork, "Claim VAQ-2 with claim_ticket and work it.", ""},
+			templates.WorkWork, "/mcp__vaquero__work VAQ-2", "vaquero workflow work --ticket VAQ-2"},
 		{"workflow off, no plan", ticketFacts{Key: "VAQ-2", Category: "todo", Ready: true},
 			rd(readiness.AskForApproval, readiness.ActionAsk, ""), nil,
-			templates.WorkWork, "Claim VAQ-2 with claim_ticket and work it.", ""},
+			templates.WorkWork, "/mcp__vaquero__work VAQ-2", "vaquero workflow work --ticket VAQ-2"},
 		{"workflow off, not ready", off, nil, nil, "", "", ""},
 	}
 	for _, c := range cases {

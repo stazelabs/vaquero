@@ -53,16 +53,16 @@ func TestTicketPageWorkThis(t *testing.T) {
 	if row := workThisPart(t, c.Get("/t/VAQ-2").Body); strings.Contains(row, "Work this in your terminal") {
 		t.Errorf("backlog ticket offers a line:\n%s", row)
 	}
-	// In progress with no claim: continue it, with no command line.
+	// In progress with no claim: continue it with the work prompt.
 	row = workThisPart(t, c.Get("/t/VAQ-5").Body)
-	contains(t, row, "Claim VAQ-5 with claim_ticket and continue it.")
-	lacks(t, row, "vaquero workflow")
+	contains(t, row, ">/mcp__vaquero__work VAQ-5</code>", "vaquero workflow work --ticket VAQ-5")
+	lacks(t, row, "claim_ticket")
 
-	// Approved: work it.
+	// Approved: work it, with the work prompt and its command line.
 	approvePlan(t, e, planMe.ID)
 	row = workThisPart(t, c.Get("/t/VAQ-1").Body)
-	contains(t, row, "Claim VAQ-1 with claim_ticket and work it.")
-	lacks(t, row, "vaquero workflow", "/mcp__vaquero__")
+	contains(t, row, ">/mcp__vaquero__work VAQ-1</code>", "data-work-command", "vaquero workflow work --ticket VAQ-1")
+	lacks(t, row, "claim_ticket", "/mcp__vaquero__plan")
 
 	// A live session claiming it: its name, branch and age, linking its
 	// Focus block.
@@ -202,6 +202,77 @@ func TestFocusWorkThisPlanTargetsInOneRead(t *testing.T) {
 	}
 }
 
+// TestTicketPageWorkThisEpic: an epic gets Work it (V-R19) when it is a
+// todo, unassigned and unclaimed, with open sub-tickets, nothing open
+// blocking it, its ancestors or (from outside the epic) its sub-tickets,
+// and with the workflow on its own readiness ready. The board's Ready
+// never covers it.
+func TestTicketPageWorkThisEpic(t *testing.T) {
+	const line = ">/mcp__vaquero__work VAQ-1</code>"
+	link := func(t *testing.T, e *webtest.Env, from gen.Ticket, to int64) {
+		t.Helper()
+		if _, err := e.Deps.Core.AddLink(bg, e.Deps.Actor.ID, from.ID, "blocks", core.TicketKey{Project: "VAQ", Number: to}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	world := func(t *testing.T) (*webtest.Env, gen.Project, gen.Ticket, gen.Ticket, gen.Ticket) {
+		e := webtest.New(t)
+		p := project(t, e)
+		epic := ticket(t, e, p, core.TicketInput{Title: "Epic"})                   // VAQ-1
+		a := ticket(t, e, p, core.TicketInput{Title: "First", ParentID: epic.ID})  // VAQ-2
+		b := ticket(t, e, p, core.TicketInput{Title: "Second", ParentID: epic.ID}) // VAQ-3
+		return e, p, epic, a, b
+	}
+	for _, c := range []struct {
+		name string
+		set  func(t *testing.T, e *webtest.Env, p gen.Project, epic, a, b gen.Ticket)
+		want bool
+	}{
+		{"workflow off, unblocked", func(*testing.T, *webtest.Env, gen.Project, gen.Ticket, gen.Ticket, gen.Ticket) {}, true},
+		{"a sub-ticket blocked by its sibling", func(t *testing.T, e *webtest.Env, _ gen.Project, _, _, b gen.Ticket) {
+			link(t, e, b, 2) // VAQ-3 blocks VAQ-2: built in order on the epic's branch
+		}, true},
+		{"a sub-ticket blocked from outside", func(t *testing.T, e *webtest.Env, p gen.Project, _, _, _ gen.Ticket) {
+			out := ticket(t, e, p, core.TicketInput{Title: "Outside"}) // VAQ-4
+			link(t, e, out, 2)
+		}, false},
+		{"the epic blocked", func(t *testing.T, e *webtest.Env, p gen.Project, _, _, _ gen.Ticket) {
+			out := ticket(t, e, p, core.TicketInput{Title: "Outside"})
+			link(t, e, out, 1)
+		}, false},
+		{"its parent blocked", func(t *testing.T, e *webtest.Env, p gen.Project, epic, _, _ gen.Ticket) {
+			top := ticket(t, e, p, core.TicketInput{Title: "Top"})     // VAQ-4
+			out := ticket(t, e, p, core.TicketInput{Title: "Outside"}) // VAQ-5
+			patch(t, e, epic, core.TicketPatch{ParentID: &top.ID})
+			link(t, e, out, 4)
+		}, false},
+		{"assigned", func(t *testing.T, e *webtest.Env, _ gen.Project, epic, _, _ gen.Ticket) {
+			patch(t, e, epic, core.TicketPatch{AssigneeID: &e.Deps.Actor.ID})
+		}, false},
+		{"its sub-tickets done", func(t *testing.T, e *webtest.Env, _ gen.Project, _, a, b gen.Ticket) {
+			done := statusID(t, e, "Done")
+			patch(t, e, a, core.TicketPatch{StatusID: &done})
+			patch(t, e, b, core.TicketPatch{StatusID: &done})
+		}, true}, // no open sub-tickets: the board's Ready, an ordinary ticket
+		{"workflow on, not approved", func(t *testing.T, e *webtest.Env, _ gen.Project, _, _, _ gen.Ticket) {
+			workflowOn(t, e)
+		}, false},
+		{"workflow on, approved", func(t *testing.T, e *webtest.Env, _ gen.Project, epic, _, _ gen.Ticket) {
+			workflowOn(t, e)
+			approvePlan(t, e, epic.ID)
+		}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e, p, epic, a, b := world(t)
+			c.set(t, e, p, epic, a, b)
+			row := workThisPart(t, e.Client().Get("/t/VAQ-1").Body)
+			if got := strings.Contains(row, line); got != c.want {
+				t.Fatalf("Work it shown %v, want %v:\n%s", got, c.want, row)
+			}
+		})
+	}
+}
+
 func patch(t *testing.T, e *webtest.Env, tk gen.Ticket, p core.TicketPatch) {
 	t.Helper()
 	if _, err := e.Deps.Core.PatchTicket(bg, e.Deps.Actor.ID, tk.ID, p, 0); err != nil {
@@ -221,7 +292,7 @@ func TestFocusNextWorkThis(t *testing.T) {
 	if li == nil {
 		t.Fatalf("no Next row:\n%s", page)
 	}
-	contains(t, li[1], `href="/t/VAQ-1"`, "data-work-this", "Claim VAQ-1 with claim_ticket and work it.", "data-copy",
+	contains(t, li[1], `href="/t/VAQ-1"`, "data-work-this", ">/mcp__vaquero__work VAQ-1</code>", "data-copy",
 		"hidden", "group-hover:flex", "group-focus-within:flex")
 	lacks(t, li[1], "style=")
 	contains(t, li[0], "group")
