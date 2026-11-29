@@ -248,11 +248,18 @@ func TestRunNameRedirect(t *testing.T) {
 	if r.Status != http.StatusMovedPermanently || r.Header.Get("Location") != "/p/VAQ/runs/run-w" {
 		t.Fatalf("%d %q", r.Status, r.Header.Get("Location"))
 	}
-	if r := c.Get("/p/VAQ/runs/nope"); r.Status != 404 {
-		t.Fatalf("unknown run: %d", r.Status)
+	// An unknown run goes to the runs list with a toast (handlers.md: a
+	// missing entity is never a 404); its htmx fragment reloads the page.
+	for _, path := range []string{"/p/VAQ/runs/nope", "/p/VAQ/runs/Nope/git"} {
+		r := c.Get(path)
+		if r.Status != http.StatusSeeOther || r.Header.Get("Location") != "/p/VAQ/runs" {
+			t.Fatalf("%s: %d %q", path, r.Status, r.Header.Get("Location"))
+		}
+		contains(t, c.Follow(r).Body, "No run nope in VAQ.")
 	}
-	if r := c.Get("/p/VAQ/runs/nope/git"); r.Status != 404 {
-		t.Fatalf("unknown run fragment: %d", r.Status)
+	hx := c.GetHX("/p/VAQ/runs/nope/git")
+	if hx.Status != http.StatusOK || hx.Header.Get("HX-Refresh") != "true" {
+		t.Fatalf("htmx fragment: %d %q", hx.Status, hx.Header.Get("HX-Refresh"))
 	}
 }
 

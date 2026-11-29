@@ -18,6 +18,8 @@ import (
 	"github.com/stazelabs/vaquero/internal/markdown"
 	"github.com/stazelabs/vaquero/internal/runs"
 	"github.com/stazelabs/vaquero/internal/timefmt"
+	"github.com/stazelabs/vaquero/internal/units"
+	"github.com/stazelabs/vaquero/internal/web/flash"
 	"github.com/stazelabs/vaquero/internal/web/templates"
 )
 
@@ -150,8 +152,9 @@ func RunsGit(d Deps) http.HandlerFunc {
 }
 
 // runFromURL is the {key} project and its {name} run; another case of the
-// name redirects to the lower-case one (301, W-R12), an unknown run is the
-// 404 page.
+// name redirects to the lower-case one (301, W-R12). An unknown run goes to
+// the runs list with "No run nope in VAQ." (a missing entity is never a
+// 404); its htmx fragment reloads the page with that toast instead.
 func runFromURL(w http.ResponseWriter, r *http.Request, d Deps) (gen.Project, gen.Run, bool) {
 	p, ok := projectFromURL(w, r, d)
 	if !ok {
@@ -160,7 +163,12 @@ func runFromURL(w http.ResponseWriter, r *http.Request, d Deps) (gen.Project, ge
 	name := chi.URLParam(r, "name")
 	run, err := core.ResolveRun(r.Context(), d.R, p.ID, name)
 	if errors.Is(err, core.ErrNotFound) {
-		NotFound(d)(w, r)
+		msg := "No run " + units.Clip(strings.ToLower(strings.TrimSpace(name)), 40) + " in " + p.Key + "."
+		if r.Header.Get("HX-Request") == "true" {
+			refreshWith(w, msg)
+		} else {
+			redirectWithFlash(w, r, flash.Error, msg, "/p/"+p.Key+"/runs")
+		}
 		return p, run, false
 	}
 	if err != nil {
