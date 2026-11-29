@@ -23,7 +23,7 @@ Vaquero is an agent-native, local-first, lightweight ticket tracker with coordin
 
 Run `make` with no target to list every target; give each new target a `## description`.
 
-Gate before every commit that touches Go, SQL, templ or CSS: `make gen && make fmt && make vet && make lint && make test`. Before gen inputs exist the gate is `make fmt vet lint test`. `make ci` adds `cover-check` (floors in coverage-floors.txt). A change to a page, a template, CSS or app.js also runs `make e2e`; the gate workflow runs it with `VQ_E2E_REQUIRE_CHROME=1`, so a missing Chrome fails there instead of skipping. `make vet` and `make lint` cover the e2e files (`-tags e2e`).
+Gate before every commit that touches Go, SQL, templ or CSS: `make gen && make fmt && make vet && make lint && make test`. Before gen inputs exist the gate is `make fmt vet lint test`. `make ci` adds `cover-check` (floors in coverage-floors.txt). A change to a page, a template, CSS or app.js also runs `make e2e`; the gate workflow runs it with `VQ_E2E_REQUIRE_CHROME=1`, so a missing Chrome fails there instead of skipping. `make vet` and `make lint` cover the e2e files (`-tags e2e`). `.vaquero/workflow.md` is the agents' copy of this gate, the commit format and the hard stops (the prompts never read CLAUDE.md for them); change both together (`TestVaqueroWorkflowSettings`).
 
 ## Package map
 
