@@ -102,6 +102,7 @@ func NewRouter(d handlers.Deps) http.Handler {
 		r.Post("/inbox/{id}/answer", handlers.InboxAnswer(d))
 		r.Post("/inbox/{id}/withdraw", handlers.InboxWithdraw(d))
 		r.Post("/inbox/{id}/go", handlers.InboxGo(d))
+		r.Post("/tickets/bulk", handlers.TicketsBulk(d))
 		r.Get("/my", handlers.MyWork(d))
 		r.Get("/list", handlers.AllListView(d))
 		r.With(fs).Post("/views", handlers.ViewCreate(d))

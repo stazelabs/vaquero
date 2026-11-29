@@ -211,6 +211,9 @@ var shortcuts = [][2]string{
 	{"m", "On a ticket, change its milestone"},
 	{"l", "On a ticket, add tags"},
 	{"e", "On a ticket, edit its description"},
+	{"x", "On a list, select or unselect the focused row"},
+	{"Shift+click", "On a list, select the rows from the last one you picked"},
+	{"s p a m l", "With rows selected, open the bulk bar's Status, Priority, Assignee, Milestone and Tags menus"},
 	{"?", "This list"},
 	{"esc", "Close"},
 }

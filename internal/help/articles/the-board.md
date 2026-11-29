@@ -56,6 +56,12 @@ A list you come back to can be saved under a name. Save view, at the end of ever
 
 Saved views are listed in the sidebar under Views, by name, and each opens at `/views/ID`, which shows the list as saved, one project or several. Change a filter there and the address shows the change, with "Showing changes to this view.": Save changes keeps the new filters, and Reset goes back to the saved ones. The menu beside the view's name renames it or deletes it; Delete view asks first, and the view's tickets stay as they are. A view whose projects have all been deleted says "This view's projects are gone." rather than showing every project. Views live in the web only; agents filter through [the API's](/help/api) own parameters. In Activity, saving, changing and deleting a view are listed under Access.
 
+## Changing many tickets at once
+
+Every row of the list has a box. Tick some, and a bar appears under the list with "3 selected" and the menus Status, Priority, Assignee, Milestone and Tags. Choosing an item changes every selected ticket at once, as if you had changed each one yourself: each gets its own entry in its history. Shift and click a second box to select every row between it and the last one you picked, or use `x` on the focused row. Tags offers an "Add tag" box with its Add button, and "Remove" for each tag the list has. "Clear selection" (or `esc`) empties the selection.
+
+A list across projects offers the statuses and open milestones of all its projects by name, and a ticket whose project has no status of that name fails on its own while the others change. A ticket someone else changed since the list was drawn also fails alone, with the same message a single save gives, and stays selected so you can look at it; the others are cleared. The toast says "Changed 3 tickets." or, when some failed, "Changed 2 of 3 tickets. VAQ-2: …". A ticket another person or agent has claimed is changed, and the toast says who holds the claim. Select at most 100 tickets at a time. The list updates itself as before, and the selection stays while it does. Agents do the same through [the API's bulk route](/help/api#bulk-changes).
+
 ## Keys
 
 `c` makes a ticket, `g f`, `g b` and `g l` switch between Focus, board and list, and `j` and `k` move between cards. See [Keyboard shortcuts](/help/keyboard-shortcuts).

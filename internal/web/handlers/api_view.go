@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -32,7 +33,13 @@ func viewParam(w http.ResponseWriter, r *http.Request) (summary, ok bool) {
 // ticketBrief is t's short answer, read from the board query's row for it
 // so the claim matches every other answer.
 func ticketBrief(r *http.Request, d Deps, t gen.Ticket, p gen.Project) (api.TicketBrief, error) {
-	rows, err := d.R.ListBoardTickets(r.Context(), gen.ListBoardTicketsParams{ProjectID: p.ID, TicketID: sqlNull(t.ID)})
+	return ticketBriefFor(r.Context(), d, apiActor(r).ID, t, p)
+}
+
+// ticketBriefFor is ticketBrief for an actor, with no request (the bulk
+// code runs for the web too).
+func ticketBriefFor(ctx context.Context, d Deps, actorID string, t gen.Ticket, p gen.Project) (api.TicketBrief, error) {
+	rows, err := d.R.ListBoardTickets(ctx, gen.ListBoardTicketsParams{ProjectID: p.ID, TicketID: sqlNull(t.ID)})
 	if err != nil {
 		return api.TicketBrief{}, err
 	}
@@ -42,7 +49,7 @@ func ticketBrief(r *http.Request, d Deps, t gen.Ticket, p gen.Project) (api.Tick
 	row := rows[0]
 	return api.TicketBrief{Key: ticketKey(p, row.Number), Status: row.StatusName, Category: row.StatusCategory, Version: row.Version,
 		Assignee: row.AssigneeName, ClaimedBy: row.ClaimantName, ClaimExpiresAt: row.ClaimExpiresAt,
-		Warning: claimWarning(r, d, row.ClaimantID, row.ClaimantName, row.ClaimExpiresAt)}, nil
+		Warning: templates.ClaimNote(row.ClaimantID, row.ClaimantName, row.ClaimExpiresAt, actorID, d.Now(), ".")}, nil
 }
 
 // claimWarning is what a write's answer says when someone other than the

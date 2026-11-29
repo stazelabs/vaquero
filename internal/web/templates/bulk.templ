@@ -1,0 +1,97 @@
+package templates
+
+// BulkBarView is the list's bulk bar (VAQ-179, AB-R13): the choices its
+// menus offer. On a list across projects the statuses and milestones are
+// the distinct names of the projects it covers; an item fails for a ticket
+// whose project lacks the name. Return is the page's own address, where a
+// post without htmx comes back to.
+type BulkBarView struct {
+	Statuses, Milestones, Tags []string
+	Assignees                  []Option
+	Spanning                   bool
+	Return                     string
+}
+
+// BulkBar is #vq-bulk: a form outside every live part, so a refresh never
+// replaces it. It is hidden until app.js has a selection; the rows'
+// checkboxes (form="vq-bulk") are its tickets. Each menu item is a submit
+// button naming one change, so choosing it is the one step.
+templ BulkBar(v BulkBarView) {
+	<form
+		id="vq-bulk"
+		method="post"
+		action="/tickets/bulk"
+		hx-post="/tickets/bulk"
+		hx-swap="none"
+		hx-disinherit="*"
+		data-bulk
+		hidden
+		class="sticky bottom-3 z-30 mt-4"
+	>
+		<input type="hidden" name="return" value={ v.Return }/>
+		<div class="flex flex-wrap items-center gap-2 rounded-md border border-line bg-paper p-2 md:relative">
+			<span data-bulk-count class="mr-1 text-sm font-semibold text-ink" aria-live="polite">0 selected</span>
+			@bulkMenu("bulk-status", "Status") {
+				for _, s := range v.Statuses {
+					@bulkItem("status:"+s, s)
+				}
+			}
+			@bulkMenu("bulk-priority", "Priority") {
+				for _, o := range PriorityOptions() {
+					@bulkItem("priority:"+o.Value, o.Label)
+				}
+			}
+			@bulkMenu("bulk-assignee", "Assignee") {
+				for _, o := range v.Assignees {
+					@bulkItem("assignee:"+o.Value, o.Label)
+				}
+			}
+			@bulkMenu("bulk-milestone", "Milestone") {
+				@bulkItem("milestone:none", "No milestone")
+				for _, m := range v.Milestones {
+					@bulkItem("milestone:"+m, m)
+				}
+			}
+			@bulkMenu("bulk-tags", "Tags") {
+				<li class="flex items-center gap-1 px-1 pb-1">
+					<label for="vq-bulk-tag" class="sr-only">Add tag</label>
+					<input
+						id="vq-bulk-tag"
+						type="text"
+						data-bulk-tag
+						data-menu-focus
+						placeholder="Add tag"
+						autocomplete="off"
+						class="min-w-0 flex-1 rounded border border-line bg-paper px-2 py-1 text-sm text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30"
+					/>
+					<button type="submit" name="set" value="add_tag:" data-bulk-add class={ chipClass(false) }>Add</button>
+				</li>
+				for _, t := range v.Tags {
+					@bulkItem("remove_tag:"+t, "Remove "+t)
+				}
+			}
+			<button type="button" data-bulk-clear class={ chipClass(false) }>Clear selection</button>
+			<p data-bulk-limit hidden class="w-full text-xs text-danger">Select at most 100 tickets.</p>
+		</div>
+	</form>
+}
+
+templ bulkMenu(name, label string) {
+	<details data-menu={ name }>
+		<summary class={ menuButtonClass(false) }>
+			{ label }
+			@IconClass("expand", "h-3 w-3 shrink-0")
+		</summary>
+		<div class="absolute bottom-full left-0 z-30 mb-1 w-full rounded-md border border-line bg-paper p-1 md:w-56">
+			<ul class="max-h-64 overflow-y-auto">
+				{ children... }
+			</ul>
+		</div>
+	</details>
+}
+
+templ bulkItem(set, label string) {
+	<li data-menu-item={ label }>
+		<button type="submit" name="set" value={ set } class={ menuItemClass(false) + " w-full text-left" }>{ label }</button>
+	</li>
+}

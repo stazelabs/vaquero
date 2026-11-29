@@ -29,6 +29,8 @@ type ListView struct {
 	// View is a saved view's page (AB-R9): its own top bar and address,
 	// one project (Project) or several (Spanning).
 	View *ViewHead
+	// Bulk is the bulk bar's choices (VAQ-179).
+	Bulk BulkBarView
 }
 
 // ListGroup is one group of the list (a status, a priority, an assignee, a
@@ -460,6 +462,7 @@ templ listBody(v ListView) {
 			@noTagNotice(v.Bar)
 		} else {
 			@listSection(v)
+			@BulkBar(v.Bulk)
 		}
 }
 
@@ -546,8 +549,23 @@ templ ListRows(base string, f board.Filter, g ListGroup) {
 	}
 }
 
+// listRow is a ticket row with its select box (VAQ-179, AB-R13): hidden
+// until app.js shows it, a member of the bulk bar's form (outside #list),
+// carrying the key and the version the row was drawn at.
 templ listRow(k board.Card) {
-	@ticketRow(k, "", true)
+	<li { cardAttrs(k)... } class={ rowFor(true) + " has-checked:bg-accent/10" }>
+		<input
+			type="checkbox"
+			hidden
+			data-select
+			name="ticket"
+			form="vq-bulk"
+			value={ k.Key + "@" + itoa(k.Version) }
+			aria-label={ "Select " + k.Key }
+			class="h-3.5 w-3.5 shrink-0 accent-accent"
+		/>
+		@rowLink(k, "", true, true)
+	</li>
 }
 
 // claimChip is who holds a card's claim and how long the lease has left;

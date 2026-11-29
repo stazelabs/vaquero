@@ -119,31 +119,38 @@ func APITicketsBulk(d Deps) http.HandlerFunc {
 			api.WriteFailure(w, invalidFields(fields, "Some items can't be run as sent."))
 			return
 		}
-		ctx, cancel := context.WithCancel(r.Context())
-		defer cancel()
-		r = r.WithContext(ctx)
-		out := api.BulkAnswer{Items: make([]api.BulkResult, len(in.Items))}
-		ran := 0
-		for i, it := range in.Items {
-			bulkStep(i, "", cancel)
-			if ctx.Err() != nil {
-				break
-			}
-			out.Items[i] = runBulkItem(r, d, i, it, cancel)
-			ran = i + 1
-			if ctx.Err() != nil {
-				break
-			}
-		}
-		for j := ran; j < len(in.Items) && ctx.Err() != nil; j++ {
-			out.Items[j] = api.BulkResult{Key: strings.TrimSpace(in.Items[j].Key), Skipped: in.Items[j].actions(), Error: bulkCancelled()}
-		}
-		if n := countCancelled(out.Items); n > 0 {
-			d.Logger.WarnContext(ctx, "api bulk cancelled", "err", ctx.Err(), "items", n,
-				"request_id", middleware.GetRequestID(ctx))
-		}
-		api.WriteJSON(w, http.StatusOK, out)
+		api.WriteJSON(w, http.StatusOK, api.BulkAnswer{Items: runBulk(r.Context(), d, apiActor(r), in.Items)})
 	}
+}
+
+// runBulk runs checked items one after another as actor and reports each
+// (AB-R12): the body of POST /api/v1/tickets/bulk after its checks, which
+// the web's bulk bar runs too. A call that ends early reports the item it
+// ended in and those after as cancelled.
+func runBulk(ctx context.Context, d Deps, actor gen.Actor, items []bulkItem) []api.BulkResult {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	out := make([]api.BulkResult, len(items))
+	ran := 0
+	for i, it := range items {
+		bulkStep(i, "", cancel)
+		if ctx.Err() != nil {
+			break
+		}
+		out[i] = runBulkItem(ctx, d, actor, i, it, cancel)
+		ran = i + 1
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	for j := ran; j < len(items) && ctx.Err() != nil; j++ {
+		out[j] = api.BulkResult{Key: strings.TrimSpace(items[j].Key), Skipped: items[j].actions(), Error: bulkCancelled()}
+	}
+	if n := countCancelled(out); n > 0 {
+		d.Logger.WarnContext(ctx, "api bulk cancelled", "err", ctx.Err(), "items", n,
+			"request_id", middleware.GetRequestID(ctx))
+	}
+	return out
 }
 
 // lateReadTimeout bounds the one read an item makes after its request
@@ -173,8 +180,7 @@ func bulkCancelled() *api.Failure {
 }
 
 // runBulkItem runs item i's actions and reports how it went.
-func runBulkItem(r *http.Request, d Deps, i int, it bulkItem, cancel context.CancelFunc) api.BulkResult {
-	ctx := r.Context()
+func runBulkItem(ctx context.Context, d Deps, actor gen.Actor, i int, it bulkItem, cancel context.CancelFunc) api.BulkResult {
 	todo := it.actions()
 	res := api.BulkResult{Key: strings.TrimSpace(it.Key)}
 	fail := func(f *api.Failure, cause error, skipped []string) api.BulkResult {
@@ -212,7 +218,7 @@ func runBulkItem(r *http.Request, d Deps, i int, it bulkItem, cancel context.Can
 		fail(api.FromCore(&core.Conflict{Key: res.Key}, nil), nil, todo)
 		todo = nil
 	}
-	by := apiActor(r).ID
+	by := actor.ID
 	// held: the caller holds a live claim on the ticket, from before the
 	// item or from its claim. ended: this item's update or move ended that
 	// claim (a finishing move, a reassignment), so its unclaim has nothing
@@ -317,7 +323,7 @@ func runBulkItem(r *http.Request, d Deps, i int, it bulkItem, cancel context.Can
 		return res
 	}
 	// The ticket as the item left it.
-	b, err := ticketBrief(r, d, t, p)
+	b, err := ticketBriefFor(ctx, d, actor.ID, t, p)
 	if err != nil {
 		d.Logger.ErrorContext(ctx, "api bulk item", "err", err, "key", res.Key, "request_id", middleware.GetRequestID(ctx))
 		if res.Error == nil {

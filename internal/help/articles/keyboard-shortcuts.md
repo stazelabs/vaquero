@@ -33,8 +33,15 @@ order: 5
 | `m` | On a ticket's page, open the Milestone menu |
 | `l` | On a ticket's page, add tags |
 | `e` | On a ticket's page, edit the description |
+| `x` | On a list, select or unselect the focused row |
+| `Shift+click` | On a list, select every row from the last one you picked to this one |
+| `s p a m l` | With rows selected on a list, open the bulk bar's Status, Priority, Assignee, Milestone and Tags menus |
 | `?` | Show these shortcuts |
-| `esc` | Close a dialog, a filter menu or a ticket's field menu; on a narrow screen, close an open rail |
+| `esc` | Close a dialog, a filter menu or a ticket's field menu; on a narrow screen, close an open rail; with rows selected on a list, clear the selection |
+
+## Selecting rows
+
+On a list, `x` selects the focused row (move with `j` and `k`), and `x` again unselects it. Shift and click a row's box selects every row between it and the last one you picked. With rows selected, `s`, `p`, `a`, `m` and `l` open the bar's Status, Priority, Assignee, Milestone and Tags menus, as they open a ticket's own, and `esc` clears the selection when no menu or dialog is open. With nothing selected they do nothing on a list. See [Changing many tickets at once](/help/the-board#changing-many-tickets-at-once).
 
 ## When they work
 

@@ -342,7 +342,12 @@ func oneProjectList(w http.ResponseWriter, r *http.Request, d Deps, p gen.Projec
 		return
 	}
 	bar.Save = saveViewForm(r, save.Query(), bar.Href(f))
-	render(w, r, d, listStatus(r), templates.ListPage(templates.ListView{Project: p, Filter: f, Groups: groups, Bar: bar, View: head}))
+	bulk, err := bulkBar(r, d, []gen.Project{p}, tags, bar.Href(f))
+	if err != nil {
+		serverError(w, r, d, err)
+		return
+	}
+	render(w, r, d, listStatus(r), templates.ListPage(templates.ListView{Project: p, Filter: f, Groups: groups, Bar: bar, View: head, Bulk: bulk}))
 }
 
 // projectsMenu gives a list's filter bar the Projects menu's choices: the
@@ -431,7 +436,12 @@ func spanningList(w http.ResponseWriter, r *http.Request, d Deps, base string, f
 		return
 	}
 	bar.Save = saveViewForm(r, f.Query(), bar.Href(f))
-	render(w, r, d, listStatus(r), templates.ListPage(templates.ListView{Filter: f, Groups: groups, Bar: bar, Spanning: true, View: head}))
+	bulk, err := bulkBar(r, d, covered, tags, bar.Href(f))
+	if err != nil {
+		serverError(w, r, d, err)
+		return
+	}
+	render(w, r, d, listStatus(r), templates.ListPage(templates.ListView{Filter: f, Groups: groups, Bar: bar, Spanning: true, View: head, Bulk: bulk}))
 }
 
 // refreshWith answers an htmx request whose page is out of date: the toast

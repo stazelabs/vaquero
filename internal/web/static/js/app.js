@@ -46,8 +46,10 @@
 })();
 
 // vqToast shows an error toast for a failure the page sees itself (an
-// upload, a board drop), cloned from the Shell's #vq-toast-template.
-window.vqToast = function (message, ok) {
+// upload, a board drop), cloned from the Shell's #vq-toast-template. With
+// href (a path on this site) and label it carries a link, as a created
+// ticket's "Open".
+window.vqToast = function (message, ok, href, label) {
   var tpl = document.getElementById(ok ? "vq-toast-ok-template" : "vq-toast-template");
   if (!tpl) {
     return;
@@ -59,6 +61,12 @@ window.vqToast = function (message, ok) {
   var el = tpl.content.firstElementChild.cloneNode(true);
   el.id = "vq-toast";
   el.querySelector("[data-toast-message]").textContent = message;
+  var link = el.querySelector("[data-toast-link]");
+  if (link && href && label && href.charAt(0) === "/" && href.charAt(1) !== "/") {
+    link.setAttribute("href", href);
+    link.textContent = label;
+    link.hidden = false;
+  }
   var btn = el.querySelector("[data-toast-close]");
   if (btn) {
     btn.addEventListener("click", function () { el.remove(); });
@@ -134,10 +142,12 @@ document.body.addEventListener("vq:toast", function (e) {
 // inbox answer's (VAQ-219).
 window.vqEditing = function (el) {
   var active = document.activeElement;
-  if (active && el.contains(active) && active.matches("input, textarea, select, [contenteditable]")) {
+  // A list row's select box (VAQ-179) isn't text being typed: a refresh
+  // carries the selection over, so it never holds one.
+  if (active && el.contains(active) && active.matches("input, textarea, select, [contenteditable]") && !active.matches("[data-select]")) {
     return true;
   }
-  var fields = el.querySelectorAll("input, textarea");
+  var fields = el.querySelectorAll("input:not([data-select]), textarea");
   for (var i = 0; i < fields.length; i++) {
     var f = fields[i];
     if (f.type === "checkbox" || f.type === "radio") {
@@ -382,6 +392,11 @@ window.vqDragging = false;
     // A menu open in it (the ticket page's "…" menu, a filter menu) would
     // close under the owner.
     if (el.querySelector("details[data-menu][open]")) {
+      return true;
+    }
+    // The list's bulk bar sits outside the list: while one of its menus is
+    // open or a tag is being typed, a refresh of the list waits (VAQ-179).
+    if (el.id === "list" && window.vqBulkHolds && window.vqBulkHolds()) {
       return true;
     }
     // An open plan editor (VAQ-175) stays until it is saved or cancelled,
@@ -814,7 +829,12 @@ window.vqFocusTarget = function (card) {
       return false;
     }
     var tag = el.tagName;
-    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
+    // A checkbox or button holding focus (a list row's select box after a
+    // click) isn't a place to type: j, k, x and the rest still work.
+    if (tag === "INPUT") {
+      return !/^(checkbox|radio|button|submit|reset)$/.test(el.type);
+    }
+    return tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
   }
   // Visible cards only: a collapsed rail's cards are skipped.
   function cards() {
@@ -868,6 +888,12 @@ window.vqFocusTarget = function (card) {
     }
     var k = ev.key;
     var p = project();
+    // Escape clears a list's selection, when nothing else is open for it
+    // to close (a menu, the sidebar drawer; a dialog returned above).
+    if (k === "Escape" && window.vqBulkClear && window.vqBulkClear(true)) {
+      ev.preventDefault();
+      return;
+    }
     if (pendingG) {
       pendingG = false;
       if (k === "f") {
@@ -936,7 +962,14 @@ window.vqFocusTarget = function (card) {
       case "m":
       case "l":
       case "e":
-        if (!window.vqOpenField(k)) {
+        // With rows selected on a list the same keys open the bulk bar's
+        // menus (AB-R1); otherwise they are the ticket page's.
+        if (!(window.vqOpenBulk && window.vqOpenBulk(k)) && !window.vqOpenField(k)) {
+          return;
+        }
+        break;
+      case "x": // a list's focused row: select or unselect it (VAQ-179)
+        if (!window.vqToggleRow || !window.vqToggleRow()) {
           return;
         }
         break;
@@ -2331,4 +2364,190 @@ document.addEventListener("change", function (ev) {
   document.addEventListener("DOMContentLoaded", resolveGitLinks);
   if (document.readyState !== "loading") { resolveGitLinks(); }
   document.addEventListener("htmx:afterSettle", resolveGitLinks);
+})();
+
+// Bulk select in the list (VAQ-179, AB-R13). Every list row has a box
+// (input[data-select], a member of #vq-bulk, hidden until this runs). The
+// selection is a set of ticket keys for the page: x toggles the focused
+// row, Shift+click selects the rows from the last one picked, Escape clears
+// it. #vq-bulk shows while anything is selected, with its count; more than
+// 100 disables it. A refresh of #list checks the rows still shown again and
+// forgets the rest. The bar's menus are submit buttons; the form is sent
+// with htmx and answers with vq:bulk-done: its message is the toast, the
+// failed keys stay selected and the others are cleared.
+(function () {
+  var MAX = 100;
+  var selected = new Set();
+  var anchor = "";
+  function bar() { return document.getElementById("vq-bulk"); }
+  function boxes() { return Array.prototype.slice.call(document.querySelectorAll("input[data-select]")); }
+  function keyOf(box) { return box.value.split("@")[0]; }
+  function shown(box) {
+    var row = box.closest("li") || box;
+    return row.checkVisibility ? row.checkVisibility() : row.getClientRects().length > 0;
+  }
+  // render draws the selection: the boxes, the bar's visibility and count.
+  function render() {
+    var form = bar();
+    if (!form) {
+      return;
+    }
+    boxes().forEach(function (b) {
+      b.hidden = false;
+      b.checked = selected.has(keyOf(b));
+    });
+    var n = selected.size;
+    form.hidden = n === 0;
+    form.querySelector("[data-bulk-count]").textContent = n + " selected";
+    var over = n > MAX;
+    var limit = form.querySelector("[data-bulk-limit]");
+    if (limit) {
+      limit.hidden = !over;
+    }
+    form.querySelectorAll("button[type=submit]").forEach(function (b) { b.disabled = over; });
+    if (n === 0) {
+      anchor = "";
+      closeMenus();
+    }
+  }
+  // read takes the boxes as they are: a box drawn checked, or a ticked one.
+  function read() {
+    boxes().forEach(function (b) {
+      if (b.checked) {
+        selected.add(keyOf(b));
+      } else {
+        selected.delete(keyOf(b));
+      }
+    });
+    render();
+  }
+  function closeMenus() {
+    var form = bar();
+    if (form) {
+      form.querySelectorAll("details[open]").forEach(function (d) { d.open = false; });
+    }
+  }
+  document.addEventListener("click", function (ev) {
+    var box = ev.target.closest ? ev.target.closest("input[data-select]") : null;
+    if (!box) {
+      return;
+    }
+    if (ev.shiftKey && anchor) {
+      var list = boxes().filter(shown);
+      var a = list.findIndex(function (b) { return keyOf(b) === anchor; });
+      var z = list.indexOf(box);
+      if (a >= 0 && z >= 0) {
+        list.slice(Math.min(a, z), Math.max(a, z) + 1).forEach(function (b) {
+          if (box.checked) { selected.add(keyOf(b)); } else { selected.delete(keyOf(b)); }
+        });
+      }
+    }
+    if (box.checked) { selected.add(keyOf(box)); } else { selected.delete(keyOf(box)); }
+    anchor = keyOf(box);
+    render();
+  });
+  window.vqToggleRow = function () {
+    var active = document.activeElement;
+    var row = active && active.closest ? active.closest("[data-card]") : null;
+    var box = row ? row.querySelector("input[data-select]") : null;
+    if (!box || !bar()) {
+      return false;
+    }
+    if (selected.has(keyOf(box))) { selected.delete(keyOf(box)); } else { selected.add(keyOf(box)); }
+    anchor = keyOf(box);
+    render();
+    return true;
+  };
+  // vqBulkClear empties the selection. With guard it does so only when
+  // nothing else is open for Escape to close.
+  window.vqBulkClear = function (guard) {
+    var form = bar();
+    if (!form || selected.size === 0) {
+      return false;
+    }
+    if (guard && (form.querySelector("details[open]") || document.querySelector("details[data-menu][open], #vq-sidebar[data-open]"))) {
+      return false;
+    }
+    selected.clear();
+    render();
+    return true;
+  };
+  var menus = { s: "bulk-status", p: "bulk-priority", a: "bulk-assignee", m: "bulk-milestone", l: "bulk-tags" };
+  window.vqOpenBulk = function (k) {
+    var form = bar();
+    if (!form || selected.size === 0 || !menus[k]) {
+      return false;
+    }
+    var d = form.querySelector('details[data-menu="' + menus[k] + '"]');
+    if (!d) {
+      return false;
+    }
+    d.open = true;
+    var first = d.querySelector("[data-menu-focus], button");
+    if (first) {
+      first.focus({ preventScroll: true });
+    }
+    form.scrollIntoView({ block: "nearest" });
+    return true;
+  };
+  // A refresh of #list waits while a bar menu is open or a tag is typed.
+  window.vqBulkHolds = function () {
+    var form = bar();
+    if (!form || form.hidden) {
+      return false;
+    }
+    var tag = form.querySelector("[data-bulk-tag]");
+    return !!form.querySelector("details[open]") || !!(tag && tag.value !== "");
+  };
+  // Add tag: the typed name goes in the button's value as it is sent.
+  document.addEventListener("click", function (ev) {
+    var add = ev.target.closest ? ev.target.closest("[data-bulk-add]") : null;
+    if (!add) {
+      return;
+    }
+    var box = document.querySelector("[data-bulk-tag]");
+    var name = box ? box.value.trim() : "";
+    if (!name) {
+      ev.preventDefault();
+      if (box) { box.focus(); }
+      return;
+    }
+    add.value = "add_tag:" + name;
+  });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Enter" && ev.target.matches && ev.target.matches("[data-bulk-tag]")) {
+      ev.preventDefault();
+      var add = document.querySelector("[data-bulk-add]");
+      if (add) { add.click(); }
+    }
+  });
+  document.body.addEventListener("vq:bulk-done", function (ev) {
+    var d = ev.detail || {};
+    if (d.message && window.vqToast) {
+      window.vqToast(d.message, !d.error);
+    }
+    var failed = Array.isArray(d.failed) ? d.failed : [];
+    if (failed.length) {
+      selected = new Set(failed);
+    } else if (!d.error) {
+      selected.clear();
+    }
+    var tag = document.querySelector("[data-bulk-tag]");
+    if (tag) { tag.value = ""; }
+    closeMenus();
+    render();
+  });
+  // A refresh of the list (or the next page of a group) brings new boxes:
+  // the rows still shown are checked again, the rest drop out.
+  function reapply() {
+    if (!bar()) {
+      return;
+    }
+    var here = new Set(boxes().map(keyOf));
+    selected.forEach(function (k) { if (!here.has(k)) { selected.delete(k); } });
+    render();
+  }
+  document.addEventListener("htmx:afterSettle", reapply);
+  document.addEventListener("DOMContentLoaded", render);
+  if (document.readyState !== "loading") { render(); }
 })();

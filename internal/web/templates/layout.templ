@@ -121,6 +121,7 @@ templ toastWith(id string, f flash.Flash) {
 				@Icon("success")
 			}
 			<span class="min-w-0" data-toast-message>{ f.Message }</span>
+			<a hidden data-toast-link class="pointer-events-auto shrink-0 font-semibold underline"></a>
 		</span>
 		<button type="button" data-toast-close aria-label="Dismiss" class="pointer-events-auto shrink-0 rounded-md p-1 opacity-80 hover:opacity-100">
 			@Icon("close")
