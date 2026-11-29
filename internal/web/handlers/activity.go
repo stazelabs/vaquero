@@ -212,7 +212,7 @@ func eventViews(ctx context.Context, d Deps, rows []appdb.EventRow, oldest bool)
 		v := templates.EventView{
 			Actor: e.ActorName, Kind: e.Kind, ProjectKey: e.ProjectKey, TicketTitle: e.TicketTitle,
 			Payload: templates.ParsePayload(e.Payload), Ago: timefmt.Ago(at, now, nil), ActorID: e.ActorID,
-			Seq: e.Seq, When: timefmt.Stamp(at, now), Second: timefmt.Second(at), ActorKind: e.ActorKind,
+			Seq: e.Seq, At: at, When: timefmt.Stamp(at, now), Second: timefmt.Second(at), ActorKind: e.ActorKind,
 			Meta: templates.ParseMeta(e.Meta),
 		}
 		if e.TicketNumber > 0 {

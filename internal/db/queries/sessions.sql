@@ -108,7 +108,7 @@ ORDER BY s.started_at, s.id;
 -- name: ListSessionClaims :many
 -- The live claims taken in some sessions, by ticket key: the ticket's
 -- project now and its title.
-SELECT t.claim_session_id AS session_id, p.key AS project_key, t.number, t.title
+SELECT t.claim_session_id AS session_id, t.id AS ticket_id, p.key AS project_key, t.number, t.title
 FROM tickets t JOIN projects p ON p.id = t.project_id
 WHERE t.claim_session_id IN (sqlc.slice('ids')) AND t.claimed_by IS NOT NULL AND t.claim_expires_at > sqlc.arg(now)
 ORDER BY p.key, t.number;

@@ -566,7 +566,8 @@ func (q *Queries) ListParentsWithOpenSubTickets(ctx context.Context, projectID s
 
 const listRecentLapses = `-- name: ListRecentLapses :many
 SELECT e.seq, e.at, coalesce(nullif(a.display_name, ''), a.name) AS agent_name,
-       t.id AS ticket_id, t.number, t.title, p.id AS project_id, p.key AS project_key
+       t.id AS ticket_id, t.number, t.title, p.id AS project_id, p.key AS project_key,
+       CAST(t.claimed_by IS NOT NULL AS INTEGER) AS claimed_now
 FROM events e
 JOIN actors a ON a.id = e.actor_id
 JOIN tickets t ON t.id = e.ticket_id
@@ -586,6 +587,7 @@ type ListRecentLapsesRow struct {
 	Title      string
 	ProjectID  string
 	ProjectKey string
+	ClaimedNow int64
 }
 
 // The inbox's Check (ruling T-R5): claims that lapsed since the given
@@ -609,6 +611,7 @@ func (q *Queries) ListRecentLapses(ctx context.Context, since string) ([]ListRec
 			&i.Title,
 			&i.ProjectID,
 			&i.ProjectKey,
+			&i.ClaimedNow,
 		); err != nil {
 			return nil, err
 		}

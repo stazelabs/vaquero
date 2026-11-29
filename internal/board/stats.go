@@ -42,29 +42,14 @@ func LoadProjectStats(ctx context.Context, q *gen.Queries, files readiness.Files
 		}
 		out[r.ProjectID] = s
 	}
-	ready, err := q.ListBoardReadyTickets(ctx)
+	ready, err := CountReady(ctx, q, files)
 	if err != nil {
 		return nil, err
 	}
-	var gated []string // board-ready tickets of workflow projects
-	project := map[string]string{}
-	for _, r := range ready {
-		if r.Workflow == 1 {
-			gated = append(gated, r.ID)
-			project[r.ID] = r.ProjectID
-			continue
-		}
-		bump(out, r.ProjectID)
-	}
-	if len(gated) > 0 {
-		got, err := readiness.CheckAll(ctx, q, files, gated)
-		if err != nil {
-			return nil, err
-		}
-		for _, id := range gated {
-			if rd, ok := got[id]; ok && rd.Ready {
-				bump(out, project[id])
-			}
+	for id, n := range ready {
+		if s, ok := out[id]; ok {
+			s.Ready = n
+			out[id] = s
 		}
 	}
 	ms, err := q.ListOpenMilestoneProgress(ctx)
@@ -96,8 +81,36 @@ func LoadProjectStats(ctx context.Context, q *gen.Queries, files readiness.Files
 	return out, nil
 }
 
-func bump(out map[string]ProjectStats, projectID string) {
-	s := out[projectID]
-	s.Ready++
-	out[projectID] = s
+// CountReady is every project's ready count, by project id (projects with
+// none are absent): the board's rule, and with the workflow on readiness's
+// too, in a fixed number of queries. The projects page, Live, the board
+// and Focus agree because they count through it.
+func CountReady(ctx context.Context, q *gen.Queries, files readiness.Files) (map[string]int, error) {
+	out := map[string]int{}
+	ready, err := q.ListBoardReadyTickets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var gated []string // board-ready tickets of workflow projects
+	project := map[string]string{}
+	for _, r := range ready {
+		if r.Workflow == 1 {
+			gated = append(gated, r.ID)
+			project[r.ID] = r.ProjectID
+			continue
+		}
+		out[r.ProjectID]++
+	}
+	if len(gated) > 0 {
+		got, err := readiness.CheckAll(ctx, q, files, gated)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range gated {
+			if rd, ok := got[id]; ok && rd.Ready {
+				out[project[id]]++
+			}
+		}
+	}
+	return out, nil
 }

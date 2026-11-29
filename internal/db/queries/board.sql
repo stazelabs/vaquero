@@ -221,7 +221,8 @@ ORDER BY t.status_changed_at, p.key, t.number;
 -- instant (events_claim_lapsed) on tickets not done or cancelled, in
 -- projects not archived, oldest first.
 SELECT e.seq, e.at, coalesce(nullif(a.display_name, ''), a.name) AS agent_name,
-       t.id AS ticket_id, t.number, t.title, p.id AS project_id, p.key AS project_key
+       t.id AS ticket_id, t.number, t.title, p.id AS project_id, p.key AS project_key,
+       CAST(t.claimed_by IS NOT NULL AS INTEGER) AS claimed_now
 FROM events e
 JOIN actors a ON a.id = e.actor_id
 JOIN tickets t ON t.id = e.ticket_id

@@ -296,7 +296,7 @@ func (q *Queries) ListRepoProjects(ctx context.Context) ([]ListRepoProjectsRow, 
 }
 
 const listSessionClaims = `-- name: ListSessionClaims :many
-SELECT t.claim_session_id AS session_id, p.key AS project_key, t.number, t.title
+SELECT t.claim_session_id AS session_id, t.id AS ticket_id, p.key AS project_key, t.number, t.title
 FROM tickets t JOIN projects p ON p.id = t.project_id
 WHERE t.claim_session_id IN (/*SLICE:ids*/?) AND t.claimed_by IS NOT NULL AND t.claim_expires_at > ?2
 ORDER BY p.key, t.number
@@ -309,6 +309,7 @@ type ListSessionClaimsParams struct {
 
 type ListSessionClaimsRow struct {
 	SessionID  sql.NullString
+	TicketID   string
 	ProjectKey string
 	Number     int64
 	Title      string
@@ -338,6 +339,7 @@ func (q *Queries) ListSessionClaims(ctx context.Context, arg ListSessionClaimsPa
 		var i ListSessionClaimsRow
 		if err := rows.Scan(
 			&i.SessionID,
+			&i.TicketID,
 			&i.ProjectKey,
 			&i.Number,
 			&i.Title,

@@ -351,10 +351,10 @@ func TestNowFixedReads(t *testing.T) {
 	if one != six {
 		t.Fatalf("%d queries for 1 session, %d for 6", one, six)
 	}
-	// Sessions, claims, decisions, repo projects, last events, last work
+	// Sessions, claims, their runs, decisions, repo projects, last events, last work
 	// log entries.
-	if six > 6 {
-		t.Fatalf("%d queries, want at most 6", six)
+	if six > 7 {
+		t.Fatalf("%d queries, want at most 7", six)
 	}
 }
 

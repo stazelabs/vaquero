@@ -247,6 +247,9 @@ templ sessionBlock(key string, s board.NowSession, now time.Time) {
 			if s.Ticket != nil {
 				<a href={ templ.SafeURL("/t/" + s.Ticket.Key) } class="shrink-0 font-mono text-xs text-muted hover:text-accent">{ s.Ticket.Key }</a>
 				<span class="min-w-0 flex-1 truncate text-ink/80" title={ s.Ticket.Title }>{ s.Ticket.Title }</span>
+				if run := s.Runs[s.Ticket.Key]; run != "" {
+					<a data-session-run href={ templ.SafeURL("/p/" + url.PathEscape(s.Ticket.ProjectKey) + "/runs/" + url.PathEscape(run)) } class="shrink-0 font-mono text-xs text-muted hover:text-accent">{ run }</a>
+				}
 			}
 			<span data-live-age class="ml-auto shrink-0 font-mono text-xs text-muted">{ timefmt.Short(now.Sub(s.StartedAt)) }</span>
 		</div>

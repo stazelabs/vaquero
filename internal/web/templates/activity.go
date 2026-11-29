@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/stazelabs/vaquero/internal/core"
 )
@@ -34,7 +35,10 @@ type EventView struct {
 	// "agent" or "human"; Meta is where the change came from as reported.
 	When, Second string
 	ActorKind    string
-	Meta         map[string]string
+	// At is the instant, for the stream's fold; zero where a view doesn't
+	// set it.
+	At   time.Time
+	Meta map[string]string
 	// Entries lists the work log entries a folded line stands for, newest
 	// first, as FoldWorkLog found them.
 	Entries []FoldEntry

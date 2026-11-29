@@ -52,6 +52,9 @@ type NowSession struct {
 	Ticket *NowTicket
 	// Claims is the key of every ticket it claims, by key.
 	Claims []string
+	// Runs maps a claimed ticket's key to the name of its unmerged run
+	// (X-R16); a ticket in no run, or only a merged one, is absent.
+	Runs map[string]string
 	// ProjectKeys: every claimed ticket's project now, once each, by key;
 	// else the waited decision's ticket's project; else every non-archived
 	// project whose repo_path is the session's repo root, by key.
@@ -181,7 +184,7 @@ func NowFor(ss []NowSession, projectKey string) []NowSession {
 // core.SessionLapse of now) in Now's order: waiting on a decision, then on
 // the terminal, each longest waiting first; then quiet, longest quiet
 // first; then working, longest live first. It runs one query with no
-// session and six for any number.
+// session and seven for any number.
 func LoadNow(ctx context.Context, q *gen.Queries, now time.Time) ([]NowSession, error) {
 	rows, err := q.ListSessions(ctx, gen.ListSessionsParams{LiveAfter: timefmt.Format(now.Add(-core.SessionLapse))})
 	if err != nil {
@@ -208,6 +211,20 @@ func LoadNow(ctx context.Context, q *gen.Queries, now time.Time) ([]NowSession, 
 	if err != nil {
 		return nil, fmt.Errorf("session claims: %w", err)
 	}
+	var claimIDs []string
+	for _, c := range claims {
+		claimIDs = append(claimIDs, c.TicketID)
+	}
+	runs, err := q.ListTicketRuns(ctx, claimIDs)
+	if err != nil {
+		return nil, fmt.Errorf("session runs: %w", err)
+	}
+	runOf := map[string]string{} // ticket id to its unmerged run's name
+	for _, r := range runs {
+		if r.Merged == 0 {
+			runOf[r.TicketID] = r.Name
+		}
+	}
 	decs, err := q.ListNowDecisions(ctx, waited)
 	if err != nil {
 		return nil, fmt.Errorf("now decisions: %w", err)
@@ -228,8 +245,16 @@ func LoadNow(ctx context.Context, q *gen.Queries, now time.Time) ([]NowSession, 
 	claimOf := map[string]*NowTicket{}
 	claimsOf := map[string][]string{}
 	claimProjects := map[string][]string{} // each claimed ticket's project, once, by key
+	runsOf := map[string]map[string]string{}
 	for _, c := range claims {
-		claimsOf[c.SessionID.String] = append(claimsOf[c.SessionID.String], c.ProjectKey+"-"+strconv.FormatInt(c.Number, 10))
+		key := c.ProjectKey + "-" + strconv.FormatInt(c.Number, 10)
+		if name, ok := runOf[c.TicketID]; ok {
+			if runsOf[c.SessionID.String] == nil {
+				runsOf[c.SessionID.String] = map[string]string{}
+			}
+			runsOf[c.SessionID.String][key] = name
+		}
+		claimsOf[c.SessionID.String] = append(claimsOf[c.SessionID.String], key)
 		if !slices.Contains(claimProjects[c.SessionID.String], c.ProjectKey) {
 			claimProjects[c.SessionID.String] = append(claimProjects[c.SessionID.String], c.ProjectKey)
 		}
@@ -255,7 +280,7 @@ func LoadNow(ctx context.Context, q *gen.Queries, now time.Time) ([]NowSession, 
 
 	out := make([]NowSession, 0, len(rows))
 	for _, s := range rows {
-		n := NowSession{ID: s.ID, Name: s.Name, Branch: s.Branch, Doing: s.Doing, RepoRoot: s.RepoRoot, Ticket: claimOf[s.ID], Claims: claimsOf[s.ID], Last: lastOf[s.ID], LastWork: workOf[s.ID]}
+		n := NowSession{ID: s.ID, Name: s.Name, Branch: s.Branch, Doing: s.Doing, RepoRoot: s.RepoRoot, Ticket: claimOf[s.ID], Claims: claimsOf[s.ID], Runs: runsOf[s.ID], Last: lastOf[s.ID], LastWork: workOf[s.ID]}
 		n.StartedAt, _ = timefmt.Parse(s.StartedAt)
 		n.ChangedAt, _ = timefmt.Parse(s.ChangedAt)
 		n.ActiveAt = n.StartedAt
