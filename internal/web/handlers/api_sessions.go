@@ -480,7 +480,9 @@ func APISessionHook(d Deps) http.HandlerFunc {
 		}
 		by := apiActor(r).ID
 		str := func(v string) *string { return &v }
-		// A hook never touches a decision wait: only /wait sets and clears it.
+		// A hook never touches a decision wait on an open decision: only
+		// /wait sets and clears it. A mark a wait left naming none (all
+		// answered, or a ticket alone) gives way to the hook (VAQ-233).
 		st := core.SessionState{KeepDecision: true}
 		if pin != "" {
 			st.HarnessSession = &pin

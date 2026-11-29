@@ -297,15 +297,17 @@ func TestSessionHookEvents(t *testing.T) {
 	}
 	// Run Y final review: no hook overwrites a decision wait; only /wait
 	// sets and clears it.
+	// (While the decision it names is open: VAQ-233.)
 	owner := e.Client()
-	if r := owner.API("POST", "/api/v1/sessions/"+s.ID+"/touch", tok, map[string]any{"waiting": "decision", "waiting_on": []string{"01JD0000000000000000000000"}}); r.Status != 200 {
+	open := askAs(t, e, tok, "claude", "Which way?").ID
+	if r := owner.API("POST", "/api/v1/sessions/"+s.ID+"/touch", tok, map[string]any{"waiting": "decision", "waiting_on": []string{open}}); r.Status != 200 {
 		t.Fatalf("mark: %d %s", r.Status, r.Body)
 	}
 	for _, body := range []string{
 		ev("PostToolUse", `,"tool_name":"Bash"`), ev("Stop", ""), ev("Notification", `,"notification_type":"idle_prompt"`),
 		ev("UserPromptSubmit", `,"prompt":"go"`), ev("Notification", `,"notification_type":"permission_prompt"`),
 	} {
-		if a := hook(t, e, tok, "555", body); !a.Matched || state().Waiting != "decision" || !slices.Equal(state().WaitingOn, []string{"01JD0000000000000000000000"}) {
+		if a := hook(t, e, tok, "555", body); !a.Matched || state().Waiting != "decision" || !slices.Equal(state().WaitingOn, []string{open}) {
 			t.Fatalf("%s: %+v %+v", body, a, state())
 		}
 	}

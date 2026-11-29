@@ -79,8 +79,10 @@ type StartedSession struct {
 // recorded only while none is, and never changes after (a hook naming
 // another id doesn't match the session; see the hook handler).
 // KeepDecision leaves Waiting and WaitingOn as they are while the session
-// waits on a decision: only a wait sets and clears that mark, so a hook's
-// touch passes it.
+// waits on a decision still open: only a wait sets and clears that mark, so
+// a hook's touch passes it. A mark naming no open decision (answered since,
+// or a wait on a ticket alone) is stale and takes the hook's state; a
+// Waiting other than decision always clears WaitingOn.
 //
 // Run Z (VAQ-233): Branch is the branch the session is on now ("" when
 // detached); a changed one moves changed_at. Active says the session did
@@ -257,6 +259,26 @@ func (c *Core) liveSession(ctx context.Context, q *gen.Queries, by, id string, n
 	return s, nil
 }
 
+// waitsOnOpen reports whether a session's waiting_on (a JSON list of
+// decision ids, "" for none) names a decision still open for the owner,
+// as Now reads it. A decision mark left by a wait that ended not done is
+// kept for a hook only while it does: once the decisions are answered, or
+// for a wait on a ticket alone, the hook's own state shows (VAQ-233).
+func waitsOnOpen(ctx context.Context, q *gen.Queries, waitingOn string) (bool, error) {
+	var ids []string
+	if waitingOn != "" {
+		_ = json.Unmarshal([]byte(waitingOn), &ids) // core writes a JSON list
+	}
+	if len(ids) == 0 {
+		return false, nil
+	}
+	open, err := q.ListNowDecisions(ctx, ids)
+	if err != nil {
+		return false, fmt.Errorf("session's decisions: %w", err)
+	}
+	return len(open) > 0, nil
+}
+
 // sessionLive reports whether s is neither ended nor past its lapse at now.
 func sessionLive(s gen.Session, now time.Time) bool {
 	return !s.EndedAt.Valid && s.SeenAt > timefmt.Format(now.Add(-SessionLapse))
@@ -331,11 +353,21 @@ func (c *Core) TouchSession(ctx context.Context, by, id string, st SessionState)
 		}
 		next := s
 		keep := st.KeepDecision && s.Waiting == WaitingDecision
+		if keep {
+			if keep, err = waitsOnOpen(ctx, q, s.WaitingOn); err != nil {
+				return err
+			}
+		}
 		if st.Waiting != nil && !keep {
 			next.Waiting = waiting
 		}
 		if st.WaitingOn != nil && !keep {
 			next.WaitingOn = waitingOn
+		}
+		if next.Waiting != WaitingDecision {
+			// The ids belong to a decision wait alone: a hook that ends a
+			// stale one names none of its own.
+			next.WaitingOn = ""
 		}
 		if st.Doing != nil {
 			next.Doing = doing

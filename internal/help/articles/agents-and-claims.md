@@ -59,7 +59,7 @@ A coding agent's hooks keep its session's state current by running `vaquero sess
 | `UserPromptSubmit`, `PostToolUse` | Working again |
 | `SessionEnd` | Ends the session, unless its reason is `clear` or `resume`: the agent goes on, and so does its session |
 
-No hook changes a session that waits on a decision: only `vaquero wait` and the `wait` tool set and clear that.
+No hook changes a session that waits on an open decision: only `vaquero wait` and the `wait` tool set and clear that. A wait that ended without its answer (it timed out, or nobody called it again) leaves the mark until the decision is answered; after that, or after a wait on a ticket alone, the next hook says what the session is doing.
 
 The command never fails its session: it always exits 0 within 2 seconds, prints nothing but `SessionStart`'s note, and never starts a server (with none running it does nothing). Set `VAQUERO_DEBUG=1` to see why a hook did nothing, on standard error.
 

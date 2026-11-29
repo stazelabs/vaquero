@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stazelabs/vaquero/internal/api"
+	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/web/webtest"
 )
 
@@ -322,6 +323,62 @@ func TestWaitWithdrawnEndsEarly(t *testing.T) {
 // Ruling Z-R4: a wait that ends not done leaves the session waiting on the
 // decision, so repeats don't flicker it; a done one restores nothing; a
 // for_me wait records the open decisions the caller asked.
+// VAQ-233: a wait that ends not done leaves its decision mark, and a hook
+// keeps it only while it names a decision still open. Once the owner
+// answers, or for a wait on a ticket alone, the agent's Stop shows: Now
+// reads "terminal".
+func TestStaleDecisionMarkYieldsToHooks(t *testing.T) {
+	e, tok := agentEnv(t)
+	s := startAs(t, e, tok, "claude", map[string]any{"harness_pid": 555})
+	hdr := http.Header{"Vaquero-Session": {s.Session.ID}}
+	stop := `{"session_id":"abc","cwd":"/src","hook_event_name":"Stop"}`
+	end := func() string {
+		t.Helper()
+		return nowRows(sidebar(t, e.Client().Get("/").Body))["claude"][2]
+	}
+	a := askAs(t, e, tok, "claude", "Which way?")
+	if r := waitGot(t, waitCall(e, tok, "claude", "decision="+a.ID+"&timeout=1", hdr)); r.ans.Done {
+		t.Fatalf("%s", r.body)
+	}
+	// While the decision is open, a Stop leaves the session on it.
+	if h := hook(t, e, tok, "555", stop); !h.Matched {
+		t.Fatalf("stop: %+v", h)
+	}
+	if ss := sessionNamed(t, e, tok, "claude"); ss.Waiting != "decision" || !slices.Equal(ss.WaitingOn, []string{a.ID}) {
+		t.Fatalf("open: %+v", ss)
+	}
+	contains(t, end(), ">you</span>")
+	// Answered: the mark is stale and the Stop takes over.
+	if r := e.Client().API("POST", "/api/v1/decisions/"+a.ID+"/answer", tok, map[string]any{"option": "Left"}); r.Status != 200 {
+		t.Fatalf("answer: %d %s", r.Status, r.Body)
+	}
+	hook(t, e, tok, "555", stop)
+	if ss := sessionNamed(t, e, tok, "claude"); ss.Waiting != "input" || len(ss.WaitingOn) != 0 {
+		t.Fatalf("answered: %+v", ss)
+	}
+	contains(t, end(), ">terminal</span>")
+	// A wait on a ticket alone names no decision: never kept. (VAQ-2 is
+	// the owner's, so not ready.)
+	p, err := e.Deps.R.GetProjectByKey(bg, "VAQ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Deps.Core.CreateTicket(bg, e.Deps.Actor.ID, p.ID, core.TicketInput{Title: "Mine", AssigneeID: e.Deps.Actor.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if r := waitGot(t, waitCall(e, tok, "claude", "ready=VAQ-2&timeout=1", hdr)); r.ans.Done {
+		t.Fatalf("%s", r.body)
+	}
+	if ss := sessionNamed(t, e, tok, "claude"); ss.Waiting != "decision" {
+		t.Fatalf("ready wait: %+v", ss)
+	}
+	hook(t, e, tok, "555", stop)
+	if ss := sessionNamed(t, e, tok, "claude"); ss.Waiting != "input" {
+		t.Fatalf("after a ready wait: %+v", ss)
+	}
+	contains(t, end(), ">terminal</span>")
+}
+
 func TestWaitKeepsDecisionUntilDone(t *testing.T) {
 	e, tok := agentEnv(t)
 	s := startAs(t, e, tok, "claude", nil)

@@ -386,10 +386,16 @@ func TestTouchSessionRecordsTheHarnessSessionOnce(t *testing.T) {
 }
 
 // Run Y final review: KeepDecision (a hook's touch) leaves a decision wait
-// as it is, and changes any other.
+// as it is while it names an open decision (VAQ-233), and changes any
+// other.
 func TestTouchSessionKeepsADecisionWait(t *testing.T) {
 	c, _, f := newFixture(t)
 	claude := agent(t, c, f.Owner, "claude")
+	q, err := c.AskDecision(bg, claude.ID, core.DecisionInput{ProjectID: f.Project.ID, Kind: core.DecisionQuestion,
+		Question: "Which way?", Options: []core.Option{{Label: "Left"}, {Label: "Right"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	s := startSession(t, c, claude.ID, core.SessionInput{}).Session
 	touch := func(st core.SessionState) gen.Session {
 		t.Helper()
@@ -400,12 +406,28 @@ func TestTouchSessionKeepsADecisionWait(t *testing.T) {
 		return got
 	}
 	decision, input, none := core.WaitingDecision, core.WaitingInput, ""
-	ids, noIDs := []string{"01JD0000000000000000000000"}, []string{}
+	ids, noIDs := []string{q.ID}, []string{}
 	touch(core.SessionState{Waiting: &decision, WaitingOn: &ids})
 	for _, w := range []*string{&input, &none} {
 		if got := touch(core.SessionState{Waiting: w, WaitingOn: &noIDs, KeepDecision: true}); got.Waiting != "decision" || got.WaitingOn == "" {
 			t.Fatalf("kept: %+v", got)
 		}
+	}
+	// Answered, the mark is stale: a hook's state shows, ids and all gone.
+	if _, err := c.AnswerDecision(bg, f.Owner.ID, q.ID, core.Answer{Option: "Left"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := touch(core.SessionState{Waiting: &input, KeepDecision: true}); got.Waiting != "input" || got.WaitingOn != "" {
+		t.Fatalf("stale: %+v", got)
+	}
+	// A decision mark naming nothing (a wait on a ticket alone) isn't kept.
+	touch(core.SessionState{Waiting: &decision, WaitingOn: &noIDs})
+	if got := touch(core.SessionState{Waiting: &input, KeepDecision: true}); got.Waiting != "input" {
+		t.Fatalf("no ids: %+v", got)
+	}
+	touch(core.SessionState{Waiting: &decision, WaitingOn: &ids})
+	if got := touch(core.SessionState{Waiting: &none, KeepDecision: true}); got.Waiting != "" {
+		t.Fatalf("answered ids: %+v", got)
 	}
 	if got := touch(core.SessionState{Waiting: &input, WaitingOn: &noIDs}); got.Waiting != "input" || got.WaitingOn != "" {
 		t.Fatalf("a wait's own touch: %+v", got)
