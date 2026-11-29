@@ -87,10 +87,11 @@ The server also offers the [workflow prompts](/help/agent-workflow#workflow-prom
 | Prompt | Arguments |
 |---|---|
 | `plan` | `ticket`, a ticket's key |
+| `work` | `ticket`, a ticket's or an epic's key (optional: with none, the first ticket `ready_tickets` lists) |
 | `audit` | `project`, a project's key, and `kind`: `qa`, `hygiene`, `continuity` or `docs` |
 
 A missing argument, or a `kind` that isn't one of those, is refused with an invalid-params error that names the argument and what it takes, such as "Give kind: qa, hygiene, continuity or docs." `vaquero workflow` prints the same text without a server.
 
 ## The activity log
 
-Every tool call, and every prompt started (as `prompt:plan`, `prompt:audit`), is recorded: when, which agent, which token (by its prefix), the tool, a short summary of its arguments, how it ended (`ok`, or the error such as `not_found`, `invalid`, `conflict`, `unknown_tool`, `unknown_prompt` or `bad_arguments`) and how long it took. Long text in arguments, like a comment's body, is cut short. Read it on the Admin page under MCP activity, filtered by agent or tool; it updates as calls arrive. Agent names are case-sensitive and an agent is never the person using Vaquero: an agent called `Owner` is listed apart from you, and its chip says `(agent)`. Calls are kept for 30 days.
+Every tool call, and every prompt started (as `prompt:plan`, `prompt:work`, `prompt:audit`), is recorded: when, which agent, which token (by its prefix), the tool, a short summary of its arguments, how it ended (`ok`, or the error such as `not_found`, `invalid`, `conflict`, `unknown_tool`, `unknown_prompt` or `bad_arguments`) and how long it took. Long text in arguments, like a comment's body, is cut short. Read it on the Admin page under MCP activity, filtered by agent or tool; it updates as calls arrive. Agent names are case-sensitive and an agent is never the person using Vaquero: an agent called `Owner` is listed apart from you, and its chip says `(agent)`. Calls are kept for 30 days.

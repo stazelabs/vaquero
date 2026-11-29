@@ -14,7 +14,7 @@ import (
 
 // R-R1: the shipped prompts, in the ruling's order (plan, work, triage,
 // audit), and only those.
-func TestListOrder(t *testing.T) {
+func TestShippedPrompts(t *testing.T) {
 	var names []string
 	for _, p := range List() {
 		names = append(names, p.Name)
@@ -22,13 +22,15 @@ func TestListOrder(t *testing.T) {
 			t.Errorf("%s incomplete: %+v", p.Name, p)
 		}
 	}
-	if !slices.Equal(names, []string{"plan", "audit"}) {
+	if !slices.Equal(names, []string{"plan", "work", "audit"}) {
 		t.Fatalf("List: %v", names)
 	}
-	if _, ok := Get("plan"); !ok {
-		t.Fatal("no plan")
+	for _, n := range []string{"plan", "work"} {
+		if _, ok := Get(n); !ok {
+			t.Fatalf("no %s", n)
+		}
 	}
-	for _, n := range []string{"work", "triage", "run", "PLAN"} {
+	for _, n := range []string{"triage", "run", "PLAN", "WORK"} {
 		if _, ok := Get(n); ok {
 			t.Errorf("%s is listed", n)
 		}
@@ -39,6 +41,10 @@ func TestPromptArgs(t *testing.T) {
 	plan, _ := Get("plan")
 	if len(plan.Args) != 1 || plan.Args[0].Name != "ticket" || plan.Args[0].Required || plan.Args[0].Description == "" {
 		t.Fatalf("plan args: %+v", plan.Args)
+	}
+	work, _ := Get("work")
+	if len(work.Args) != 1 || work.Args[0].Name != "ticket" || work.Args[0].Required || work.Args[0].Description == "" {
+		t.Fatalf("work args: %+v", work.Args)
 	}
 	audit, _ := Get("audit")
 	if len(audit.Args) != 2 || audit.Args[0].Name != "project" || audit.Args[1].Name != "kind" ||
@@ -235,6 +241,8 @@ func TestPlanSteps(t *testing.T) {
 		"`vaquero wait ID --agent NAME` as a background command", "the `wait` tool", "held true", "Approve (held)", "ask again", "exits 5", "Exit 1", "Exit 4",
 		// VAQ-236: run state lives in Vaquero, never in the repo.
 		"never write a copy of it, a ledger or scratch notes into the repo or a worktree", "`create_comment`",
+		// V-R21: progress goes to the work log.
+		"progress with `log_work`",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the plan prompt lacks %q", want)
@@ -246,6 +254,67 @@ func TestPlanSteps(t *testing.T) {
 	}
 	if strings.Contains(out, "!") {
 		t.Error("an exclamation point")
+	}
+}
+
+// VAQ-183: the work prompt renders with a ticket, and with none it takes
+// the first ready one.
+func TestWorkRenders(t *testing.T) {
+	work, _ := Get("work")
+	out, err := Render(work, map[string]string{"ticket": "VAQ-1"})
+	if err != nil || !strings.Contains(out, "# Work VAQ-1\n") || !strings.Contains(out, "The ticket to work is VAQ-1.") {
+		t.Fatalf("with a ticket: %v\n%s", err, out)
+	}
+	out, err = Render(work, nil)
+	if err != nil || !strings.Contains(out, "The ticket to work is (none given).") || !strings.Contains(out, "`ready_tickets`") {
+		t.Fatalf("with none: %v\n%s", err, out)
+	}
+}
+
+// Review focus 7: the work prompt's safety lines. It resumes from and
+// writes to the work log, asks through decisions and waits for answers,
+// checks sessions before taking a branch, merges only with --no-ff after
+// an answered, unheld Approve, never pushes or tags, and keeps no plan
+// copy, ledger or scratch file in the repo.
+func TestWorkPromptSafety(t *testing.T) {
+	work, _ := Get("work")
+	out, err := Render(work, map[string]string{"ticket": "VAQ-12"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"`log_work`", "`list_work_log`", "`ask_decision`", "`vaquero wait", "`list_sessions`", "--no-ff", "never push",
+		"never tag", "never write a copy of the plan, a ledger or scratch notes into the repo or a worktree",
+		"`git worktree add .claude/worktrees/", "kind approval, subject merge", "Approved, on hold. Press Go.",
+		"`vaquero wait --ready VAQ-12 --agent NAME`", "`vaquero wait --for-me --agent NAME`", "held is false",
+		"never stash, reset or check out", "`claim_ticket`", "`heartbeat`", "`unclaim_ticket`", "`set_doing`",
+		"`get_plan`", "`list_decisions`", "`withdraw_decision`", "`create_ticket`", "tagged `review`",
+		"never merges, tags or pushes without", "design", "CLAUDE.md", "AGENTS.md",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the work prompt lacks %q", want)
+		}
+	}
+	// The steps come in order: read, claim, branch, build, gate, review,
+	// decide, ask to merge, merge, report.
+	last := -1
+	for _, h := range []string{"## 1. Read", "## 2. Claim", "## 3. Branch", "## 4. Build", "## 5. Gate", "## 6. Review",
+		"## 7. Decide", "## 8. Ask to merge", "## 9. Merge", "## 10. Report"} {
+		i := strings.Index(out, h)
+		if i < 0 || i < last {
+			t.Errorf("%q missing or out of order", h)
+		}
+		last = i
+	}
+	// The merge comes only after the approval is asked.
+	if ask, merge := strings.Index(out, "subject merge"), strings.Index(out, "git merge --no-ff"); ask < 0 || merge < ask {
+		t.Errorf("the merge comes before the approval: %d %d", ask, merge)
+	}
+	// No push, tag, stash or reset command anywhere, and no exclamation point.
+	for _, bad := range []string{"git push", "git tag", "git stash", "git reset", "--force", "!"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("the work prompt says %q", bad)
+		}
 	}
 }
 

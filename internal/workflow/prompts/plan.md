@@ -75,7 +75,7 @@ Give the reason in one line, in the plan or a comment with `create_comment`.
 
 ## 7. Save the plan
 
-Save the plan only with `save_plan`; never write a copy of it, a ledger or scratch notes into the repo or a worktree. Record rulings with `ask_decision` as rulings and progress as comments on the tickets, with `create_comment`.
+Save the plan only with `save_plan`; never write a copy of it, a ledger or scratch notes into the repo or a worktree. Record rulings with `ask_decision` as rulings, and progress with `log_work` in the ticket's work log.
 
 Save the whole text with `save_plan`, passing the revision you read (none for a first plan). When the save is refused because someone saved in between, read the plan again with `get_plan`, merge your changes onto it, and save again with its revision; never drop the other revision's text.
 

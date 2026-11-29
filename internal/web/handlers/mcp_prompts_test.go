@@ -95,7 +95,7 @@ func TestMCPPromptRefusals(t *testing.T) {
 			t.Errorf("%s %v: %v %+v", c.name, c.args, err, res)
 		}
 	}
-	if _, err := cs.GetPrompt(t.Context(), &mcp.GetPromptParams{Name: "work"}); err == nil {
+	if _, err := cs.GetPrompt(t.Context(), &mcp.GetPromptParams{Name: "triage"}); err == nil {
 		t.Error("an unshipped prompt answered")
 	}
 }
