@@ -187,6 +187,32 @@ func TestFieldsStale(t *testing.T) {
 	contains(t, c.Follow(r).Body, "This ticket changed since you opened it.")
 }
 
+// A stale description save keeps the draft, and says so above the box in
+// a note that stays, not only in the toast (the review's minor 3).
+func TestFieldsDescriptionStaleNote(t *testing.T) {
+	e := webtest.New(t)
+	p := project(t, e)
+	tk := ticket(t, e, p, core.TicketInput{Title: "Original"})
+	if _, err := e.Deps.Core.UpdateTicket(bg, e.Deps.Actor.ID, tk.ID, core.TicketInput{Title: "Theirs", StatusID: tk.StatusID, Body: "Their text."}); err != nil {
+		t.Fatal(err)
+	}
+	r := fields(t, e, e.Client(), "VAQ-1", url.Values{"body": {"My draft."}, "version": {"1"}})
+	desc := r.Body[strings.Index(r.Body, `id="ticket-desc"`):]
+	i := strings.Index(desc, `role="alert"`)
+	j := strings.Index(desc, "<textarea")
+	if i < 0 || j < 0 || i > j {
+		t.Fatalf("no note above the box: %s", desc)
+	}
+	contains(t, desc[i:j], "This ticket changed since you opened it.")
+	contains(t, desc, "My draft.", `name="version" value="2"`)
+	if got := ticketNow(t, e, tk.ID); got.Body != "Their text." {
+		t.Fatalf("%+v", got)
+	}
+	// A save that goes through has no note.
+	r = fields(t, e, e.Client(), "VAQ-1", url.Values{"body": {"My draft."}, "version": {"2"}})
+	lacks(t, r.Body, `role="alert"`)
+}
+
 // TestFieldsTags (Review focus 3): tags typed loosely.
 func TestFieldsTags(t *testing.T) {
 	e := webtest.New(t)

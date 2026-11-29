@@ -127,6 +127,9 @@ type TicketView struct {
 	// typed (VAQ-175).
 	PlanNote         string
 	RefErr, RefTyped map[string]string
+	// DescNote is the stale-save sentence over an open description editor:
+	// the draft is kept, now at the current version.
+	DescNote string
 	// SavedFrom is the version the page's own save was made from, set on
 	// the head that answers it (data-saved-from): app.js moves an open
 	// description editor still at that version to the head's, so the
@@ -1154,6 +1157,9 @@ templ TicketDesc(v TicketView) {
 		if v.Edit == "body" {
 			<form method="post" action={ templ.SafeURL("/t/" + v.Key + "/fields") } hx-post={ "/t/" + v.Key + "/fields" } hx-target="#ticket-desc" hx-swap="outerHTML" data-desc-form class="space-y-2">
 				<input type="hidden" name="version" value={ strconv.FormatInt(v.Ticket.Version, 10) }/>
+				if v.DescNote != "" {
+					<p role="alert" class="text-sm text-danger">{ v.DescNote }</p>
+				}
 				@TextArea(InputProps{Name: "body", Label: "Description", Value: typed(v, "body", v.Ticket.Body), Rows: 12, Placeholder: "Markdown works here.", Error: v.FieldErr["body"], Attrs: attachAttrs(v.Key), Markdown: true})
 				<p class="text-sm text-muted">Paste or drop files into the description to attach them.</p>
 				<div class="flex items-center gap-4">

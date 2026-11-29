@@ -105,7 +105,7 @@ func TicketFields(d Deps) http.HandlerFunc {
 			w.Header().Set("HX-Trigger", toastTrigger(staleTicket, true))
 			fieldsPart(w, r, d, conflict.Current, p, desc, func(v *templates.TicketView) {
 				if desc {
-					v.Edit, v.Typed = "body", typed
+					v.Edit, v.Typed, v.DescNote = "body", typed, staleTicket
 				}
 			})
 			return

@@ -168,6 +168,8 @@ func TestE2ETicketFieldsLive(t *testing.T) {
 	p.click(`[data-desc-form] button[type="submit"]`)
 	p.until(toastSays("This ticket changed since you opened it."))
 	p.until(`document.querySelector("#ticket-desc textarea").value.endsWith(" My draft") && document.querySelector('[data-desc-form] input[name="version"]').value === "` + fmt.Sprint(before.Version) + `"`)
+	// The note stays above the box after the toast fades.
+	p.until(`!!document.querySelector('#ticket-desc [role="alert"]') && document.querySelector('#ticket-desc [role="alert"]').textContent.includes("This ticket changed since you opened it.")`)
 	if got := f.now(tk.ID); got.Version != before.Version {
 		t.Fatal("a stale description was saved")
 	}
