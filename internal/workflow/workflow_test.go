@@ -378,6 +378,32 @@ func TestWorkPromptSafety(t *testing.T) {
 	if ask, merge := strings.Index(out, "subject merge"), strings.Index(out, "git merge --no-ff"); ask < 0 || merge < ask {
 		t.Errorf("the merge comes before the approval: %d %d", ask, merge)
 	}
+	// W-R25: the work prompt makes a run (or resumes the one get_ticket
+	// names), adds sub-tickets as they start, asks the merge on the run,
+	// checks the branch against the approval's pinned head, and leaves
+	// every ticket move to Vaquero (W-R13, W-R14).
+	for _, want := range []string{
+		"`create_run`", "`update_run`", "`get_run`", "the run `get_ticket` names",
+		"`ask_decision`: kind approval, subject merge, the project, run {run}",
+		"the commit in the approval's head", "until its state is merged",
+		"a merge approval of VAQ-12's run", "never removes a run",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the work prompt lacks %q", want)
+		}
+	}
+	if c, b := strings.Index(out, "`create_run`"), strings.Index(out, "## 3. Branch"); c < b {
+		t.Errorf("the run is made before the branch step: %d %d", c, b)
+	}
+	if u, b := strings.Index(out, "`update_run`"), strings.Index(out, "## 4. Build"); u < b {
+		t.Errorf("sub-tickets join the run before the build step: %d %d", u, b)
+	}
+	if strings.Contains(out, "`move_ticket`") || strings.Contains(out, "to In review") && !strings.Contains(out, "Vaquero moves") {
+		t.Error("the work prompt still moves its tickets by hand")
+	}
+	if merge, run := strings.Index(out, "git merge --no-ff --no-edit"), strings.LastIndex(out, "`get_run`"); run < merge {
+		t.Errorf("get_run isn't read after the merge: %d %d", merge, run)
+	}
 	// No push, tag, stash or reset command anywhere, and no exclamation point.
 	for _, bad := range []string{"git push", "git tag", "git stash", "git reset", "--force", "!"} {
 		if strings.Contains(out, bad) {

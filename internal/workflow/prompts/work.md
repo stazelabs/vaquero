@@ -11,16 +11,19 @@ args:
 
 The ticket to work is {{ticket}}. When that reads "(none given)", call `ready_tickets` (work build, the default) and take the first ticket it lists, and read "(none given)" below as that ticket's key; if it lists none, say that nothing is ready and stop.
 
-Take {{ticket}} from its approved plan to a merge the owner approved: claim it, build it test-first in a new worktree on a branch of its own, pass the project's gate, have it reviewed, ask the owner to approve the merge, and merge only on that approval. A ticket with open sub-tickets is an epic: its sub-tickets are built one after another on the epic's one branch, and the epic has one merge approval. Work the steps in order.
+Take {{ticket}} from its approved plan to a merge the owner approved: claim it, build it test-first in a new worktree on a branch of its own, worked as a Vaquero run, pass the project's gate, have it reviewed, ask the owner to approve the run's merge, and merge only on that approval. A ticket with open sub-tickets is an epic: its sub-tickets are built one after another on the epic's one branch, and the epic has one merge approval. Work the steps in order.
+
+A run is a named set of the project's tickets worked on one branch and merged together. Vaquero moves a run's tickets itself: to In progress as they join it, to In review when its merge approval is asked, and to Done once the approved commit is in main. This prompt never moves them by hand.
 
 Everything you record goes into Vaquero through its tools. Anything only the owner can decide is asked as a Vaquero decision, never left in the chat. NAME below is your agent's name, as `get_me` shows it.
 
 These rules hold at every step:
 
-- This prompt never merges, tags or pushes without an answered approval: a merge approval of {{ticket}} that you asked, answered Approve, and not on hold. Even then it merges locally and never pushes, never tags.
+- This prompt never merges, tags or pushes without an answered approval: a merge approval of {{ticket}}'s run that you asked, answered Approve, and not on hold. Even then it merges locally and never pushes, never tags.
 - It never takes a branch or a worktree another live session holds.
 - It keeps nothing in the repo but the work itself: never write a copy of the plan, a ledger or scratch notes into the repo or a worktree. The plan is the Vaquero plan (`get_plan`), rulings are Vaquero rulings (`ask_decision`), and progress is the ticket's work log (`log_work`).
 - It never stashes, resets, rebases or deletes anything it didn't make, and never rewrites history. The one undo it runs is `git merge --abort`, and only of its own merge that stopped on conflicts (step 9).
+- It never removes a run, or a ticket from a run, that it didn't make or add.
 - It keeps its claims while it waits (step 2): every wait has a timeout shorter than the lease, and every wake renews the claims first.
 
 At the start, call `list_sessions` and check shared_with on the row marked current (your own session); if it isn't empty, stop and ask the owner in the terminal: continue or stop?
@@ -29,7 +32,7 @@ On any warning from Vaquero that another live session shares this branch or this
 
 ## 1. Read
 
-- Read {{ticket}} with `get_ticket`: its title, description, every comment, status, sub-tickets, links (what blocks it), references, tier, model, claim and, with the project's agent workflow on, its readiness. The project's key is the part of the key before the dash. If `get_ticket` refuses the ticket, stop and say why.
+- Read {{ticket}} with `get_ticket`: its title, description, every comment, status, sub-tickets, links (what blocks it), references, tier, model, claim, run (the run it is in, when it is in one) and, with the project's agent workflow on, its readiness. The project's key is the part of the key before the dash. If `get_ticket` refuses the ticket, stop and say why.
 - Read its plan with `get_plan`; a sub-ticket without a plan of its own is built from its epic's. The approved plan is what you build. Read each reference to a repo path with `read_file`, and open URL references too.
 - Read the rulings and answers already given with `list_decisions` (ticket {{ticket}}), and the open questions, so you don't ask one twice. An answered decision binds the work.
 - Read its work log with `list_work_log`: what an earlier session did. A ticket already in progress resumes from it: don't redo what an entry says is done, and pick up the branch it names (step 3 says when a worktree may be reused).
@@ -60,13 +63,14 @@ Then decide whether it can be worked:
 - Before branching, call `list_sessions`: a live session other than yours already on that branch, or in that worktree, stops this prompt. Ask the owner in the terminal what to do, and take neither. A session shows only where it started, so also run `git worktree list` in the main checkout: when a worktree is already on that branch, or at .claude/worktrees/{branch}, treat it as another session's unless this session made it and step 2's rules kept its claim on {{ticket}} throughout: stop and ask the owner in the terminal, and never work in it.
 - Always work in a new worktree. In the repository's main checkout (the project's repository path), make it from the main branch's head with `git worktree add .claude/worktrees/{branch} -b {branch} {main}`, with {main} the project's main branch, and do all the work there. When the work log names a branch for this ticket that exists and no worktree has it checked out, check out that branch into a new worktree instead (`git worktree add .claude/worktrees/{branch} {branch}`). Reuse a worktree only when this session made it and its own claim on {{ticket}} held throughout.
 - A dirty tree stops this prompt: uncommitted changes in the main checkout, or in a worktree you resume. Say what is uncommitted, and never stash, reset or check out over it.
+- Then the run. Resuming, take the run `get_ticket` names and read it with `get_run`: its branch must be the branch you resume. Otherwise make it with `create_run`: the project, the run's name {run}, branch {branch}, and tickets {{ticket}}. A ticket's run {run} is named after its key in lower case (vaq-12, on vaq-12-icons-on-cards); an epic titled "Run X:" makes run-x on run-x; any other epic's run is its key in lower case, on its branch. {{ticket}} moves to In progress as it joins. When `create_run` refuses (the name or the branch is taken by a run {{ticket}} isn't in, or {{ticket}} is in another unmerged run), say why and stop; never take over or change a run you didn't make.
 
 ## 4. Build
 
 - Build test-first: for each part of the plan, write the failing test, watch it fail, make the change, and watch it pass.
 - Build on the ticket's tier. Tier design stops this prompt: that is planning work. For light, standard and heavy, the model is the ticket's own model when it names one, else the one the project's tier map names for that tier in this harness (an empty tier counts as standard). When that isn't this session's model, delegate the building to a subagent on that model: give it the ticket, the plan, the worktree and these rules. It doesn't commit and never touches Vaquero; you do both.
 - Commit in the worktree in the project's commit format, naming the ticket's key in parentheses, (VAQ-12), so `list_commits` finds the commits. Commit only the files you changed, by name.
-- **An epic:** build its open sub-tickets in order of their blockers, then priority, Urgent first, in batches of at most three; a heavy-tier sub-ticket is a batch of its own. A sub-ticket blocked only by sub-tickets this run already built counts as unblocked. Claim each as it starts, and log its work on it.
+- **An epic:** build its open sub-tickets in order of their blockers, then priority, Urgent first, in batches of at most three; a heavy-tier sub-ticket is a batch of its own. A sub-ticket blocked only by sub-tickets this run already built counts as unblocked. As each starts, add it to the run with `update_run` (add, its key) and claim it; log its work on it. A run's tickets can't change while a merge approval on it is open, so add every sub-ticket before step 8.
 
 ## 5. Gate
 
@@ -88,31 +92,32 @@ After each batch, have the change reviewed by a subagent on the most capable mod
 
 ## 8. Ask to merge
 
-- Check `list_decisions` for an open merge approval of {{ticket}} that you asked earlier (its asked_by is NAME). Once the branch has moved on it is out of date: withdraw it with `withdraw_decision`. Never withdraw one someone else asked.
-- Ask with `ask_decision`: kind approval, subject merge, the project, tickets {{ticket}}, recommended Approve with why in recommendation, and a question that names the branch, its head commit and how many commits it has past main, such as "Merge vaq-12-icons-on-cards at 1a2b3c4 (5 commits)?". Leave the options out to offer Approve and Request changes.
-- Move {{ticket}} with `move_ticket` to In review, and for an epic each sub-ticket you built.
+- Commit everything first: Vaquero pins the run's branch head when the approval is asked, and that commit is what gets merged.
+- Check `list_decisions` for an open merge approval of {{ticket}}'s run that you asked earlier (its asked_by is NAME). Once the branch's head is no longer the commit in its head, it is out of date: withdraw it with `withdraw_decision`. Never withdraw one someone else asked.
+- Ask with `ask_decision`: kind approval, subject merge, the project, run {run} (the run's name), recommended Approve with why in recommendation, and a question that names the branch, its head commit and how many commits it has past main, such as "Merge vaq-12-icons-on-cards at 1a2b3c4 (5 commits)?". Leave the tickets out, so it names the run's tickets that aren't done or cancelled, and leave the options out to offer Approve and Request changes. Vaquero keeps the branch's head in the approval's head and moves the run's tickets to In review; a refusal (the branch can't be read, or the run is merged already) stops this prompt: say why.
 - Wait for the answer: `heartbeat` with lease_minutes 120 every claim you hold, then run `vaquero wait ID --timeout 90m --agent NAME` as a background command, or where you can't, call the `wait` tool with decisions set to the id until done is true. Renew the claims on every wake and wait again on exit 4 (step 2).
 
 ## 9. Merge
 
 - **Approve, not held:** merge, as below.
 - **Approve (held)**, as `vaquero wait` prints it, or held true from the `wait` tool or `list_decisions`: it is on hold until the owner's Go. Read the approval with `list_decisions` first: the Go may already have come. Only while its held is true, `heartbeat` with lease_minutes 120 every claim you hold, then run `vaquero wait --for-me --timeout 30m --agent NAME` as a background command; it wakes when the owner presses Go, and a Go pressed before it started is caught by the next read. On every wake (exit 0 or 4) renew the claims (step 2) and read the approval with `list_decisions` again. Once held is false, merge. Never merge while it is held.
-- **Request changes**, or an answer in words: read the answer and its note, revise (steps 4 to 6), and ask again (step 8).
+- **Request changes**, or an answer in words (typed text, even "Approve", never approves): read the answer and its note, revise (steps 4 to 6), and ask again (step 8). The run's tickets stay In review while you revise.
 - **Withdrawn** (`vaquero wait` exits 5): log it and stop, with no merge.
 - **Exit 1** from `vaquero wait`: the server can't be reached or refused; report the message and the decision's id, and stop.
 
 To merge, in the repository's main checkout, never in a worktree:
 
-- Check first: the checkout is on the main branch, `git status --porcelain --untracked-files=no` is empty, and the branch's head is still the commit the approval's question named. If any of that fails, stop and say so in the terminal; never stash, reset or check out anything there.
+- Check first: the checkout is on the main branch, `git status --porcelain --untracked-files=no` is empty, and the branch's head (`git rev-parse {branch}`) is still the commit in the approval's head, as `list_decisions` shows it. If any of that fails, stop and say so in the terminal; never stash, reset or check out anything there.
 - Run `git merge --no-ff --no-edit {branch}`. Never push, never tag.
 - If the merge doesn't finish cleanly (it stops on conflicts, or git refuses), run `git merge --abort` to undo this merge and nothing else, log it with `log_work`, and stop: say so in the terminal and in the report. Never resolve conflicts in the main checkout and never commit there; what the owner approved is the branch as asked.
-- Move {{ticket}}, and for an epic each sub-ticket you built, to Done with `move_ticket`. Log the merge commit with `log_work`.
-- Remove the worktree with `git worktree remove .claude/worktrees/{branch}`, and give up every claim with `unclaim_ticket`.
+- Move no ticket yourself. Log the merge commit with `log_work`, and remove the worktree with `git worktree remove .claude/worktrees/{branch}`.
+- Read the run with `get_run` until its state is merged: Vaquero's sweep sees the approved commit in main within a minute and moves the run's tickets to Done. Read it again a minute apart, at most five times; if it still isn't merged, say so in the report (with its note or git_problem) and leave the tickets where they are.
+- Give up every claim you still hold with `unclaim_ticket` (a ticket Vaquero moved to Done has no claim left).
 
 ## 10. Report
 
 This prompt never merges, tags or pushes without that answered approval, and never answers a decision (only the owner does). Report:
 
 - the branch, and the merge commit or why there is none;
-- the tickets moved, and to which status;
+- the run, its state, and its tickets' statuses (Vaquero moved them);
 - the rulings you made, and any questions still open, with their ids.
