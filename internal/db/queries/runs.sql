@@ -95,3 +95,44 @@ WHERE run_id IN (SELECT r.id FROM runs r WHERE r.project_id = sqlc.arg(project))
 
 -- name: DeleteProjectRuns :exec
 DELETE FROM runs WHERE project_id = ?;
+
+-- name: SetRunMerged :exec
+-- The sweep records the commit that reached main (W-R14), once.
+UPDATE runs SET merged_head = ? WHERE id = ? AND merged_head = '';
+
+-- name: ListRunMergeState :many
+-- A project's runs by name, each with its open merge approvals and the
+-- head its latest answered merge approval pinned when that was answered
+-- Approve ('' otherwise, or with none).
+SELECT r.*,
+       CAST((SELECT count(*) FROM decisions o
+             WHERE o.project_id = r.project_id AND o.run_id = r.name
+               AND o.kind = 'approval' AND o.subject = 'merge' AND o.state = 'open') AS INTEGER) AS open_merges,
+       CAST(coalesce((SELECT CASE WHEN d.answer = 'Approve' COLLATE NOCASE THEN d.head ELSE '' END
+             FROM decisions d
+             WHERE d.project_id = r.project_id AND d.run_id = r.name
+               AND d.kind = 'approval' AND d.subject = 'merge' AND d.state = 'answered'
+             ORDER BY d.answered_at DESC, d.id DESC LIMIT 1), '') AS TEXT) AS approved_head
+FROM runs r
+WHERE r.project_id = sqlc.arg(project_id) AND r.name IN (sqlc.slice('names'))
+ORDER BY r.name;
+
+-- name: ListRunsTickets :many
+-- The tickets of each given run, as ListRunTickets reads them.
+SELECT rt.run_id, t.id, t.title, t.number, t.tier, t.version, p.key AS project_key, t.project_id,
+       s.name AS status_name, s.category, rt.position, rt.added_at
+FROM run_tickets rt
+JOIN tickets t ON t.id = rt.ticket_id
+JOIN projects p ON p.id = t.project_id
+JOIN statuses s ON s.id = t.status_id
+WHERE rt.run_id IN (sqlc.slice('ids'))
+ORDER BY rt.run_id, rt.position, t.id;
+
+-- name: ListRunReleases :many
+-- The answered release approvals naming each given run, with the tag and
+-- the run's head they pinned, and whether they were answered Approve.
+SELECT rr.run_id, rr.head, d.id AS decision_id, d.tag,
+       CAST(d.answer = 'Approve' COLLATE NOCASE AS INTEGER) AS approved
+FROM release_runs rr JOIN decisions d ON d.id = rr.decision_id
+WHERE rr.run_id IN (sqlc.slice('ids')) AND d.state = 'answered'
+ORDER BY rr.run_id, d.answered_at, d.id;

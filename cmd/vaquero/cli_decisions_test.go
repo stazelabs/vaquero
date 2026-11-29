@@ -1,12 +1,35 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/stazelabs/vaquero/internal/api"
+	"github.com/stazelabs/vaquero/internal/core"
+	"github.com/stazelabs/vaquero/internal/gitread/gittest"
+	"github.com/stazelabs/vaquero/internal/web/webtest"
 )
+
+// mergeRun gives VAQ a repo with a branch run-m and an empty run on it, so
+// a merge approval can pin its head (VAQ-137).
+func mergeRun(t *testing.T, e *webtest.Env) {
+	t.Helper()
+	repo := gittest.Repo(t)
+	repo.WriteCommit("a.md", "a", "first")
+	repo.Branch("run-m")
+	repo.WriteCommit("m.md", "m", "work")
+	repo.Checkout("main")
+	mustCLI(t, "project", "edit", "VAQ", "--repo", repo.Dir)
+	p, err := e.Deps.R.GetProjectByKey(context.Background(), "VAQ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Deps.Core.CreateRun(context.Background(), e.Deps.Actor.ID, p.ID, core.RunInput{Name: "run-m"}); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func decisionJSON(t *testing.T, out string) api.Decision {
 	t.Helper()
@@ -117,10 +140,11 @@ func TestCLIDecisionShowLinksTheInbox(t *testing.T) {
 }
 
 func TestCLIDecisionHoldAndGo(t *testing.T) {
-	cliEnv(t)
+	e := cliEnv(t)
 	mustCLI(t, "ticket", "new", "VAQ", "Board order")
 	mustCLI(t, "project", "edit", "VAQ", "--workflow", "on")
-	id := strings.TrimSpace(mustCLI(t, "decision", "ask", "VAQ", "Merge it?", "--approval", "merge", "--ticket", "VAQ-1"))
+	mergeRun(t, e)
+	id := strings.TrimSpace(mustCLI(t, "decision", "ask", "VAQ", "Merge it?", "--approval", "merge", "--run", "run-m"))
 
 	// Where the pair applies, one of the flags is required.
 	if code, _, errOut := cli(t, "decision", "answer", id, "Approve"); code != 2 || !strings.Contains(errOut, "Say --move-on or --hold.") {
@@ -147,7 +171,7 @@ func TestCLIDecisionHoldAndGo(t *testing.T) {
 	}
 
 	// A move-on answer isn't held.
-	id = strings.TrimSpace(mustCLI(t, "decision", "ask", "VAQ", "Merge it too?", "--approval", "merge", "--ticket", "VAQ-1"))
+	id = strings.TrimSpace(mustCLI(t, "decision", "ask", "VAQ", "Merge it too?", "--approval", "merge", "--run", "Run-M"))
 	if out := mustCLI(t, "decision", "answer", id, "Approve", "--move-on"); strings.Contains(out, "On hold") {
 		t.Fatalf("move on: %q", out)
 	}

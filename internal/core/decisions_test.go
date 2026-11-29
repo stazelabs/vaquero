@@ -384,6 +384,7 @@ func TestGroupPlanApprovalWritesRowsAndOneEvent(t *testing.T) {
 	// A merge approval records no approval rows.
 	m := planApproval(f, f.T2.ID)
 	m.Subject = "merge"
+	m.RunID = runFor(t, c, f, "run-m", f.T2.ID).Name
 	q5, _ := c.AskDecision(bg, a.ID, m)
 	if _, err := c.AnswerDecision(bg, f.Owner.ID, q5.ID, core.Answer{Option: "Approve"}); err != nil {
 		t.Fatal(err)

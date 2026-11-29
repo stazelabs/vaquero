@@ -62,6 +62,11 @@ type DecisionInput struct {
 	Options             []Option
 	Recommended         string // an option's label, any case; "" for none
 	Recommendation, Why string
+	// Runs are the runs a release approval covers, by name in any case
+	// (W-R16); Tag is its version tag. Only a release takes them; a merge
+	// approval names its one run in RunID (W-R15).
+	Runs []string
+	Tag  string
 }
 
 // Option is one answer a decision offers, with what choosing it costs.
@@ -465,31 +470,55 @@ func askedUnchanged(ctx context.Context, q *gen.Queries, d gen.Decision, proj ge
 // decision.asked event, on the decision's ticket when it names one.
 // A plan approval pins each ticket's repo-path references' files at main's
 // head, read with git before the transaction (pinFiles): asking is refused
-// when one isn't on main or the repo can't be read (ruling P2-R2).
+// when one isn't on main or the repo can't be read (ruling P2-R2). A merge
+// approval names its run, pins the run's branch head (decisions.head) and
+// moves the run's backlog, todo and in-progress tickets to In review in
+// its event (W-R13, W-R15); with no tickets given it names the run's
+// tickets that aren't done or cancelled. A release approval pins each run
+// it covers at its merged head (release_runs, W-R16). Both are read with
+// git before the transaction (pinRuns) and refused when git can't say.
 func (c *Core) AskDecision(ctx context.Context, by string, in DecisionInput) (gen.Decision, error) {
 	var d gen.Decision
+	in, err := runFields(in)
+	if err != nil {
+		return d, err
+	}
 	var files askedFiles
-	if strings.TrimSpace(in.Kind) == DecisionApproval && strings.TrimSpace(in.Subject) == "plan" {
-		var err error
+	var pinned askedRuns
+	switch subjectOf(in) {
+	case "plan":
 		if files, err = c.pinFiles(ctx, in); err != nil {
 			return d, err
 		}
+	case "merge", "release":
+		if pinned, err = c.pinRuns(ctx, in); err != nil {
+			return d, err
+		}
 	}
-	err := c.tx(ctx, func(q *gen.Queries) error {
+	err = c.tx(ctx, func(q *gen.Queries) error {
 		cd, err := checkDecision(ctx, q, in, DecisionQuestion, DecisionApproval)
 		if err != nil {
 			return err
 		}
+		now := timefmt.Format(c.Now())
 		d = gen.Decision{
 			ID: idgen.New(), ProjectID: cd.project.ID, RunID: nullString(cd.in.RunID), Kind: cd.in.Kind, Subject: cd.in.Subject,
 			Question: cd.in.Question, Options: cd.options, Recommended: cd.in.Recommended, Recommendation: cd.in.Recommendation, Why: cd.in.Why,
-			State: "open", AskedBy: by, AskedAt: timefmt.Format(c.Now()),
+			State: "open", AskedBy: by, AskedAt: now, Tag: cd.in.Tag,
 		}
-		if err := createDecision(ctx, q, d, cd.tickets, files); err != nil {
+		tickets, moved, err := recordRuns(ctx, q, &d, cd.project, cd.tickets, pinned, now)
+		if err != nil {
 			return err
 		}
-		return c.emit(ctx, q, by, EvDecisionAsked, cd.project.ID, decisionEvent(cd.tickets), DecisionPayload{
-			DecisionID: d.ID, Kind: d.Kind, Subject: d.Subject, TicketIDs: nonNil(cd.tickets), Question: units.Clip(d.Question, decisionPayloadClip),
+		if err := createDecision(ctx, q, d, tickets, files); err != nil {
+			return err
+		}
+		if err := recordReleaseRuns(ctx, q, d, pinned); err != nil {
+			return err
+		}
+		return c.emit(ctx, q, by, EvDecisionAsked, cd.project.ID, decisionEvent(tickets), DecisionPayload{
+			DecisionID: d.ID, Kind: d.Kind, Subject: d.Subject, TicketIDs: nonNil(tickets), Question: units.Clip(d.Question, decisionPayloadClip),
+			Moved: moved,
 		})
 	})
 	if err != nil {
@@ -504,7 +533,11 @@ func (c *Core) AskDecision(ctx context.Context, by string, in DecisionInput) (ge
 // taken: a ruling is the maker's own.
 func (c *Core) RecordRuling(ctx context.Context, by string, in DecisionInput, a Answer) (gen.Decision, error) {
 	var d gen.Decision
-	err := c.tx(ctx, func(q *gen.Queries) error {
+	in, err := runFields(in)
+	if err != nil {
+		return d, err
+	}
+	err = c.tx(ctx, func(q *gen.Queries) error {
 		cd, err := checkDecision(ctx, q, in, DecisionRuling)
 		if err != nil {
 			return err
@@ -566,6 +599,12 @@ func (c *Core) AnswerDecision(ctx context.Context, owner, decisionID string, a A
 	if strings.EqualFold(strings.TrimSpace(norm.NFC.String(a.Option)), ApproveLabel) { // as resolveAnswer reads it
 		files = c.checkAskedFiles(ctx, decisionID)
 	}
+	// A merge approval's branch head likewise (W-R15), for a typed Approve
+	// too: the stored answer is what the run's state and the sweep read.
+	var head headVerdict
+	if approveLike(a) {
+		head = c.checkAskedHead(ctx, decisionID)
+	}
 	err := c.tx(ctx, func(q *gen.Queries) error {
 		var err error
 		d, err = q.GetDecision(ctx, decisionID)
@@ -590,6 +629,11 @@ func (c *Core) AnswerDecision(ctx context.Context, owner, decisionID string, a A
 		answer, note, index, err := resolveAnswer(opts, a)
 		if err != nil {
 			return err
+		}
+		if d.Kind == DecisionApproval && strings.EqualFold(answer, ApproveLabel) {
+			if err := headUnchanged(d, head); err != nil {
+				return err
+			}
 		}
 		var asked []gen.ListDecisionTicketPinsRow
 		if d.Kind == DecisionApproval && d.Subject == "plan" && approves(opts, index) {

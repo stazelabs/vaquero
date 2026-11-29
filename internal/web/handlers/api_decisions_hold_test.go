@@ -6,8 +6,28 @@ import (
 
 	"github.com/stazelabs/vaquero/internal/api"
 	"github.com/stazelabs/vaquero/internal/core"
+	"github.com/stazelabs/vaquero/internal/gitread/gittest"
 	"github.com/stazelabs/vaquero/internal/web/webtest"
 )
+
+// mergeRun gives VAQ a repo with a branch run-m and an empty run on it, so
+// a merge approval can pin its head (VAQ-137).
+func mergeRun(t *testing.T, e *webtest.Env) {
+	t.Helper()
+	repo := gittest.Repo(t)
+	repo.WriteCommit("a.md", "a", "first")
+	repo.Branch("run-m")
+	repo.WriteCommit("m.md", "m", "work")
+	repo.Checkout("main")
+	path := repo.Dir
+	p := mustProject(t, e)
+	if _, err := e.Deps.Core.UpdateProject(bg, e.Deps.Actor.ID, p.ID, core.ProjectPatch{RepoPath: &path}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Deps.Core.CreateRun(bg, e.Deps.Actor.ID, p.ID, core.RunInput{Name: "run-m"}); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // holdWorld is a workflow-on project with a backlog ticket VAQ-1.
 func holdWorld(t *testing.T) (*webtest.Env, string) {
@@ -128,7 +148,8 @@ func TestAPIAnswerWhereNoStepApplies(t *testing.T) {
 func TestAPIPlanApprovalAbsentMoveOnHolds(t *testing.T) {
 	e, tok := holdWorld(t)
 	c := e.Client()
-	r := c.API("POST", "/api/v1/decisions", tok, map[string]any{"project": "VAQ", "tickets": []string{"VAQ-1"}, "kind": "approval", "subject": "merge", "question": "Merge it?"})
+	mergeRun(t, e)
+	r := c.API("POST", "/api/v1/decisions", tok, map[string]any{"project": "VAQ", "run": "run-m", "kind": "approval", "subject": "merge", "question": "Merge it?"})
 	var q api.Decision
 	decode(t, r.Body, &q)
 	if q.Step == nil || !q.Step.Applies || q.Step.Label != "merge" {
@@ -144,7 +165,8 @@ func TestAPIPlanApprovalAbsentMoveOnHolds(t *testing.T) {
 func TestMCPAnswerHoldsAndGoRelays(t *testing.T) {
 	e, tok := holdWorld(t)
 	cs := mcpConnect(t, e, tok, "builder")
-	res, text := mcpCall(t, cs, "ask_decision", map[string]any{"project": "VAQ", "tickets": []string{"VAQ-1"}, "kind": "approval", "subject": "merge", "question": "Merge it?"})
+	mergeRun(t, e)
+	res, text := mcpCall(t, cs, "ask_decision", map[string]any{"project": "VAQ", "run": "run-m", "kind": "approval", "subject": "merge", "question": "Merge it?"})
 	if res.IsError {
 		t.Fatal(text)
 	}

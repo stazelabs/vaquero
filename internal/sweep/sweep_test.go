@@ -97,6 +97,50 @@ func TestSweepEndsLapsedSessions(t *testing.T) {
 	}
 }
 
+// W-R14: the tick follows runs, recording a run whose approved head
+// reached main (core.FollowRuns).
+func TestSweepFollowsRuns(t *testing.T) {
+	d := dbtest.New(t)
+	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	c := core.New(d.W, clock)
+	c.Git = gitread.New()
+	owner, _ := c.EnsureOwner(bg)
+	r := gittest.Repo(t)
+	r.WriteCommit("a.md", "a\n", "first")
+	r.Branch("run-w")
+	r.WriteCommit("b.md", "b\n", "work")
+	r.Checkout("main")
+	dir := r.Dir
+	p, err := c.CreateProject(bg, owner.ID, core.ProjectInput{Key: "VAQ", Name: "Vaquero"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.UpdateProject(bg, owner.ID, p.ID, core.ProjectPatch{RepoPath: &dir}); err != nil {
+		t.Fatal(err)
+	}
+	tk, _ := c.CreateTicket(bg, owner.ID, p.ID, core.TicketInput{Title: "x"})
+	run, err := c.CreateRun(bg, owner.ID, p.ID, core.RunInput{Name: "run-w", TicketIDs: []string{tk.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := c.AskDecision(bg, owner.ID, core.DecisionInput{ProjectID: p.ID, RunID: "run-w", Kind: core.DecisionApproval, Subject: "merge", Question: "Merge run-w?"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.AnswerDecision(bg, owner.ID, m.ID, core.Answer{Option: "Approve"}); err != nil {
+		t.Fatal(err)
+	}
+	r.Merge("run-w", "Merge run-w")
+	s := &sweep.Sweeper{Core: c, DB: d.W, Logger: slog.New(slog.DiscardHandler), Now: clock}
+	if _, err := s.Tick(bg); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := d.RQ.GetRun(bg, run.ID); got.MergedHead != m.Head {
+		t.Fatalf("merged_head %q, want %s", got.MergedHead, m.Head)
+	}
+}
+
 func TestSweeperStartStop(t *testing.T) {
 	d := dbtest.New(t)
 	c := core.New(d.W, time.Now)

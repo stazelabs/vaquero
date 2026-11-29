@@ -5,7 +5,7 @@
 // (one revoked), two attachments, the agent workflow on with its own tier
 // map, a ticket with a tier and a model, a change with full provenance, a
 // plan with two revisions, decisions (a ruling, and a group plan approval
-// answered by relay, with its approvals; a held question and a held merge
+// answered by relay, with its approvals; a held question and a held plan
 // approval), runs (one with its tickets, changed once, and one removed)
 // and an MCP log row. The upgrade fixture (scripts/fixture) and the export tests use it.
 package coreseed
@@ -259,8 +259,10 @@ func Seed(ctx context.Context, c *core.Core, q *gen.Queries, store blobs.Store, 
 	if _, err := c.MoveTicketToProject(ctx, by, moving.ID, vaq.ID, 0); err != nil {
 		return err
 	}
-	// Held answers (VAQ-222): a question on the backlog ticket and a merge
-	// approval, each answered and held for a Go.
+	// Held answers (VAQ-222): a question on the backlog ticket and a plan
+	// approval, each answered and held for a Go. (A merge approval pins its
+	// run's branch head with git, which the seed hasn't got, VAQ-137; the
+	// archive's gittest round trip carries one.)
 	colour, err := c.AskDecision(ctx, agent.ID, core.DecisionInput{
 		ProjectID: vaq.ID, TicketIDs: []string{someday.ID}, Kind: core.DecisionQuestion,
 		Question: "Which colours for the themes?", Options: []core.Option{{Label: "One colour"}, {Label: "Two colours"}},
@@ -271,14 +273,14 @@ func Seed(ctx context.Context, c *core.Core, q *gen.Queries, store blobs.Store, 
 	if _, err := c.AnswerDecision(ctx, by, colour.ID, core.Answer{Option: "One colour", Hold: true}); err != nil {
 		return err
 	}
-	merge, err := c.AskDecision(ctx, agent.ID, core.DecisionInput{
-		ProjectID: vaq.ID, TicketIDs: []string{review.ID}, Kind: core.DecisionApproval, Subject: "merge",
-		Question: "Merge the board styles?",
+	held, err := c.AskDecision(ctx, agent.ID, core.DecisionInput{
+		ProjectID: vaq.ID, TicketIDs: []string{review.ID}, Kind: core.DecisionApproval, Subject: "plan",
+		Question: "Approve the board styles plan?",
 	})
 	if err != nil {
 		return err
 	}
-	if _, err := c.AnswerDecision(ctx, by, merge.ID, core.Answer{Option: core.ApproveLabel, Hold: true}); err != nil {
+	if _, err := c.AnswerDecision(ctx, by, held.ID, core.Answer{Option: core.ApproveLabel, Hold: true}); err != nil {
 		return err
 	}
 	// Runs (VAQ-137): run-1 (the name the ruling above gave) with two

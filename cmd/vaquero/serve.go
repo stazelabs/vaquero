@@ -25,6 +25,7 @@ import (
 	"github.com/stazelabs/vaquero/internal/idgen"
 	"github.com/stazelabs/vaquero/internal/lockfile"
 	"github.com/stazelabs/vaquero/internal/readiness"
+	"github.com/stazelabs/vaquero/internal/runs"
 	"github.com/stazelabs/vaquero/internal/sweep"
 	"github.com/stazelabs/vaquero/internal/timefmt"
 	"github.com/stazelabs/vaquero/internal/version"
@@ -97,6 +98,8 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) (err err
 	c.BlobStore = cfg.BlobBackend
 	c.BlobLocation = blobs.Location(cfg)
 	c.Git = gitread.New()
+	c.RunGit = runs.NewGit(c.Git) // runs' ancestry answers, kept (W-R17)
+	c.Logger = logger
 	// The instance id names blob keys; the backend lock keeps existing
 	// attachments from being stranded by a changed VQ_BLOB_STORE. Both come
 	// before anything else is written, so a refused boot changes nothing.

@@ -111,7 +111,7 @@ func TestAPIDecisionsRoundTrip(t *testing.T) {
 
 	// An approval's options need Approve; a question has nothing that approves.
 	r = c.API("POST", "/api/v1/decisions", tok, map[string]any{
-		"project": "VAQ", "kind": "approval", "subject": "merge", "question": "Merge?", "options": []map[string]string{{"label": "Hold off"}, {"label": "Go"}},
+		"project": "VAQ", "tickets": []string{"VAQ-1"}, "kind": "approval", "subject": "plan", "question": "Approve?", "options": []map[string]string{{"label": "Hold off"}, {"label": "Go"}},
 	})
 	decode(t, r.Body, &inv)
 	if r.Status != 422 || inv.Error.Fields["options"] != "An approval needs an Approve option." {

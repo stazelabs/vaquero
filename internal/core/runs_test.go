@@ -69,8 +69,15 @@ func merge(t *testing.T, c *core.Core, runID string) {
 	}
 }
 
+// askMerge asks a merge approval on run, giving the project a repo with the
+// run's branch first when it has none (a merge approval pins the head).
 func askMerge(t *testing.T, c *core.Core, f fixture, run string, tickets ...string) gen.Decision {
 	t.Helper()
+	r, err := core.ResolveRun(bg, gen.New(c.DB), f.Project.ID, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	branchOn(t, c, f, r.Branch)
 	d, err := c.AskDecision(bg, f.Owner.ID, core.DecisionInput{
 		ProjectID: f.Project.ID, TicketIDs: tickets, RunID: run, Kind: core.DecisionApproval, Subject: "merge",
 		Question: "Merge " + run + "?",
@@ -523,12 +530,13 @@ func TestDeleteProjectRemovesRuns(t *testing.T) {
 	merge(t, c, w.ID)
 	rel, err := c.AskDecision(bg, f.Owner.ID, core.DecisionInput{
 		ProjectID: f.Project.ID, TicketIDs: []string{f.T1.ID}, Kind: core.DecisionApproval, Subject: "release", Question: "Release?",
+		Tag: "v1.0.0", Runs: []string{"run-w"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.DB.Exec(`INSERT INTO release_runs (decision_id, run_id, head) VALUES (?, ?, 'abc1234')`, rel.ID, w.ID); err != nil {
-		t.Fatal(err)
+	if n := count(t, d, `SELECT count(*) FROM release_runs WHERE decision_id = ? AND head = 'abc1234'`, rel.ID); n != 1 {
+		t.Fatalf("%d release runs", n)
 	}
 	// OTH's run holds a VAQ ticket that moved there and back: a row of
 	// another project's run naming one of VAQ's tickets.

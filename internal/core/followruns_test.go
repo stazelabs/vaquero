@@ -1,0 +1,160 @@
+package core_test
+
+import (
+	"context"
+	"slices"
+	"testing"
+
+	"github.com/stazelabs/vaquero/internal/core"
+	"github.com/stazelabs/vaquero/internal/db/gen"
+	"github.com/stazelabs/vaquero/internal/gitread"
+	"github.com/stazelabs/vaquero/internal/gitread/gittest"
+	"github.com/stazelabs/vaquero/internal/runs"
+)
+
+func init() {
+	// FollowRuns needs a run whose approved head is in main: a repo, a
+	// run, its approval and the merge, each an event of its own.
+	opSetup["FollowRuns"] = func(t *testing.T, c *core.Core, f *fixture) {
+		t.Helper()
+		r := gitOn(t, c, *f)
+		branchOn(t, c, *f, "run-w")
+		run, err := c.CreateRun(bg, f.Owner.ID, f.Project.ID, core.RunInput{Name: "run-w", TicketIDs: []string{f.T1.ID}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Run = run
+		approveMerge(t, c, *f, "run-w")
+		mergeIntoMain(t, r, "run-w")
+	}
+	lateFail["FollowRuns"] = func(c *core.Core, f fixture, snap func()) error {
+		snap()
+		_, err := c.FollowRuns(bg)
+		return err
+	}
+	ops = append(ops, coreOp{"FollowRuns",
+		func(c *core.Core, f fixture) error {
+			n, err := c.FollowRuns(bg)
+			if err == nil && n != 1 {
+				return context.Canceled
+			}
+			return err
+		},
+		func(c *core.Core, f fixture) error {
+			ctx, cancel := context.WithCancel(bg)
+			cancel()
+			_, err := c.FollowRuns(ctx)
+			return err
+		}})
+}
+
+// W-R14, Review focus 6: once a run's approved head is in main the sweep
+// records it once, in one run.merged event that moves its tickets to Done
+// (cancelled and done ones stay); a ticket moved back out of Done after
+// stays; without git nothing is followed.
+func TestFollowRuns(t *testing.T) {
+	c, d, f := newFixture(t)
+	r := gitOn(t, c, f)
+	branchOn(t, c, f, "run-w")
+	cancelled := newTicketIn(t, c, f, "Dropped", "cancelled")
+	done := newTicketIn(t, c, f, "Finished", "done")
+	w, err := c.CreateRun(bg, f.Owner.ID, f.Project.ID, core.RunInput{Name: "run-w", TicketIDs: []string{f.T1.ID, f.T2.ID, cancelled.ID, done.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := approveMerge(t, c, f, "run-w")
+	// Approved, not in main: nothing yet.
+	if n, err := c.FollowRuns(bg); n != 0 || err != nil {
+		t.Fatalf("%d %v", n, err)
+	}
+	mergeIntoMain(t, r, "run-w")
+
+	// Git missing: the candidate waits.
+	keep := c.Git
+	c.Git = nil
+	before := eventCount(t, d)
+	if n, err := c.FollowRuns(bg); n != 0 || err != nil || eventCount(t, d) != before {
+		t.Fatalf("followed without git: %d %v", n, err)
+	}
+	c.Git = keep
+
+	if n, err := c.FollowRuns(bg); n != 1 || err != nil {
+		t.Fatalf("%d %v", n, err)
+	}
+	if eventCount(t, d) != before+1 || lastKind(t, c) != core.EvRunMerged {
+		t.Fatal(lastKind(t, c))
+	}
+	var by string
+	if err := c.DB.QueryRow(`SELECT actor_id FROM events ORDER BY seq DESC LIMIT 1`).Scan(&by); err != nil || by != f.Owner.ID {
+		t.Fatalf("by %q %v", by, err)
+	}
+	p := runPayload(t, c)
+	if p.RunID != w.ID || p.Name != "run-w" || p.Head != a.Head || !equalIDs(p.TicketIDs, f.T1.ID, f.T2.ID, cancelled.ID, done.ID) || len(p.Moved) != 2 {
+		t.Fatalf("payload %+v", p)
+	}
+	for id, want := range map[string]string{f.T1.ID: "done", f.T2.ID: "done", cancelled.ID: "cancelled", done.ID: "done"} {
+		if got := statusCategory(t, c, id); got != want {
+			t.Errorf("%s in %s, want %s", id, got, want)
+		}
+	}
+	got, err := gen.New(c.DB).GetRun(bg, w.ID)
+	if err != nil || got.MergedHead != a.Head {
+		t.Fatalf("merged_head %q %v", got.MergedHead, err)
+	}
+	// Twice: one event only. A ticket moved back stays.
+	if _, err := c.MoveTicket(bg, f.Owner.ID, f.T1.ID, statusOf(t, f, "in_progress").ID, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	before = eventCount(t, d)
+	if n, err := c.FollowRuns(bg); n != 0 || err != nil || eventCount(t, d) != before {
+		t.Fatalf("followed again: %d %v", n, err)
+	}
+	if statusCategory(t, c, f.T1.ID) != "in_progress" {
+		t.Fatal("the ticket moved back was moved again")
+	}
+	// Merged now from the database alone.
+	q := gen.New(c.DB)
+	proj, _ := q.GetProject(bg, f.Project.ID)
+	vs, err := runs.Load(bg, q, nil, proj, []gen.Run{got}, false)
+	if err != nil || vs[0].State != runs.Merged {
+		t.Fatalf("%v %v", vs, err)
+	}
+}
+
+// Vaquero never merges, tags or pushes: asking, answering, following and
+// loading runs read only (rev-parse, merge-base, for-each-ref, and Open's
+// remote get-url).
+func TestRunsNeverWriteGit(t *testing.T) {
+	c, _, f := newFixture(t)
+	r := gitOn(t, c, f)
+	branchOn(t, c, f, "run-w")
+	if _, err := c.CreateRun(bg, f.Owner.ID, f.Project.ID, core.RunInput{Name: "run-w", TicketIDs: []string{f.T1.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	rec := gittest.Record(c.Git)
+	a := approveMerge(t, c, f, "run-w")
+	mergeIntoMain(t, r, "run-w")
+	if n, err := c.FollowRuns(bg); n != 1 || err != nil {
+		t.Fatalf("%d %v", n, err)
+	}
+	r.Tag("v1")
+	if _, err := c.AskDecision(bg, f.Owner.ID, core.DecisionInput{ProjectID: f.Project.ID, Kind: core.DecisionApproval, Subject: "release", Question: "Release v1?", Tag: "v1", Runs: []string{"run-w"}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = a
+	loadRun(t, c, f, "run-w")
+	if len(rec.Calls()) == 0 {
+		t.Fatal("no git ran; the test proves nothing")
+	}
+	for _, call := range rec.Calls() {
+		sub := gitread.Subcommand(call)
+		i := slices.Index(call, sub)
+		switch {
+		case sub == "rev-parse", sub == "merge-base", sub == "for-each-ref":
+		case sub == "remote" && len(call) > i+1 && call[i+1] == "get-url":
+		case sub == "config" && slices.Contains(call, "--get-regexp"): // the promisor read under an old git
+		default:
+			t.Errorf("git %v", call[i:])
+		}
+	}
+}

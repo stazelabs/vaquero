@@ -189,7 +189,8 @@ func TestHoldRefusedWhereNoStepApplies(t *testing.T) {
 	}
 	q := askOn(t, c, f, f.T1.ID)
 	// An approval answered otherwise than Approve.
-	ap, err := c.AskDecision(bg, builder(t, c, f).ID, core.DecisionInput{ProjectID: f.Project.ID, TicketIDs: []string{f.T2.ID}, Kind: core.DecisionApproval, Subject: "merge", Question: "Merge?"})
+	run := runFor(t, c, f, "run-h")
+	ap, err := c.AskDecision(bg, builder(t, c, f).ID, core.DecisionInput{ProjectID: f.Project.ID, RunID: run.Name, Kind: core.DecisionApproval, Subject: "merge", Question: "Merge?"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +312,12 @@ func TestGoInArchivedProject(t *testing.T) {
 // Go on a held approval moves nothing and clears the hold.
 func TestGoOnApproval(t *testing.T) {
 	c, d, f := holdFixture(t)
-	ap, err := c.AskDecision(bg, builder(t, c, f).ID, core.DecisionInput{ProjectID: f.Project.ID, TicketIDs: []string{f.T1.ID}, Kind: core.DecisionApproval, Subject: "release", Question: "Release?"})
+	run, err := c.CreateRun(bg, f.Owner.ID, f.Project.ID, core.RunInput{Name: "run-r"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	merge(t, c, run.ID)
+	ap, err := c.AskDecision(bg, builder(t, c, f).ID, core.DecisionInput{ProjectID: f.Project.ID, TicketIDs: []string{f.T1.ID}, Kind: core.DecisionApproval, Subject: "release", Question: "Release?", Tag: "v1.0.0", Runs: []string{"run-r"}})
 	if err != nil {
 		t.Fatal(err)
 	}

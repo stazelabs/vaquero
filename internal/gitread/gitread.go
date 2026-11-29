@@ -55,6 +55,12 @@
 // input is ErrInvalid. A failing command is an *Error carrying git's first
 // stderr line, cut to 200 characters.
 //
+// Runs (VAQ-137, W-R17) read through forms already allowed: BranchHead is
+// rev-parse --verify --quiet --end-of-options refs/heads/{branch}^{commit},
+// IsAncestor merge-base --is-ancestor of two commit hashes, and RefTips one
+// for-each-ref --format=%(objectname) %(*objectname) %(refname) of
+// refs/heads/ or refs/tags/, annotated tags peeled.
+//
 // PlaceOf (run Y) reads where a directory sits, for an agent session: its
 // work tree, the repo's main work tree and the branch, in two rev-parse
 // reads with the same guards, in whatever repo the directory is in.

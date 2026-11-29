@@ -17,10 +17,12 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/stazelabs/vaquero/internal/db/gen"
 	"github.com/stazelabs/vaquero/internal/gitread"
+	"github.com/stazelabs/vaquero/internal/runs"
 )
 
 // Core makes changes to the tracker.
@@ -38,6 +40,21 @@ type Core struct {
 	// refuses a repo path ("Git isn't installed, so repository features are
 	// off.").
 	Git *gitread.Repos
+	// RunGit reads runs' state over Git, keeping its ancestry answers
+	// (runs.Git); serve shares one with the handlers. Nil reads through a
+	// new one each call.
+	RunGit *runs.Git
+	// Logger takes the warnings of background work (FollowRuns); nil logs
+	// nothing.
+	Logger *slog.Logger
+}
+
+// runGit is the runs reader over c.Git.
+func (c *Core) runGit() *runs.Git {
+	if c.RunGit != nil {
+		return c.RunGit
+	}
+	return runs.NewGit(c.Git)
 }
 
 // New returns a Core writing through db.

@@ -296,6 +296,142 @@ func (q *Queries) ListRunDecisions(ctx context.Context, arg ListRunDecisionsPara
 	return items, nil
 }
 
+const listRunMergeState = `-- name: ListRunMergeState :many
+SELECT r.id, r.project_id, r.name, r.branch, r.created_by, r.created_at, r.merged_head,
+       CAST((SELECT count(*) FROM decisions o
+             WHERE o.project_id = r.project_id AND o.run_id = r.name
+               AND o.kind = 'approval' AND o.subject = 'merge' AND o.state = 'open') AS INTEGER) AS open_merges,
+       CAST(coalesce((SELECT CASE WHEN d.answer = 'Approve' COLLATE NOCASE THEN d.head ELSE '' END
+             FROM decisions d
+             WHERE d.project_id = r.project_id AND d.run_id = r.name
+               AND d.kind = 'approval' AND d.subject = 'merge' AND d.state = 'answered'
+             ORDER BY d.answered_at DESC, d.id DESC LIMIT 1), '') AS TEXT) AS approved_head
+FROM runs r
+WHERE r.project_id = ?1 AND r.name IN (/*SLICE:names*/?)
+ORDER BY r.name
+`
+
+type ListRunMergeStateParams struct {
+	ProjectID string
+	Names     []string
+}
+
+type ListRunMergeStateRow struct {
+	ID           string
+	ProjectID    string
+	Name         string
+	Branch       string
+	CreatedBy    string
+	CreatedAt    string
+	MergedHead   string
+	OpenMerges   int64
+	ApprovedHead string
+}
+
+// A project's runs by name, each with its open merge approvals and the
+// head its latest answered merge approval pinned when that was answered
+// Approve (” otherwise, or with none).
+func (q *Queries) ListRunMergeState(ctx context.Context, arg ListRunMergeStateParams) ([]ListRunMergeStateRow, error) {
+	query := listRunMergeState
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.ProjectID)
+	if len(arg.Names) > 0 {
+		for _, v := range arg.Names {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:names*/?", strings.Repeat(",?", len(arg.Names))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:names*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRunMergeStateRow{}
+	for rows.Next() {
+		var i ListRunMergeStateRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.Name,
+			&i.Branch,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.MergedHead,
+			&i.OpenMerges,
+			&i.ApprovedHead,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRunReleases = `-- name: ListRunReleases :many
+SELECT rr.run_id, rr.head, d.id AS decision_id, d.tag,
+       CAST(d.answer = 'Approve' COLLATE NOCASE AS INTEGER) AS approved
+FROM release_runs rr JOIN decisions d ON d.id = rr.decision_id
+WHERE rr.run_id IN (/*SLICE:ids*/?) AND d.state = 'answered'
+ORDER BY rr.run_id, d.answered_at, d.id
+`
+
+type ListRunReleasesRow struct {
+	RunID      string
+	Head       string
+	DecisionID string
+	Tag        string
+	Approved   int64
+}
+
+// The answered release approvals naming each given run, with the tag and
+// the run's head they pinned, and whether they were answered Approve.
+func (q *Queries) ListRunReleases(ctx context.Context, ids []string) ([]ListRunReleasesRow, error) {
+	query := listRunReleases
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRunReleasesRow{}
+	for rows.Next() {
+		var i ListRunReleasesRow
+		if err := rows.Scan(
+			&i.RunID,
+			&i.Head,
+			&i.DecisionID,
+			&i.Tag,
+			&i.Approved,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRunTickets = `-- name: ListRunTickets :many
 SELECT t.id, t.title, t.number, t.tier, t.version, p.key AS project_key, t.project_id,
        s.name AS status_name, s.category, rt.position, rt.added_at
@@ -334,6 +470,79 @@ func (q *Queries) ListRunTickets(ctx context.Context, runID string) ([]ListRunTi
 	for rows.Next() {
 		var i ListRunTicketsRow
 		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Number,
+			&i.Tier,
+			&i.Version,
+			&i.ProjectKey,
+			&i.ProjectID,
+			&i.StatusName,
+			&i.Category,
+			&i.Position,
+			&i.AddedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRunsTickets = `-- name: ListRunsTickets :many
+SELECT rt.run_id, t.id, t.title, t.number, t.tier, t.version, p.key AS project_key, t.project_id,
+       s.name AS status_name, s.category, rt.position, rt.added_at
+FROM run_tickets rt
+JOIN tickets t ON t.id = rt.ticket_id
+JOIN projects p ON p.id = t.project_id
+JOIN statuses s ON s.id = t.status_id
+WHERE rt.run_id IN (/*SLICE:ids*/?)
+ORDER BY rt.run_id, rt.position, t.id
+`
+
+type ListRunsTicketsRow struct {
+	RunID      string
+	ID         string
+	Title      string
+	Number     int64
+	Tier       string
+	Version    int64
+	ProjectKey string
+	ProjectID  string
+	StatusName string
+	Category   string
+	Position   int64
+	AddedAt    string
+}
+
+// The tickets of each given run, as ListRunTickets reads them.
+func (q *Queries) ListRunsTickets(ctx context.Context, ids []string) ([]ListRunsTicketsRow, error) {
+	query := listRunsTickets
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRunsTicketsRow{}
+	for rows.Next() {
+		var i ListRunsTicketsRow
+		if err := rows.Scan(
+			&i.RunID,
 			&i.ID,
 			&i.Title,
 			&i.Number,
@@ -465,6 +674,21 @@ type SetRunBranchParams struct {
 
 func (q *Queries) SetRunBranch(ctx context.Context, arg SetRunBranchParams) error {
 	_, err := q.db.ExecContext(ctx, setRunBranch, arg.Branch, arg.ID)
+	return err
+}
+
+const setRunMerged = `-- name: SetRunMerged :exec
+UPDATE runs SET merged_head = ? WHERE id = ? AND merged_head = ''
+`
+
+type SetRunMergedParams struct {
+	MergedHead string
+	ID         string
+}
+
+// The sweep records the commit that reached main (W-R14), once.
+func (q *Queries) SetRunMerged(ctx context.Context, arg SetRunMergedParams) error {
+	_, err := q.db.ExecContext(ctx, setRunMerged, arg.MergedHead, arg.ID)
 	return err
 }
 

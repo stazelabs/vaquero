@@ -625,6 +625,63 @@ func (g *Repo) OnRemoteMain(ctx context.Context, commit string) (on, known bool,
 	return false, false, err
 }
 
+// BranchHead is a local branch's commit (refs/heads/{branch}, never a tag
+// or another ref of the name); ErrNoRev when the repo has no such branch.
+func (g *Repo) BranchHead(ctx context.Context, branch string) (string, error) {
+	if !ValidRev(branch) {
+		return "", ErrInvalid
+	}
+	return g.commit(ctx, "refs/heads/"+branch)
+}
+
+// IsAncestor reports whether commit is of or one of its ancestors. Both
+// must be commit hashes (resolved already), so the answer for a pair never
+// changes and callers may keep it.
+func (g *Repo) IsAncestor(ctx context.Context, commit, of string) (bool, error) {
+	if !isHash(commit) || !isHash(of) {
+		return false, ErrInvalid
+	}
+	_, err := g.git(ctx, "merge-base", "--is-ancestor", commit, of)
+	switch {
+	case err == nil:
+		return true, nil
+	case exitCode(err) == 1:
+		return false, nil
+	}
+	return false, err
+}
+
+// RefTips is every ref under prefix (refs/heads/ or refs/tags/, nothing
+// else) by its name less the prefix, with its commit: an annotated tag is
+// peeled to what it tags. One for-each-ref. A name ValidRev refuses is left
+// out, so every name can be passed back to the other reads.
+func (g *Repo) RefTips(ctx context.Context, prefix string) (map[string]string, error) {
+	if prefix != "refs/heads/" && prefix != "refs/tags/" {
+		return nil, ErrInvalid
+	}
+	out, err := g.git(ctx, "for-each-ref", "--format=%(objectname) %(*objectname) %(refname)", prefix)
+	if err != nil {
+		return nil, err
+	}
+	tips := map[string]string{}
+	for line := range strings.SplitSeq(string(out), "\n") {
+		f := strings.Fields(line)
+		if len(f) < 2 || len(f) > 3 {
+			continue
+		}
+		obj, ref := f[0], f[len(f)-1]
+		if len(f) == 3 {
+			obj = f[1] // the peeled object
+		}
+		name, ok := strings.CutPrefix(ref, prefix)
+		if !ok || !ValidRev(name) || !isHash(obj) {
+			continue
+		}
+		tips[name] = obj
+	}
+	return tips, nil
+}
+
 // TagExists reports whether the repo has the tag locally.
 func (g *Repo) TagExists(ctx context.Context, tag string) (bool, error) {
 	if !ValidRev(tag) {

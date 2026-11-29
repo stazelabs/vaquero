@@ -287,6 +287,22 @@ func (q *Queries) GetDecision(ctx context.Context, id string) (Decision, error) 
 	return i, err
 }
 
+const insertReleaseRun = `-- name: InsertReleaseRun :exec
+INSERT INTO release_runs (decision_id, run_id, head) VALUES (?, ?, ?)
+`
+
+type InsertReleaseRunParams struct {
+	DecisionID string
+	RunID      string
+	Head       string
+}
+
+// A release approval's run, with its merged head as asked (W-R16).
+func (q *Queries) InsertReleaseRun(ctx context.Context, arg InsertReleaseRunParams) error {
+	_, err := q.db.ExecContext(ctx, insertReleaseRun, arg.DecisionID, arg.RunID, arg.Head)
+	return err
+}
+
 const listAgentRulings = `-- name: ListAgentRulings :many
 SELECT d.id, d.project_id, d.run_id, d.kind, d.subject, d.question, d.options, d.recommendation, d.why, d.state, d.answer, d.answer_note, d.answered_by, d.answered_at, d.relayed_by, d.relayed_words, d.asked_by, d.asked_at, d.recommended, d.held, d.head, d.tag FROM decisions d
 JOIN projects p ON p.id = d.project_id
@@ -919,6 +935,72 @@ func (q *Queries) ListDecisionsChangedFor(ctx context.Context, arg ListDecisions
 	return items, nil
 }
 
+const listFollowCandidates = `-- name: ListFollowCandidates :many
+SELECT r.id, r.name, r.branch, r.project_id, r.created_by, p.repo_path, p.main_branch, p.remote,
+       d.id AS decision_id, d.head
+FROM runs r
+JOIN projects p ON p.id = r.project_id
+JOIN decisions d ON d.id = (
+    SELECT d2.id FROM decisions d2
+    WHERE d2.project_id = r.project_id AND d2.run_id = r.name
+      AND d2.kind = 'approval' AND d2.subject = 'merge' AND d2.state = 'answered'
+    ORDER BY d2.answered_at DESC, d2.id DESC LIMIT 1)
+WHERE r.merged_head = '' AND p.archived_at IS NULL AND p.repo_path <> ''
+  AND d.head <> '' AND d.answer = 'Approve' COLLATE NOCASE
+  AND (?1 IS NULL OR r.id = ?1)
+ORDER BY r.id
+`
+
+type ListFollowCandidatesRow struct {
+	ID         string
+	Name       string
+	Branch     string
+	ProjectID  string
+	CreatedBy  string
+	RepoPath   string
+	MainBranch string
+	Remote     string
+	DecisionID string
+	Head       string
+}
+
+// The runs the sweep follows (W-R14): unmerged, in a non-archived project
+// with a repo, whose latest answered merge approval was answered Approve
+// and pinned a head. With run, that run alone (the transaction's re-read).
+func (q *Queries) ListFollowCandidates(ctx context.Context, run interface{}) ([]ListFollowCandidatesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFollowCandidates, run)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFollowCandidatesRow{}
+	for rows.Next() {
+		var i ListFollowCandidatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Branch,
+			&i.ProjectID,
+			&i.CreatedBy,
+			&i.RepoPath,
+			&i.MainBranch,
+			&i.Remote,
+			&i.DecisionID,
+			&i.Head,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listHeldDecisions = `-- name: ListHeldDecisions :many
 SELECT d.id, d.project_id, d.run_id, d.kind, d.subject, d.question, d.options, d.recommendation, d.why, d.state, d.answer, d.answer_note, d.answered_by, d.answered_at, d.relayed_by, d.relayed_words, d.asked_by, d.asked_at, d.recommended, d.held, d.head, d.tag FROM decisions d
 JOIN projects p ON p.id = d.project_id
@@ -1057,6 +1139,59 @@ func (q *Queries) ListOpenDecisionIDsAskedBy(ctx context.Context, arg ListOpenDe
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReleaseRuns = `-- name: ListReleaseRuns :many
+SELECT rr.decision_id, rr.run_id, rr.head, r.name
+FROM release_runs rr JOIN runs r ON r.id = rr.run_id
+WHERE rr.decision_id IN (/*SLICE:ids*/?)
+ORDER BY rr.decision_id, r.name
+`
+
+type ListReleaseRunsRow struct {
+	DecisionID string
+	RunID      string
+	Head       string
+	Name       string
+}
+
+// The runs each given release approval covers, with the head pinned.
+func (q *Queries) ListReleaseRuns(ctx context.Context, ids []string) ([]ListReleaseRunsRow, error) {
+	query := listReleaseRuns
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListReleaseRunsRow{}
+	for rows.Next() {
+		var i ListReleaseRunsRow
+		if err := rows.Scan(
+			&i.DecisionID,
+			&i.RunID,
+			&i.Head,
+			&i.Name,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

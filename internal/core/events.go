@@ -59,7 +59,9 @@ import (
 //     ({"ticket_id", "from_status", "to_status"}, MovedTicket) the tickets
 //     an answer or a Go moved on to Todo, written in the same transaction
 //     with no event of their own, only tickets still in the decision's
-//     project; words a relayed Go's quote of the owner, cut to 200.
+//     project; words a relayed Go's quote of the owner, cut to 200. A
+//     merge approval's decision.asked moves the run's backlog, todo and
+//     in-progress tickets to In review the same way (W-R13).
 //   - ticket.moved: {"from": "VAQ-7", "to": "OTH-3", "from_project",
 //     "from_project_id", "to_project", "changes"?, "sub_tickets",
 //     "ticket_ids", "open_decisions"?}, on the moved ticket in its new

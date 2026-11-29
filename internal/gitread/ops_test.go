@@ -90,3 +90,57 @@ func TestDocsRefusedForms(t *testing.T) {
 		t.Errorf("the Docs form: %v", err)
 	}
 }
+
+// BranchHead is a branch's commit (ErrNoRev once it is gone); IsAncestor
+// compares two hashes either way and refuses anything else; RefTips lists
+// a prefix's refs with their commits, an annotated tag peeled.
+func TestBranchHeadIsAncestorRefTips(t *testing.T) {
+	r := gittest.Repo(t)
+	base := r.WriteCommit("a.md", "a\n", "one")
+	r.Branch("feat")
+	tip := r.WriteCommit("b.md", "b\n", "feat")
+	r.Checkout("main")
+	r.Tag("v1")
+	r.Git("tag", "-a", "v2", "-m", "annotated", "feat")
+	r.Git("branch", "gone")
+	_, g := open(t, r)
+	ctx := t.Context()
+
+	if h, err := g.BranchHead(ctx, "feat"); err != nil || h != tip {
+		t.Fatalf("BranchHead feat = %q %v, want %s", h, err, tip)
+	}
+	if h, err := g.BranchHead(ctx, "gone"); err != nil || h != base {
+		t.Fatalf("BranchHead gone = %q %v", h, err)
+	}
+	r.Git("branch", "-D", "gone")
+	if _, err := g.BranchHead(ctx, "gone"); !errors.Is(err, gitread.ErrNoRev) {
+		t.Fatalf("a gone branch: %v", err)
+	}
+	if _, err := g.BranchHead(ctx, "-x"); !errors.Is(err, gitread.ErrInvalid) {
+		t.Fatalf("a bad branch: %v", err)
+	}
+
+	if in, err := g.IsAncestor(ctx, base, tip); err != nil || !in {
+		t.Fatalf("base in tip: %v %v", in, err)
+	}
+	if in, err := g.IsAncestor(ctx, tip, base); err != nil || in {
+		t.Fatalf("tip in base: %v %v", in, err)
+	}
+	for _, bad := range [][2]string{{"main", tip}, {base, "HEAD"}, {"--all", tip}, {base, ""}} {
+		if _, err := g.IsAncestor(ctx, bad[0], bad[1]); !errors.Is(err, gitread.ErrInvalid) {
+			t.Errorf("IsAncestor %q: %v", bad, err)
+		}
+	}
+
+	heads, err := g.RefTips(ctx, "refs/heads/")
+	if err != nil || len(heads) != 2 || heads["main"] != base || heads["feat"] != tip {
+		t.Fatalf("heads %v %v", heads, err)
+	}
+	tags, err := g.RefTips(ctx, "refs/tags/")
+	if err != nil || len(tags) != 2 || tags["v1"] != base || tags["v2"] != tip {
+		t.Fatalf("tags %v %v (want v2 peeled to %s)", tags, err, tip)
+	}
+	if _, err := g.RefTips(ctx, "refs/remotes/"); !errors.Is(err, gitread.ErrInvalid) {
+		t.Fatalf("another prefix: %v", err)
+	}
+}
