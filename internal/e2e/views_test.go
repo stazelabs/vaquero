@@ -137,6 +137,11 @@ func TestE2ESavedViews(t *testing.T) {
 				p.until(`document.getElementById("vq-confirm").open`)
 				p.reloaded(func() { p.click(`[data-confirm-ok]`) }, `location.pathname === "/list"`)
 				toast("View Urgent x deleted.")
+				// The delete posted once, and the view page's own live refresh
+				// (sent by the delete's event) didn't reload a gone view.
+				if n := p.srv.requests("POST /views/" + id + "/delete"); n != 1 {
+					t.Errorf("the delete posted %d times", n)
+				}
 				if eval[bool](p, `!!document.querySelector("#vq-sidebar [data-nav-views]")`) {
 					t.Error("the sidebar still lists views")
 				}

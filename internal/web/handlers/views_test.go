@@ -168,10 +168,8 @@ func TestViewPages(t *testing.T) {
 		t.Fatalf("unknown: %d %q", r.Status, r.Location)
 	}
 	contains(t, c.Follow(r).Body, "That no longer exists.")
-	for _, path := range []string{"/views/" + v.ID, "/views/" + v.ID + "/delete"} {
-		if r := c.Post(path, url.Values{"name": {"X"}}); r.Status != http.StatusSeeOther || r.Location != "/" {
-			t.Fatalf("POST %s unknown: %d %q", path, r.Status, r.Location)
-		}
+	if r := c.Post("/views/"+v.ID, url.Values{"name": {"X"}}); r.Status != http.StatusSeeOther || r.Location != "/" {
+		t.Fatalf("POST unknown: %d %q", r.Status, r.Location)
 	}
 
 	// A view whose projects are all deleted says so, and never widens.
@@ -268,4 +266,39 @@ func TestViewEventsWorded(t *testing.T) {
 	}
 	page := e.Client().Get("/activity").Body
 	contains(t, page, "saved the view Bugs", "renamed the view Bugs to Triage", "changed the view Triage", "deleted the view Triage")
+}
+
+// Deleting a view that is already gone (a second tab, a double post) lands
+// on the list with a toast, and a live refresh of a gone view's page
+// neither reloads it nor queues a toast for the next page: it answers 204
+// with the toast in place, so it can't race a delete's own redirect.
+func TestViewDeleteGone(t *testing.T) {
+	e := webtest.New(t)
+	project(t, e)
+	c := e.Client()
+	v, err := e.Deps.Core.CreateView(bg, e.Deps.Actor.ID, core.ViewInput{Name: "Bugs", Query: "tag=x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := c.Post("/views/"+v.ID+"/delete", nil); r.Status != http.StatusSeeOther || r.Location != "/list" {
+		t.Fatalf("delete: %d %q", r.Status, r.Location)
+	}
+	r := c.Post("/views/"+v.ID+"/delete", nil)
+	if r.Status != http.StatusSeeOther || r.Location != "/list" {
+		t.Fatalf("second delete: %d %q, want 303 to /list", r.Status, r.Location)
+	}
+	next := c.Follow(r)
+	if next.Status == http.StatusFound {
+		next = c.Follow(next)
+	}
+	contains(t, next.Body, "That no longer exists.")
+
+	hx := c.GetHX("/views/" + v.ID + "?tag=x")
+	if hx.Status != http.StatusNoContent || hx.Header.Get("HX-Refresh") != "" || hx.Header.Get("HX-Redirect") != "" {
+		t.Fatalf("refresh of a gone view: %d refresh %q redirect %q", hx.Status, hx.Header.Get("HX-Refresh"), hx.Header.Get("HX-Redirect"))
+	}
+	if strings.Contains(strings.Join(hx.Header.Values("Set-Cookie"), ";"), "vq_flash") {
+		t.Fatal("the refresh queued a toast for the next page")
+	}
+	contains(t, hx.Header.Get("HX-Trigger"), `"vq:toast"`, "That no longer exists.")
 }

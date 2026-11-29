@@ -149,16 +149,19 @@ func redrawList(w http.ResponseWriter, r *http.Request, d Deps, from string, a v
 }
 
 // viewFromURL reads the owner's view named by the path; anyone else's, or
-// one that is gone, goes home with "That no longer exists." (a live
-// refresh reloads the page instead).
-func viewFromURL(w http.ResponseWriter, r *http.Request, d Deps) (gen.View, bool) {
+// one that is gone, goes to goneTo with "That no longer exists." A live
+// refresh of a gone view answers 204 with the toast in place: reloading
+// the page (HX-Refresh) or queueing the toast for the next one would race
+// a delete's own redirect, whose event is what sent the refresh.
+func viewFromURL(w http.ResponseWriter, r *http.Request, d Deps, goneTo string) (gen.View, bool) {
 	v, err := d.R.GetView(r.Context(), gen.GetViewParams{ID: chi.URLParam(r, "id"), ActorID: d.Actor.ID})
 	if errors.Is(err, sql.ErrNoRows) {
 		if r.Header.Get("HX-Request") == "true" {
-			refreshWith(w, "That no longer exists.")
+			w.Header().Set("HX-Trigger", toastTrigger("That no longer exists.", true))
+			w.WriteHeader(http.StatusNoContent)
 			return v, false
 		}
-		redirectWithFlash(w, r, flash.Error, "That no longer exists.", "/")
+		redirectWithFlash(w, r, flash.Error, "That no longer exists.", goneTo)
 		return v, false
 	}
 	if err != nil {
@@ -174,7 +177,7 @@ func viewFromURL(w http.ResponseWriter, r *http.Request, d Deps) (gen.View, bool
 // so; it never widens to every project (AB-R8).
 func ViewShow(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		v, ok := viewFromURL(w, r, d)
+		v, ok := viewFromURL(w, r, d, "/")
 		if !ok {
 			return
 		}
@@ -218,7 +221,7 @@ func ViewShow(d Deps) http.HandlerFunc {
 // changes). Either goes back to the view with a toast.
 func ViewUpdate(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		v, ok := viewFromURL(w, r, d)
+		v, ok := viewFromURL(w, r, d, "/")
 		if !ok {
 			return
 		}
@@ -256,17 +259,18 @@ func ViewUpdate(d Deps) http.HandlerFunc {
 }
 
 // ViewDelete is POST /views/{id}/delete, behind the confirm dialog: the
-// view goes, its tickets stay, and the page goes to Tickets.
+// view goes, its tickets stay, and the page goes to Tickets; a view
+// already gone lands there too, with "That no longer exists.".
 func ViewDelete(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		v, ok := viewFromURL(w, r, d)
+		v, ok := viewFromURL(w, r, d, "/list")
 		if !ok {
 			return
 		}
 		err := d.Core.DeleteView(r.Context(), d.Actor.ID, v.ID)
 		switch {
 		case errors.Is(err, core.ErrNotFound):
-			redirectWithFlash(w, r, flash.Error, "That no longer exists.", "/")
+			redirectWithFlash(w, r, flash.Error, "That no longer exists.", "/list")
 			return
 		case err != nil:
 			serverError(w, r, d, err)
