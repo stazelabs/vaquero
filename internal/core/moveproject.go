@@ -19,12 +19,6 @@ type MovedSubTicket struct {
 	To   string `json:"to"`
 }
 
-// inOpenRun reports whether any of the tickets is in an open run, which
-// moving them would pull out from under (ruling N-R2). Runs arrive with
-// the agent workflow's part 3; until then no ticket is in one. Part 3
-// replaces this with its check, inside the move's transaction.
-var inOpenRun = func(context.Context, *gen.Queries, []string) (bool, error) { return false, nil }
-
 // MoveTicketToProject moves a ticket, with its sub-tickets all the way
 // down, into the project targetID (VAQ-18). Each takes the target's next
 // number, parent first; its old key keeps leading to it (ticket_old_keys,
@@ -44,8 +38,10 @@ var inOpenRun = func(context.Context, *gen.Queries, []string) (bool, error) { re
 //
 // Refused: a sub-ticket on its own ("Move its parent, or detach it
 // first."), the ticket's own project, an archived target, a ticket in an
-// open run, and with version > 0 a stale version (*Conflict). One
-// ticket.moved event on the ticket, in the target project.
+// unmerged run or with a sub-ticket in one ("VAQ-12 is in run-w; remove it
+// from the run first."), and with version > 0 a stale version
+// (*Conflict). One ticket.moved event on the ticket, in the target
+// project.
 func (c *Core) MoveTicketToProject(ctx context.Context, by, ticketID, targetID string, version int64) (gen.Ticket, error) {
 	var t gen.Ticket
 	err := c.tx(ctx, func(q *gen.Queries) error {
@@ -92,12 +88,15 @@ func (c *Core) MoveTicketToProject(ctx context.Context, by, ticketID, targetID s
 		for i, s := range all {
 			ids[i] = s.ID
 		}
-		busy, err := inOpenRun(ctx, q, ids)
+		// Ruling N-R2, W-R24: a ticket in an unmerged run stays, and so does
+		// a parent of one.
+		busy, run, err := unmergedRunOf(ctx, q, ids)
 		if err != nil {
 			return err
 		}
-		if busy {
-			return invalid("project", key+" is in an open run; move it once the run ends.")
+		if busy != "" {
+			n := slices.IndexFunc(all, func(s gen.Ticket) bool { return s.ID == busy })
+			return invalid("project", TicketKey{Project: from.Key, Number: all[n].Number}.String()+" is in "+run+"; remove it from the run first.")
 		}
 		m, err := newProjectMap(ctx, q, from.ID, to.ID)
 		if err != nil {

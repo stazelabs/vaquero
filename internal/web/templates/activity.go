@@ -269,6 +269,15 @@ func EventSentence(e EventView) string {
 		return "ended session " + s("name")
 	case core.EvSessionLapsed:
 		return "let session " + s("name") + " lapse"
+	case core.EvRunCreated:
+		return "made run " + s("name")
+	case core.EvRunUpdated:
+		return "changed run " + s("name")
+	case core.EvRunRemoved:
+		return "removed run " + s("name")
+	case core.EvRunMerged:
+		moved, _ := e.Payload["moved"].([]any)
+		return s("name") + " reached main; " + countLabel(int64(len(moved)), "ticket", "tickets") + " moved to Done"
 	case core.EvActorCreated:
 		return "joined"
 	case core.EvActorUpdated:
@@ -519,13 +528,14 @@ var eventIcons = map[string]string{
 	core.EvTicketClaimed: "claim", core.EvTicketReleased: "unclaim", core.EvClaimLapsed: "lapsed",
 	core.EvSessionStarted: "agent", core.EvSessionEnded: "agent", core.EvSessionLapsed: "lapsed",
 	core.EvWorkLogged: "worklog",
+	core.EvRunRemoved: "delete", core.EvRunMerged: "merge",
 }
 
 // prefixIcons are the glyphs for each kind's first word.
 var prefixIcons = map[string]string{
 	"project": "project", "status": "settings", "milestone": "milestone",
 	"comment": "comment", "attachment": "attachment", "link": "link", "token": "token", "tag": "tag",
-	"plan": "plan", "decision": "decision", "ref": "link",
+	"plan": "plan", "decision": "decision", "ref": "link", "run": "run",
 }
 
 // EventIcon is the glyph an activity line starts with.

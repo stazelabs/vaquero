@@ -99,6 +99,8 @@ type Decision struct {
 	AskedAt        string
 	Recommended    string
 	Held           int64
+	Head           string
+	Tag            string
 }
 
 type DecisionTicket struct {
@@ -201,6 +203,29 @@ type ProjectLink struct {
 	Kind        string
 	CreatedAt   string
 	CreatedBy   string
+}
+
+type ReleaseRun struct {
+	DecisionID string
+	RunID      string
+	Head       string
+}
+
+type Run struct {
+	ID         string
+	ProjectID  string
+	Name       string
+	Branch     string
+	CreatedBy  string
+	CreatedAt  string
+	MergedHead string
+}
+
+type RunTicket struct {
+	RunID    string
+	TicketID string
+	Position int64
+	AddedAt  string
 }
 
 type Session struct {

@@ -97,22 +97,33 @@ func moveOn(ctx context.Context, q *gen.Queries, ids []string, now string) ([]Mo
 		if err != nil {
 			return nil, fmt.Errorf("get ticket: %w", err)
 		}
-		from, err := q.GetStatus(ctx, t.StatusID)
+		m, err := moveToCategory(ctx, q, t, "todo", now)
 		if err != nil {
-			return nil, fmt.Errorf("get status: %w", err)
+			return nil, err
 		}
-		to, err := q.FirstStatusInCategory(ctx, gen.FirstStatusInCategoryParams{ProjectID: t.ProjectID, Category: "todo"})
-		if err != nil {
-			return nil, fmt.Errorf("first todo status: %w", err)
-		}
-		max, err := q.MaxPositionInStatus(ctx, to.ID)
-		if err != nil {
-			return nil, fmt.Errorf("column end: %w", err)
-		}
-		if err := q.PlaceTicket(ctx, gen.PlaceTicketParams{StatusID: to.ID, Position: max + positionStep, StatusChangedAt: now, UpdatedAt: now, ID: t.ID}); err != nil {
-			return nil, fmt.Errorf("place ticket: %w", err)
-		}
-		out = append(out, MovedTicket{TicketID: t.ID, FromStatus: from.Name, ToStatus: to.Name})
+		out = append(out, m)
 	}
 	return out, nil
+}
+
+// moveToCategory puts t at the end of its project's first status of
+// category, its version raised and status_changed_at set to now, and says
+// what moved. It writes no event; the caller's event carries the move.
+func moveToCategory(ctx context.Context, q *gen.Queries, t gen.Ticket, category, now string) (MovedTicket, error) {
+	from, err := q.GetStatus(ctx, t.StatusID)
+	if err != nil {
+		return MovedTicket{}, fmt.Errorf("get status: %w", err)
+	}
+	to, err := q.FirstStatusInCategory(ctx, gen.FirstStatusInCategoryParams{ProjectID: t.ProjectID, Category: category})
+	if err != nil {
+		return MovedTicket{}, fmt.Errorf("first %s status: %w", category, err)
+	}
+	max, err := q.MaxPositionInStatus(ctx, to.ID)
+	if err != nil {
+		return MovedTicket{}, fmt.Errorf("column end: %w", err)
+	}
+	if err := q.PlaceTicket(ctx, gen.PlaceTicketParams{StatusID: to.ID, Position: max + positionStep, StatusChangedAt: now, UpdatedAt: now, ID: t.ID}); err != nil {
+		return MovedTicket{}, fmt.Errorf("place ticket: %w", err)
+	}
+	return MovedTicket{TicketID: t.ID, FromStatus: from.Name, ToStatus: to.Name}, nil
 }

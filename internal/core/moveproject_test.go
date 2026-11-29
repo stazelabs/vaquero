@@ -1,7 +1,6 @@
 package core_test
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"maps"
@@ -222,8 +221,8 @@ func TestMoveTicketToProjectTakesSubTickets(t *testing.T) {
 	}
 }
 
-// Refusals: the same project, an archived target, a stale version, an open
-// run (the hook), a missing project.
+// Refusals: the same project, an archived target, a stale version, an
+// unmerged run, a missing project.
 func TestMoveTicketToProjectRefusals(t *testing.T) {
 	c, d, f := newFixture(t)
 	snap := snapshot(t, d)
@@ -238,11 +237,16 @@ func TestMoveTicketToProjectRefusals(t *testing.T) {
 	if _, err := c.MoveTicketToProject(bg, f.Owner.ID, f.T1.ID, "no-such-project", 0); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("missing project: %v", err)
 	}
-	restore := core.SetInOpenRun(func(context.Context, *gen.Queries, []string) (bool, error) { return true, nil })
+	if got := snapshot(t, d); !maps.Equal(got, snap) {
+		t.Fatal("a refused move wrote")
+	}
+	if _, err := c.CreateRun(bg, f.Owner.ID, f.Project.ID, core.RunInput{Name: "run-w", TicketIDs: []string{f.T1.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	snap = snapshot(t, d)
 	_, err = c.MoveTicketToProject(bg, f.Owner.ID, f.T1.ID, f.Other.ID, 0)
-	restore()
-	if !strings.Contains(invalidMsg(err), "open run") {
-		t.Fatalf("open run: %v", err)
+	if !strings.Contains(invalidMsg(err), "is in run-w") {
+		t.Fatalf("unmerged run: %v", err)
 	}
 	if got := snapshot(t, d); !maps.Equal(got, snap) {
 		t.Fatal("a refused move wrote")

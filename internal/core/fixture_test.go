@@ -31,6 +31,9 @@ type fixture struct {
 	// Session: none in the fixture; opSetup starts one where an operation
 	// needs it.
 	Session gen.Session
+	// Run: none in the fixture; opSetup makes one where an operation
+	// needs it.
+	Run gen.Run
 }
 
 func newFixture(t *testing.T) (*core.Core, dbtest.DB, fixture) {

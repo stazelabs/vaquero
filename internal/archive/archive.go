@@ -39,7 +39,9 @@
 // exported whole; an export from before it loads with no references.
 // actor_avatars (0013, VAQ-149) is exported whole like project_icons, and
 // actors carry their display_name; an export from before them loads with
-// no avatars and no display names.
+// no avatars and no display names. runs, run_tickets and release_runs
+// (0019, VAQ-137) are exported whole, and decisions carry their head and
+// tag; an export from before them loads with no runs.
 //
 // Left out: api_tokens, mcp_calls, sessions (0017, run Y: agent sessions
 // are presence, not records), event_tickets (derived, rebuilt on load),
@@ -84,8 +86,8 @@ const (
 // Tables are the exported tables, parents before children.
 var Tables = []string{
 	"settings", "actors", "actor_avatars", "projects", "project_links", "statuses", "milestones", "tags",
-	"tickets", "ticket_refs", "ticket_old_keys", "ticket_tags", "comments", "work_log", "ticket_links", "attachments",
-	"plans", "plan_revisions", "decisions", "decision_tickets", "approvals", "project_icons", "events",
+	"tickets", "runs", "run_tickets", "ticket_refs", "ticket_old_keys", "ticket_tags", "comments", "work_log", "ticket_links", "attachments",
+	"plans", "plan_revisions", "decisions", "decision_tickets", "release_runs", "approvals", "project_icons", "events",
 }
 
 // Header is export.json's first fields.

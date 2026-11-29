@@ -6,7 +6,8 @@
 // map, a ticket with a tier and a model, a change with full provenance, a
 // plan with two revisions, decisions (a ruling, and a group plan approval
 // answered by relay, with its approvals; a held question and a held merge
-// approval) and an MCP log row. The upgrade fixture (scripts/fixture) and the export tests use it.
+// approval), runs (one with its tickets, changed once, and one removed)
+// and an MCP log row. The upgrade fixture (scripts/fixture) and the export tests use it.
 package coreseed
 
 import (
@@ -278,6 +279,24 @@ func Seed(ctx context.Context, c *core.Core, q *gen.Queries, store blobs.Store, 
 		return err
 	}
 	if _, err := c.AnswerDecision(ctx, by, merge.ID, core.Answer{Option: core.ApproveLabel, Hold: true}); err != nil {
+		return err
+	}
+	// Runs (VAQ-137): run-1 (the name the ruling above gave) with two
+	// tickets, then an update that adds the moved ticket (a todo, which
+	// joining moves to In progress) and removes one; and a run made and
+	// removed. The seed has no git, so nothing is merged.
+	run, err := c.CreateRun(ctx, agent.ID, vaq.ID, core.RunInput{Name: "run-1", TicketIDs: []string{review.ID, done.ID}})
+	if err != nil {
+		return err
+	}
+	if _, err := c.UpdateRun(ctx, agent.ID, run.ID, core.RunPatch{Add: []string{moving.ID}, Remove: []string{done.ID}}); err != nil {
+		return err
+	}
+	dropped, err := c.CreateRun(ctx, by, vaq.ID, core.RunInput{Name: "run-gone", Branch: "gone", TicketIDs: []string{done.ID}})
+	if err != nil {
+		return err
+	}
+	if err := c.RemoveRun(ctx, by, dropped.ID); err != nil {
 		return err
 	}
 	// Archived last: an archived project takes no new tickets or links.

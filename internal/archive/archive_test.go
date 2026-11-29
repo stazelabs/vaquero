@@ -311,6 +311,12 @@ func TestExportEveryColumn(t *testing.T) {
 	if _, err := d.W.ExecContext(bg, "INSERT INTO settings (key, value, updated_at) VALUES ('example', 'yes', 'x')"); err != nil {
 		t.Fatal(err)
 	}
+	// The seed has no git, so it pins no release (a release approval names
+	// merged runs only); a row here has its columns checked.
+	if _, err := d.W.ExecContext(bg, `INSERT INTO release_runs (decision_id, run_id, head)
+		SELECT (SELECT id FROM decisions LIMIT 1), (SELECT id FROM runs LIMIT 1), 'abc1234'`); err != nil {
+		t.Fatal(err)
+	}
 	tb := tables(t, unpack(t, export(t, d, store))[0].data)
 	for _, name := range archive.Tables {
 		var cols []string

@@ -104,6 +104,7 @@
     "projects": "folder-kanban",
     "ready": "zap",
     "repository": "git-branch",
+    "run": "git-pull-request-arrow",
     "search": "search",
     "settings": "settings",
     "sub-tickets": "list-tree",

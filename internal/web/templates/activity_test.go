@@ -36,6 +36,28 @@ func TestSessionWording(t *testing.T) {
 	}
 }
 
+// VAQ-137: the run events' sentences and glyphs.
+func TestRunWording(t *testing.T) {
+	two := []any{map[string]any{"ticket_id": "a"}, map[string]any{"ticket_id": "b"}}
+	for want, e := range map[string]EventView{
+		"made run run-w":    {Kind: core.EvRunCreated, Payload: map[string]any{"name": "run-w"}},
+		"changed run run-w": {Kind: core.EvRunUpdated, Payload: map[string]any{"name": "run-w"}},
+		"removed run run-w": {Kind: core.EvRunRemoved, Payload: map[string]any{"name": "run-w"}},
+		"run-w reached main; 2 tickets moved to Done": {Kind: core.EvRunMerged, Payload: map[string]any{"name": "run-w", "moved": two}},
+		"run-w reached main; 1 ticket moved to Done":  {Kind: core.EvRunMerged, Payload: map[string]any{"name": "run-w", "moved": two[:1]}},
+		"run-w reached main; 0 tickets moved to Done": {Kind: core.EvRunMerged, Payload: map[string]any{"name": "run-w"}},
+	} {
+		if got := EventSentence(e); got != want {
+			t.Errorf("%s: %q, want %q", e.Kind, got, want)
+		}
+	}
+	for kind, want := range map[string]string{core.EvRunCreated: "run", core.EvRunUpdated: "run", core.EvRunRemoved: "delete", core.EvRunMerged: "merge"} {
+		if got := EventIcon(kind); got != want {
+			t.Errorf("%s: icon %q, want %q", kind, got, want)
+		}
+	}
+}
+
 // Consecutive work.logged lines by one actor on one ticket fold into one
 // line; another actor's line or another ticket's ends the run.
 func TestFoldWorkLog(t *testing.T) {
