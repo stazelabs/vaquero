@@ -697,27 +697,29 @@ func (q *Queries) RemoveRunTicket(ctx context.Context, arg RemoveRunTicketParams
 	return err
 }
 
-const runApprovedUnfollowed = `-- name: RunApprovedUnfollowed :one
-SELECT CAST(coalesce((SELECT d.answer = 'Approve' COLLATE NOCASE AND d.head <> '' AND d.held = 0
+const runApprovedHead = `-- name: RunApprovedHead :one
+SELECT CAST(coalesce((SELECT CASE WHEN d.answer = 'Approve' COLLATE NOCASE THEN d.head ELSE '' END
              FROM decisions d
              WHERE d.project_id = ?1 AND d.run_id = CAST(?2 AS TEXT)
                AND d.kind = 'approval' AND d.subject = 'merge' AND d.state = 'answered'
-             ORDER BY d.answered_at DESC, d.id DESC LIMIT 1), 0) AS INTEGER) AS approved
+             ORDER BY d.answered_at DESC, d.id DESC LIMIT 1), '') AS TEXT) AS head
 `
 
-type RunApprovedUnfollowedParams struct {
+type RunApprovedHeadParams struct {
 	ProjectID string
 	Name      string
 }
 
-// 1 when a run's latest answered merge approval was answered Approve with
-// a head and isn't held (W-R32: until the sweep follows it, the run holds
-// as under an open merge approval), else 0. The caller checks merged_head.
-func (q *Queries) RunApprovedUnfollowed(ctx context.Context, arg RunApprovedUnfollowedParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, runApprovedUnfollowed, arg.ProjectID, arg.Name)
-	var approved int64
-	err := row.Scan(&approved)
-	return approved, err
+// The head a run's latest answered merge approval pinned when it was
+// answered Approve, held or not (” otherwise, or with none): while that
+// head is on the run's branch and the sweep hasn't followed it, the run
+// holds as under an open merge approval (W-R32, W-R35). The caller checks
+// merged_head.
+func (q *Queries) RunApprovedHead(ctx context.Context, arg RunApprovedHeadParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, runApprovedHead, arg.ProjectID, arg.Name)
+	var head string
+	err := row.Scan(&head)
+	return head, err
 }
 
 const runOnBranch = `-- name: RunOnBranch :one

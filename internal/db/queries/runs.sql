@@ -62,15 +62,17 @@ SELECT * FROM runs WHERE project_id = ? AND branch = ? AND merged_head = '' LIMI
 SELECT count(*) FROM decisions
 WHERE project_id = ? AND run_id = CAST(sqlc.arg(name) AS TEXT) AND kind = 'approval' AND subject = 'merge' AND state = 'open';
 
--- name: RunApprovedUnfollowed :one
--- 1 when a run's latest answered merge approval was answered Approve with
--- a head and isn't held (W-R32: until the sweep follows it, the run holds
--- as under an open merge approval), else 0. The caller checks merged_head.
-SELECT CAST(coalesce((SELECT d.answer = 'Approve' COLLATE NOCASE AND d.head <> '' AND d.held = 0
+-- name: RunApprovedHead :one
+-- The head a run's latest answered merge approval pinned when it was
+-- answered Approve, held or not ('' otherwise, or with none): while that
+-- head is on the run's branch and the sweep hasn't followed it, the run
+-- holds as under an open merge approval (W-R32, W-R35). The caller checks
+-- merged_head.
+SELECT CAST(coalesce((SELECT CASE WHEN d.answer = 'Approve' COLLATE NOCASE THEN d.head ELSE '' END
              FROM decisions d
              WHERE d.project_id = sqlc.arg(project_id) AND d.run_id = CAST(sqlc.arg(name) AS TEXT)
                AND d.kind = 'approval' AND d.subject = 'merge' AND d.state = 'answered'
-             ORDER BY d.answered_at DESC, d.id DESC LIMIT 1), 0) AS INTEGER) AS approved;
+             ORDER BY d.answered_at DESC, d.id DESC LIMIT 1), '') AS TEXT) AS head;
 
 -- name: ListRunDecisions :many
 -- Every decision naming a run, by its name in its project (W-R1): those

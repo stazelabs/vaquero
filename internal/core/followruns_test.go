@@ -266,3 +266,89 @@ func TestRequestChangesFreesRun(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+const approvedHold = "run-w's merge is approved; it can't change until the merge is in main."
+
+// approvedRunW is run-w over one new todo ticket, its merge approved
+// (held when hold), with the run and a second ticket to try adding.
+func approvedRunW(t *testing.T, c *core.Core, f fixture, hold bool) (gen.Run, gen.Ticket) {
+	t.Helper()
+	w := runFor(t, c, f, "run-w", newTicketIn(t, c, f, "Work", "todo").ID)
+	m := askMerge(t, c, f, "run-w")
+	if _, err := c.AnswerDecision(bg, f.Owner.ID, m.ID, core.Answer{Option: "Approve", Hold: hold}); err != nil {
+		t.Fatal(err)
+	}
+	return w, newTicketIn(t, c, f, "Other", "todo")
+}
+
+// W-R35: the hold covers a held Approve too, and lasts while the approved
+// head is still on the run's branch, a commit on top included.
+func TestApprovedHoldWhileHeadOnBranch(t *testing.T) {
+	c, _, f := newFixture(t)
+	if _, err := c.UpdateProject(bg, f.Owner.ID, f.Project.ID, core.ProjectPatch{Workflow: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	r := gitOn(t, c, f)
+	w, other := approvedRunW(t, c, f, true)
+	_, err := c.UpdateRun(bg, f.Owner.ID, w.ID, core.RunPatch{Add: []string{other.ID}})
+	fieldErr(t, err, "tickets", approvedHold)
+	_, err = c.UpdateRun(bg, f.Owner.ID, w.ID, core.RunPatch{Branch: new("run-w-2")})
+	fieldErr(t, err, "branch", approvedHold)
+	fieldErr(t, c.RemoveRun(bg, f.Owner.ID, w.ID), "name", approvedHold)
+	commitOn(t, r, "run-w", "more work")
+	fieldErr(t, c.RemoveRun(bg, f.Owner.ID, w.ID), "name", approvedHold)
+}
+
+// W-R35: a squash merge with the branch deleted lifts the hold (the sweep
+// can never follow it), so the run can be removed.
+func TestApprovedHoldLiftsWhenBranchGone(t *testing.T) {
+	c, _, f := newFixture(t)
+	r := gitOn(t, c, f)
+	w, other := approvedRunW(t, c, f, false)
+	r.Checkout("main")
+	r.Git("merge", "-q", "--squash", "run-w")
+	r.Commit("Squash run-w")
+	r.Git("branch", "-D", "run-w")
+	if _, err := c.UpdateRun(bg, f.Owner.ID, w.ID, core.RunPatch{Add: []string{other.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RemoveRun(bg, f.Owner.ID, w.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// W-R35: a force-push off the approved head lifts the hold.
+func TestApprovedHoldLiftsAfterForcePush(t *testing.T) {
+	c, _, f := newFixture(t)
+	r := gitOn(t, c, f)
+	w, _ := approvedRunW(t, c, f, false)
+	r.Checkout("run-w")
+	r.Git("reset", "-q", "--hard", "main")
+	r.WriteCommit("redo.md", "x\n", "redo")
+	r.Checkout("main")
+	if err := c.RemoveRun(bg, f.Owner.ID, w.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// W-R35: with no git, or no repo path, nothing can follow the approval, so
+// the hold is lifted.
+func TestApprovedHoldLiftsWithoutGitOrRepo(t *testing.T) {
+	c, _, f := newFixture(t)
+	gitOn(t, c, f)
+	w, other := approvedRunW(t, c, f, false)
+	keep := c.Git
+	c.Git = nil
+	if _, err := c.UpdateRun(bg, f.Owner.ID, w.ID, core.RunPatch{Add: []string{other.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	c.Git = keep
+	_, err := c.UpdateRun(bg, f.Owner.ID, w.ID, core.RunPatch{Remove: []string{other.ID}})
+	fieldErr(t, err, "tickets", approvedHold)
+	if _, err := c.UpdateProject(bg, f.Owner.ID, f.Project.ID, core.ProjectPatch{RepoPath: new("")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RemoveRun(bg, f.Owner.ID, w.ID); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"github.com/stazelabs/vaquero/internal/db/gen"
 	"github.com/stazelabs/vaquero/internal/gitread"
 	"github.com/stazelabs/vaquero/internal/idgen"
+	"github.com/stazelabs/vaquero/internal/runs"
 	"github.com/stazelabs/vaquero/internal/timefmt"
 )
 
@@ -155,6 +156,7 @@ func (c *Core) CreateRun(ctx context.Context, by, projectID string, in RunInput)
 // than MaxRunTickets, and the tickets joinable refuses. One run.updated
 // event naming the tickets added and removed.
 func (c *Core) UpdateRun(ctx context.Context, by, runID string, patch RunPatch) (gen.Run, error) {
+	hold := c.readApprovedHold(ctx, runID)
 	var r gen.Run
 	err := c.tx(ctx, func(q *gen.Queries) error {
 		var err error
@@ -213,14 +215,14 @@ func (c *Core) UpdateRun(ctx context.Context, by, runID string, patch RunPatch) 
 			if err := branchFree(ctx, q, p.ID, r.ID, branch); err != nil {
 				return err
 			}
-			if err := noOpenMerge(ctx, q, r, "branch"); err != nil {
+			if err := noOpenMerge(ctx, q, r, p, hold, "branch"); err != nil {
 				return err
 			}
 		}
 		// W-R27: the tickets a merge approval asks about stay put while it
 		// is open.
 		if len(add) > 0 || len(remove) > 0 {
-			if err := noOpenMerge(ctx, q, r, "tickets"); err != nil {
+			if err := noOpenMerge(ctx, q, r, p, hold, "tickets"); err != nil {
 				return err
 			}
 		}
@@ -254,8 +256,10 @@ func (c *Core) UpdateRun(ctx context.Context, by, runID string, patch RunPatch) 
 // RemoveRun removes an unmerged run and its list of tickets; the tickets
 // stay where they are, and its decisions keep its name (W-R24). Refused:
 // a merged run ("run-w is merged; it stays.") and one with an open merge
-// approval or an unheld Approve not yet followed (W-R32). One run.removed event naming the tickets it held.
+// approval or an approved head still on its branch (W-R32, W-R35). One
+// run.removed event naming the tickets it held.
 func (c *Core) RemoveRun(ctx context.Context, by, runID string) error {
+	hold := c.readApprovedHold(ctx, runID)
 	return c.tx(ctx, func(q *gen.Queries) error {
 		r, err := q.GetRun(ctx, runID)
 		if err != nil {
@@ -264,7 +268,11 @@ func (c *Core) RemoveRun(ctx context.Context, by, runID string) error {
 		if r.MergedHead != "" {
 			return invalid("name", r.Name+" is merged; it stays.")
 		}
-		if err := noOpenMerge(ctx, q, r, "name"); err != nil {
+		p, err := q.GetProject(ctx, r.ProjectID)
+		if err != nil {
+			return fmt.Errorf("get project: %w", err)
+		}
+		if err := noOpenMerge(ctx, q, r, p, hold, "name"); err != nil {
 			return err
 		}
 		rows, err := q.ListRunTickets(ctx, r.ID)
@@ -297,12 +305,72 @@ func branchFree(ctx context.Context, q *gen.Queries, projectID, runID, branch st
 	return invalid("branch", other.Name+" already uses branch "+branch+".")
 }
 
+// approvedHold is, read with git before a run change's transaction,
+// whether the run's latest answered merge approval, an Approve with a
+// head (held or not), still holds the run (W-R32, W-R35): it does while
+// that head is on the run's branch, which the transaction checks again by
+// the facts it was read under. Without git or a repo path nothing can
+// follow the approval, so it holds nothing; a repo that can't be read
+// holds, as the sweep may follow it later.
+type approvedHold struct {
+	head, branch, repoPath, main, remote string
+	holds                                bool
+}
+
+// readApprovedHold reads runID's approvedHold outside any transaction. A
+// run or project that can't be read holds nothing here; the transaction
+// refuses or reads again.
+func (c *Core) readApprovedHold(ctx context.Context, runID string) approvedHold {
+	q := gen.New(c.DB)
+	r, err := q.GetRun(ctx, runID)
+	if err != nil || r.MergedHead != "" {
+		return approvedHold{}
+	}
+	p, err := q.GetProject(ctx, r.ProjectID)
+	if err != nil {
+		return approvedHold{}
+	}
+	head, err := q.RunApprovedHead(ctx, gen.RunApprovedHeadParams{ProjectID: p.ID, Name: r.Name})
+	if err != nil {
+		return approvedHold{}
+	}
+	h := approvedHold{head: head, branch: r.Branch, repoPath: p.RepoPath, main: p.MainBranch, remote: p.Remote}
+	if head == "" {
+		return h
+	}
+	g := c.runGit()
+	repo, err := g.Open(ctx, p.RepoPath, p.MainBranch, p.Remote)
+	if errors.Is(err, runs.ErrNoRepo) || errors.Is(err, gitread.ErrNoGit) || errors.Is(err, gitread.ErrOldGit) {
+		return h
+	}
+	h.holds = true
+	if err != nil {
+		return h
+	}
+	tip, err := repo.BranchHead(ctx, r.Branch)
+	if errors.Is(err, gitread.ErrNoRev) { // the branch is gone
+		h.holds = false
+		return h
+	}
+	if err != nil {
+		return h
+	}
+	on, err := g.IsAncestor(ctx, repo, head, tip)
+	if err == nil {
+		h.holds = on
+	}
+	return h
+}
+
 // noOpenMerge refuses, on field, while a merge approval on the run is open
 // ("Withdraw run-w's merge approval first.", W-R27), and while its latest
-// answered one is an unheld Approve with a head the sweep hasn't followed
-// yet ("run-w's merge is approved; it can't change until the merge is in
-// main.", W-R32, W-R33): the run that merges is the run that was approved.
-func noOpenMerge(ctx context.Context, q *gen.Queries, r gen.Run, field string) error {
+// answered one is an Approve, held or not, whose head is still on the
+// run's branch and not yet followed ("run-w's merge is approved; it can't
+// change until the merge is in main.", W-R32, W-R33, W-R35): the run that
+// merges is the run that was approved. hold is what was read with git
+// before the transaction; if the approval, the branch or the repo settings
+// changed since, the run holds until a new try reads them again.
+func noOpenMerge(ctx context.Context, q *gen.Queries, r gen.Run, p gen.Project, hold approvedHold, field string) error {
 	n, err := q.CountOpenRunMerges(ctx, gen.CountOpenRunMergesParams{ProjectID: r.ProjectID, Name: r.Name})
 	if err != nil {
 		return fmt.Errorf("count open merges: %w", err)
@@ -313,11 +381,15 @@ func noOpenMerge(ctx context.Context, q *gen.Queries, r gen.Run, field string) e
 	if r.MergedHead != "" {
 		return nil
 	}
-	approved, err := q.RunApprovedUnfollowed(ctx, gen.RunApprovedUnfollowedParams{ProjectID: r.ProjectID, Name: r.Name})
+	head, err := q.RunApprovedHead(ctx, gen.RunApprovedHeadParams{ProjectID: r.ProjectID, Name: r.Name})
 	if err != nil {
-		return fmt.Errorf("run approved: %w", err)
+		return fmt.Errorf("run approved head: %w", err)
 	}
-	if approved != 0 {
+	if head == "" {
+		return nil
+	}
+	same := hold.head == head && hold.branch == r.Branch && hold.repoPath == p.RepoPath && hold.main == p.MainBranch && hold.remote == p.Remote
+	if !same || hold.holds {
 		return invalid(field, r.Name+"'s merge is approved; it can't change until the merge is in main.")
 	}
 	return nil
