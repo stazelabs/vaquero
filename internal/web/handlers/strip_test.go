@@ -171,7 +171,26 @@ func TestStripPlanCellCantCheckFiles(t *testing.T) {
 	e.Deps.Git, e.Deps.Core.Git = nil, nil
 	e.Rebuild()
 	s := stripOf(t, c.Get("/t/VAQ-4").Body)
-	contains(t, s, "not approved", "Can&#39;t check its files: git isn&#39;t installed.")
+	contains(t, s, "approved, files unchecked", "Can&#39;t check its files: git isn&#39;t installed.")
+	lacks(t, s, "not approved")
+}
+
+func TestStripPlanCellRepoChanged(t *testing.T) {
+	e, c, tk := approvalWorld(t)
+	r := gittest.Repo(t)
+	r.WriteCommit("docs/a.md", "# A\n", "a")
+	setRepo(t, e, r.Dir)
+	if _, err := e.Deps.Core.AddRef(bg, e.Deps.Actor.ID, tk.ID, core.RefInput{Kind: "spec", Target: "docs/a.md"}); err != nil {
+		t.Fatal(err)
+	}
+	savePlan(t, e, tk.ID, "The plan.", 0)
+	approvePlan(t, e, tk.ID)
+	clone := gittest.Repo(t)
+	clone.WriteCommit("docs/a.md", "# A\n", "a")
+	setRepo(t, e, clone.Dir)
+	s := stripOf(t, c.Get("/t/VAQ-1").Body)
+	contains(t, s, "rev 1 · approved, files unchecked", "Can&#39;t check its files: the repository settings changed since approval.", `action="/t/VAQ-1/approval/ask"`)
+	lacks(t, s, "not approved")
 }
 
 func TestStripSpecCell(t *testing.T) {

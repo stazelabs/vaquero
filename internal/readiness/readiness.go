@@ -67,6 +67,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/db/gen"
@@ -89,7 +90,17 @@ func EpicChanged(what string) string {
 }
 
 // Unchecked is the reason for an approval whose files can't be checked.
-func Unchecked(why string) string { return "Can't check its files: " + why + "." }
+func Unchecked(why string) string { return uncheckedPrefix + why + "." }
+
+// uncheckedPrefix starts the one reason of an approval whose files can't be
+// checked.
+const uncheckedPrefix = "Can't check its files: "
+
+// FilesUnchecked reports whether the one reason is that the files can't be
+// checked.
+func (r Readiness) FilesUnchecked() bool {
+	return len(r.Reasons) == 1 && strings.HasPrefix(r.Reasons[0], uncheckedPrefix)
+}
 
 // Reasons is the five forms a reason takes.
 var Reasons = []string{AskForApproval, Changed("{what}"), EpicChanged("{what}"), Unchecked("{why}"), OnHold}

@@ -96,7 +96,10 @@ func planCell(ctx context.Context, d Deps, t gen.Ticket, planRev int64, rd *read
 		held, goID = approved && ans.Held == 1, ans.DecisionID
 	}
 	text := "not approved"
+	unchecked := rd != nil && rd.FilesUnchecked()
 	switch {
+	case unchecked:
+		text, goID = "approved, files unchecked", ""
 	case approved && held:
 		text = "approved, on hold"
 	case approved:
@@ -108,7 +111,7 @@ func planCell(ctx context.Context, d Deps, t gen.Ticket, planRev int64, rd *read
 		text = "rev " + strconv.FormatInt(rev, 10) + " · " + text
 	}
 	c := &templates.StripCell{Value: prefix + text, Href: href, Stage: "open"}
-	if approved && !held {
+	if approved && !held && !unchecked {
 		c.Stage = "done"
 	}
 	return c, goID, nil
