@@ -32,6 +32,9 @@ func TestFirstLineStripsMarkdown(t *testing.T) {
 		{"_a_ _b_", "a b"},
 		// Keepers.
 		{"snake_case_name", "snake_case_name"},
+		{"foo__bar__baz", "foo__bar__baz"},
+		{"call __init__ now", "call init now"},
+		{"__a__ __b__", "a b"},
 		{"2*3*4", "2*3*4"},
 		{"a - b", "a - b"},
 		{"plain text", "plain text"},

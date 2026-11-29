@@ -113,15 +113,19 @@ var (
 	imageMark  = regexp.MustCompile(`!\[([^\]]*)\]\([^)]*\)`)
 	linkMark   = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
 	codeMark   = regexp.MustCompile("`([^`]*)`")
-	// Paired emphasis, one regexp per marker (RE2 has no backreferences).
-	// A * or _ pair opens at a word start and closes at a word end, so
-	// snake_case_name and 2*3*4 stay.
-	emphasis = []*regexp.Regexp{
-		regexp.MustCompile(`\*\*([^*\s](?:[^*]*[^*\s])?)\*\*`),
-		regexp.MustCompile(`__([^_\s](?:[^_]*[^_\s])?)__`),
-		regexp.MustCompile(`~~([^~\s](?:[^~]*[^~\s])?)~~`),
-		regexp.MustCompile(`(^|[^\p{L}\p{N}_*])\*([^*\s](?:[^*]*[^*\s])?)\*($|[^\p{L}\p{N}_*])`),
-		regexp.MustCompile(`(^|[^\p{L}\p{N}_])_([^_\s](?:[^_]*[^_\s])?)_($|[^\p{L}\p{N}_])`),
+	// Paired emphasis, one regexp per marker (RE2 has no backreferences),
+	// each with what it is replaced by. A _, __ or * pair opens at a word
+	// start and closes at a word end, so snake_case_name, foo__bar__baz and
+	// 2*3*4 stay; ** inside a word is emphasis, as CommonMark has it.
+	emphasis = []struct {
+		re   *regexp.Regexp
+		repl string
+	}{
+		{regexp.MustCompile(`\*\*([^*\s](?:[^*]*[^*\s])?)\*\*`), "$1"},
+		{regexp.MustCompile(`(^|[^\p{L}\p{N}_])__([^_\s](?:[^_]*[^_\s])?)__($|[^\p{L}\p{N}_])`), "$1$2$3"},
+		{regexp.MustCompile(`~~([^~\s](?:[^~]*[^~\s])?)~~`), "$1"},
+		{regexp.MustCompile(`(^|[^\p{L}\p{N}_*])\*([^*\s](?:[^*]*[^*\s])?)\*($|[^\p{L}\p{N}_*])`), "$1$2$3"},
+		{regexp.MustCompile(`(^|[^\p{L}\p{N}_])_([^_\s](?:[^_]*[^_\s])?)_($|[^\p{L}\p{N}_])`), "$1$2$3"},
 	}
 )
 
@@ -135,13 +139,9 @@ func stripMarkdown(line string) string {
 	line = imageMark.ReplaceAllString(line, "$1")
 	line = linkMark.ReplaceAllString(line, "$1")
 	line = codeMark.ReplaceAllString(line, "$1")
-	for i, re := range emphasis {
-		repl := "$1"
-		if i >= 3 {
-			repl = "$1$2$3"
-		}
+	for _, e := range emphasis {
 		for {
-			next := re.ReplaceAllString(line, repl)
+			next := e.re.ReplaceAllString(line, e.repl)
 			if next == line {
 				break
 			}
