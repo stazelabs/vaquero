@@ -87,14 +87,36 @@ func TestE2ELive(t *testing.T) {
 			}
 		})
 	}
-	t.Run("375", func(t *testing.T) {
-		pg := open(t, env, 375, 800)
-		pg.goTo("/live")
-		pg.until(visible(`[data-live-stream]`))
-		if w := eval[int64](pg, `document.documentElement.scrollWidth`); w > 375 {
-			t.Fatalf("page is %d px wide at 375", w)
+	// 375 and 768 px: no page wider than the screen, and the project bar's
+	// tabs fit inside it with a name each (768 is where the Live tab made
+	// the bar overflow).
+	for _, width := range []int64{375, 768} {
+		for _, scheme := range []string{"light", "dark"} {
+			t.Run(strconv.FormatInt(width, 10)+"-"+scheme, func(t *testing.T) {
+				pg := open(t, env, width, 800)
+				pg.scheme(scheme)
+				pg.goTo("/p/VAQ/live")
+				pg.until(visible(`[data-live-stream]`))
+				if w := eval[int64](pg, `document.documentElement.scrollWidth`); w > width {
+					t.Fatalf("page is %d px wide at %d", w, width)
+				}
+				if bad := eval[string](pg, `(function () {
+					var nav = document.querySelector('nav[aria-label="Project"]');
+					var bar = document.querySelector("[data-top-bar]").getBoundingClientRect();
+					if (nav.scrollWidth > nav.clientWidth) { return "the tabs overflow their bar"; }
+					var tabs = nav.querySelectorAll("a");
+					for (var i = 0; i < tabs.length; i++) {
+						var r = tabs[i].getBoundingClientRect();
+						if (r.right > bar.right + 0.5 || r.left < bar.left) { return "a tab leaves the bar: " + tabs[i].textContent; }
+						if (!tabs[i].getAttribute("title") && tabs[i].textContent.trim() !== "New ticket") { return "a tab has no title"; }
+					}
+					return "";
+				})()`); bad != "" {
+					t.Fatal(bad)
+				}
+			})
 		}
-	})
+	}
 	t.Run("live changes", func(t *testing.T) {
 		pg := open(t, env, 640, 900)
 		pg.goTo("/live")
