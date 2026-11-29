@@ -582,3 +582,35 @@ type RunTicket struct {
 type Runs struct {
 	Runs []Run `json:"runs"`
 }
+
+// Audit is a record that an audit of one kind ran on a project (VAQ-105):
+// who recorded it, the commit it looked at and the tickets it filed, each
+// by its key now (a ticket deleted since is gone from the list).
+type Audit struct {
+	ID      string   `json:"id"`
+	Project string   `json:"project"`
+	Kind    string   `json:"kind"`
+	At      string   `json:"at"`
+	By      string   `json:"by"`
+	Commit  string   `json:"commit,omitempty"`
+	Note    string   `json:"note,omitempty"`
+	Tickets []string `json:"tickets"`
+}
+
+// AuditKind is one kind's latest record, null for a kind that never ran.
+// DaysSince is whole UTC days since it and RunsMergedSince the project's
+// runs merged after it; both are absent for a kind that never ran.
+type AuditKind struct {
+	Kind            string `json:"kind"`
+	Last            *Audit `json:"last"`
+	DaysSince       *int   `json:"days_since,omitempty"`
+	RunsMergedSince *int   `json:"runs_merged_since,omitempty"`
+}
+
+// Audits is GET /projects/{key}/audits' answer: the four kinds in order,
+// and with ?kind=K that kind's records newest first as History (absent
+// when it has none).
+type Audits struct {
+	Kinds   []AuditKind `json:"kinds"`
+	History []Audit     `json:"history,omitempty"`
+}

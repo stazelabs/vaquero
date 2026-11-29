@@ -84,6 +84,10 @@ import (
 //     removed; moved (MovedTicket) the tickets the operation moved on
 //     (joining moves backlog and todo to In progress, W-R13; merged moves
 //     the rest to Done, W-R14); head the merged commit on run.merged.
+//   - audit.recorded: AuditPayload ({"audit_id", "kind", "commit"?,
+//     "tickets", "ticket_ids"}), a project event by whoever recorded it
+//     (VAQ-105, AC-R7). tickets are the filed tickets' keys as recorded,
+//     ticket_ids their ids (their histories find it through it).
 //   - view.created, view.updated, view.deleted: ViewPayload ({"view_id",
 //     "name", "changes"?}), on no project and no ticket, by the view's
 //     actor (VAQ-178, AB-R8). changes is {"name"?: [old, new], "query"?:
@@ -149,10 +153,20 @@ const (
 	EvRunUpdated        = "run.updated"
 	EvRunRemoved        = "run.removed"
 	EvRunMerged         = "run.merged"
+	EvAuditRecorded     = "audit.recorded"
 	EvViewCreated       = "view.created"
 	EvViewUpdated       = "view.updated"
 	EvViewDeleted       = "view.deleted"
 )
+
+// AuditPayload is an audit.recorded event's payload.
+type AuditPayload struct {
+	AuditID   string   `json:"audit_id"`
+	Kind      string   `json:"kind"`
+	Commit    string   `json:"commit,omitempty"`
+	Tickets   []string `json:"tickets"`
+	TicketIDs []string `json:"ticket_ids"`
+}
 
 // RunPayload is a run event's payload (see the event kinds above).
 type RunPayload struct {
@@ -254,6 +268,7 @@ func EventKinds() []string {
 		EvDecisionAsked, EvDecisionRuled, EvDecisionAnswered, EvDecisionWithdrawn, EvDecisionResumed,
 		EvSessionStarted, EvSessionEnded, EvSessionLapsed,
 		EvRunCreated, EvRunUpdated, EvRunRemoved, EvRunMerged,
+		EvAuditRecorded,
 		EvViewCreated, EvViewUpdated, EvViewDeleted,
 	}
 }

@@ -85,6 +85,30 @@ func TestRunWording(t *testing.T) {
 	}
 }
 
+// VAQ-105, AC-R7: the audit.recorded sentence says how many tickets were filed.
+func TestAuditWording(t *testing.T) {
+	ids := func(n int) []any {
+		out := make([]any, n)
+		for i := range out {
+			out[i] = "id"
+		}
+		return out
+	}
+	for want, e := range map[string]EventView{
+		"recorded a QA audit: no tickets filed":        {Kind: core.EvAuditRecorded, Payload: map[string]any{"kind": "qa", "ticket_ids": ids(0)}},
+		"recorded a hygiene audit: 1 ticket filed":     {Kind: core.EvAuditRecorded, Payload: map[string]any{"kind": "hygiene", "ticket_ids": ids(1)}},
+		"recorded a continuity audit: 3 tickets filed": {Kind: core.EvAuditRecorded, Payload: map[string]any{"kind": "continuity", "ticket_ids": ids(3)}},
+		"recorded a docs audit: no tickets filed":      {Kind: core.EvAuditRecorded, Payload: map[string]any{"kind": "docs"}},
+	} {
+		if got := EventSentence(e); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+	if got := EventIcon(core.EvAuditRecorded); got != "audit" {
+		t.Errorf("icon %q", got)
+	}
+}
+
 // Consecutive work.logged lines by one actor on one ticket fold into one
 // line; another actor's line or another ticket's ends the run.
 func TestFoldWorkLog(t *testing.T) {

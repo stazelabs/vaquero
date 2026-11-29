@@ -21,6 +21,8 @@
 // A bad prompt fails at start, so tests catch it. The names are fixed by
 // ruling R-R1 (plan, work, triage, audit); List gives the shipped ones in
 // that order. A pack template is packs/{kind}.md, printed as written.
+// settings.md is the workflow settings template, and ParseSettings reads a
+// repository's .vaquero/workflow.md (settings.go, VAQ-186).
 //
 // Every backticked MCP tool, `vaquero …` command and /api/v1 route in a
 // prompt or a template must exist (R-R3); cmd/vaquero's

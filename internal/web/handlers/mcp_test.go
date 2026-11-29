@@ -63,7 +63,7 @@ func mcpCall(t *testing.T, cs *mcp.ClientSession, name string, args map[string]a
 
 var frozenTools = []string{
 	"answer_decision", "ask_decision", "bulk_update", "claim_ticket", "create_comment", "create_reference", "create_run", "create_ticket", "delete_reference", "get_me", "get_plan", "get_run", "get_ticket",
-	"go_decision", "heartbeat", "link_tickets", "list_commits", "list_decisions", "list_projects", "list_runs", "list_sessions", "list_statuses", "list_tags", "list_tickets", "list_work_log", "log_work", "move_ticket", "read_file", "ready_tickets", "recent_activity", "save_plan",
+	"go_decision", "heartbeat", "link_tickets", "list_audits", "list_commits", "list_decisions", "list_projects", "list_runs", "list_sessions", "list_statuses", "list_tags", "list_tickets", "list_work_log", "log_work", "move_ticket", "read_file", "ready_tickets", "recent_activity", "record_audit", "save_plan",
 	"search", "set_doing", "unclaim_ticket", "unlink_tickets", "update_run", "update_ticket", "wait", "withdraw_decision",
 }
 
@@ -437,5 +437,28 @@ func TestMCPLogWork(t *testing.T) {
 	res, text = mcpCall(t, cs, "log_work", map[string]any{"key": "VAQ-1", "body": " "})
 	if !res.IsError || !strings.Contains(text, "Write what was done.") {
 		t.Fatalf("blank: %v %s", res.IsError, text)
+	}
+}
+
+// VAQ-105: record_audit posts the body as the bridge's agent, and list_audits
+// passes kind and limit.
+func TestMCPAudits(t *testing.T) {
+	e, tok := agentEnv(t)
+	cs := mcpConnect(t, e, tok, "builder")
+	res, text := mcpCall(t, cs, "record_audit", map[string]any{"project": "VAQ", "kind": "docs", "commit": "abcdef1", "note": "read it all", "tickets": []string{"VAQ-1"}})
+	if res.IsError || !strings.Contains(text, `"by": "builder"`) || !strings.Contains(text, `"VAQ-1"`) || !strings.Contains(text, `"kind": "docs"`) {
+		t.Fatalf("record: %v %s", res.IsError, text)
+	}
+	mcpCall(t, cs, "record_audit", map[string]any{"project": "VAQ", "kind": "docs", "note": "second"})
+	res, text = mcpCall(t, cs, "list_audits", map[string]any{"project": "VAQ", "kind": "docs", "limit": 1})
+	if res.IsError || !strings.Contains(text, `"days_since": 0`) || !strings.Contains(text, `"history"`) {
+		t.Fatalf("list: %v %s", res.IsError, text)
+	}
+	if strings.Count(text, `"note": "second"`) < 1 || strings.Contains(text, `"note": "read it all"`) {
+		t.Fatalf("limit: %s", text)
+	}
+	res, text = mcpCall(t, cs, "record_audit", map[string]any{"project": "VAQ", "kind": "lint"})
+	if !res.IsError || !strings.Contains(text, "Choose an audit kind: qa, hygiene, continuity or docs.") {
+		t.Fatalf("refusal: %v %s", res.IsError, text)
 	}
 }

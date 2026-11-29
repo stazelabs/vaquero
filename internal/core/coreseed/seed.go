@@ -317,6 +317,14 @@ func Seed(ctx context.Context, c *core.Core, q *gen.Queries, store blobs.Store, 
 	if err := c.DeleteView(ctx, by, scratch.ID); err != nil {
 		return err
 	}
+	// An audit record (VAQ-105): one hygiene audit naming one ticket, with
+	// a commit and a note.
+	if _, err := c.RecordAudit(ctx, agent.ID, vaq.ID, core.AuditInput{
+		Kind: "hygiene", Commit: "0123abc", Note: "Dead code and layering.",
+		Tickets: []string{core.TicketKey{Project: vaq.Key, Number: done.Number}.String()},
+	}); err != nil {
+		return err
+	}
 	// Archived last: an archived project takes no new tickets or links.
 	if err := c.SetProjectArchived(ctx, by, old.ID, true); err != nil {
 		return err

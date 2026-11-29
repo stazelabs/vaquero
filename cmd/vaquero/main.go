@@ -106,6 +106,8 @@ projects:
   fetch        fetch a project's repository now
   runs         list a project's runs
   run          new, show, edit or delete a run
+  audits       list a project's audits and when each last ran
+  audit        record that an audit ran (vaquero audit record KEY KIND)
 
 tickets:
   tickets      list a project's tickets

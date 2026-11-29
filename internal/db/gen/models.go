@@ -56,6 +56,22 @@ type Attachment struct {
 	CreatedAt   string
 }
 
+type Audit struct {
+	ID        string
+	ProjectID string
+	Kind      string
+	At        string
+	ActorID   string
+	CommitSha string
+	Note      string
+}
+
+type AuditTicket struct {
+	AuditID  string
+	TicketID string
+	Position int64
+}
+
 type Blob struct {
 	Key         string
 	Bytes       []byte

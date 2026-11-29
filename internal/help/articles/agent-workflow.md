@@ -89,6 +89,12 @@ The needs-a-plan queue is the other side of the ready queue: `vaquero ready KEY 
 
 With the workflow off, tickets carry no `readiness`, and ready means what the board's rule says.
 
+## Audits
+
+An audit record says that a kind of audit (QA, hygiene, continuity or docs) ran on a project: when, who recorded it, the commit it looked at, a short note and the tickets it filed. Any actor records one, the owner or an agent, with the workflow on or off, through `vaquero audit record`, the `record_audit` tool or `POST /api/v1/projects/{key}/audits`. The audit prompt records one when it finishes a run.
+
+A record gates nothing. `vaquero audits KEY` (or `list_audits`) says for each kind when it last ran, the days since and the runs merged since. Whether an audit is due is not decided here: the cadence lives in the project's [workflow settings](#workflow-settings) in the repository. A record shows in the project's history, under the Runs and audits kind, and on each ticket it filed.
+
 ## Workflow prompts
 
 Vaquero ships the workflow as prompts: instructions an agent follows for a longer job, filled in with the ticket or project it is about. They name only the tools and commands Vaquero has, and anything for you to decide comes to you as a [decision](#decisions), never left in the chat.
@@ -96,15 +102,48 @@ Vaquero ships the workflow as prompts: instructions an agent follows for a longe
 | Prompt | Arguments | What it does |
 |---|---|---|
 | `plan` | `ticket` (optional: with none, the first ticket `ready_tickets` lists with `work: "plan"`) | Writes the ticket's plan and asks you to approve it, without building anything. It then waits for your answer with `vaquero wait` (or the MCP `wait` tool): on Request changes it revises the plan and asks again; on Approve, or Approve held, it reports and stops. When Vaquero warns that another live [session](/help/agents-and-claims#agent-sessions) shares its branch or worktree, it first asks you in the terminal whether to continue or stop |
-| `work` | `ticket` (optional: with none, the first ticket `ready_tickets` lists) | Builds a ready ticket, or an epic and its sub-tickets, from its approved plan: it claims it, makes a new worktree on a branch of its own from main (`vaq-12-few-words`, or `run-x` for an epic titled "Run X: …"), builds test-first, runs the project's gate and a review, and records its progress in the ticket's [work log](/help/agents-and-claims#the-work-log), resuming from it when the ticket is already in progress. It works the ticket as a [run](/help/runs) named after it (an epic's sub-tickets join the run as they start), so Vaquero moves the tickets: In progress as they join, In review when the merge is asked, Done once the merged commit is in main. It asks you to approve the run's merge (an approval of subject merge on the run, which pins the branch's head; the question names the branch, its head and its commit count) and waits; only on Approve, not on hold, does it merge, locally with `git merge --no-ff` in the main checkout, and it never pushes or tags; a merge that stops on conflicts is aborted and reported, never resolved there. While it waits on you it renews its claims, so another session never takes the ticket meanwhile. Choices it can make itself are rulings, yours are questions, and anything destructive is always a question. It stops on a ticket that isn't ready (planning is the `plan` prompt's job), waits on one approved and on hold, and never takes a branch or worktree another live [session](/help/agents-and-claims#agent-sessions) holds |
+| `work` | `ticket` (optional: with none, the first ticket `ready_tickets` lists) | Builds a ready ticket, or an epic and its sub-tickets, from its approved plan: it claims it, makes a new worktree on a branch of its own from main (named by the Branches section of the project's [workflow settings](#workflow-settings)), builds test-first, runs the project's gate and a review, and records its progress in the ticket's [work log](/help/agents-and-claims#the-work-log), resuming from it when the ticket is already in progress. It works the ticket as a [run](/help/runs) named after it (an epic's sub-tickets join the run as they start), so Vaquero moves the tickets: In progress as they join, In review when the merge is asked, Done once the merged commit is in main. It asks you to approve the run's merge (an approval of subject merge on the run, which pins the branch's head; the question names the branch, its head and its commit count) and waits; only on Approve, not on hold, does it merge, locally in the main checkout, in the style the Merge section of the workflow settings names (`git merge --no-ff` or `--ff-only`), and it never pushes or tags; a merge that stops on conflicts is aborted and reported, never resolved there. While it waits on you it renews its claims, so another session never takes the ticket meanwhile. Choices it can make itself are rulings, yours are questions, and anything destructive is always a question. It stops on a ticket that isn't ready (planning is the `plan` prompt's job), waits on one approved and on hold, and never takes a branch or worktree another live [session](/help/agents-and-claims#agent-sessions) holds |
+| `triage` | `project` | Sorts the project's open tickets onto tracks and records its small changes as rulings you can overrule: a track among the backlog statuses, a link between overlapping tickets, a missing tier, a draft of acceptance criteria for a ticket nobody has started. Everything with consequences it asks as one question, with the options Do all and Do none: moving a ticket to Todo, a priority, cancelling a duplicate, moving merged work to Done, merging tags. It also asks, as a question of its own, whether to run each audit that the [workflow settings](#workflow-settings) say is due. It never runs an audit, never answers for you and never edits code |
 | `audit` | `project`, `kind` (`qa`, `hygiene`, `continuity` or `docs`) | Runs one kind of audit over the project and, once you say yes, files each finding as its own Backlog ticket tagged `audit-KIND`, without fixing anything; the docs audit corrects the documentation itself and files only what it can't fix |
 
-To start one in Claude Code, with Vaquero connected as an MCP server called `vaquero` (see [MCP](/help/mcp#connecting-a-client)), type its slash command, such as `/mcp__vaquero__plan VAQ-12`, `/mcp__vaquero__work VAQ-12` or `/mcp__vaquero__audit VAQ qa`. Any other MCP client lists them as the server's prompts. Without MCP prompts, print the same text and hand it to the agent:
+Triage changes only what is small and easy to undo, and records each change as a [ruling](#decisions) on its ticket, so you can overrule it in the inbox and it doesn't make that kind of change to that ticket again. It asks about everything else in one question for the whole pass: a move to Todo, a priority, a cancellation, merged work left In review, two tags to merge. Answer Do all, Do none, or in words naming the numbers. A pass makes at most 20 changes and asks at most 20 proposals.
+
+To start one in Claude Code, with Vaquero connected as an MCP server called `vaquero` (see [MCP](/help/mcp#connecting-a-client)), type its slash command, such as `/mcp__vaquero__plan VAQ-12`, `/mcp__vaquero__work VAQ-12`, `/mcp__vaquero__triage VAQ` or `/mcp__vaquero__audit VAQ qa`. Any other MCP client lists them as the server's prompts. Without MCP prompts, print the same text and hand it to the agent:
 
     vaquero workflow plan --ticket VAQ-12
     vaquero workflow work --ticket VAQ-12
+    vaquero workflow triage --project VAQ
     vaquero workflow audit --project VAQ --kind qa
 
 `vaquero workflow` lists the prompts, and needs no server. An audit follows the project's audit pack for its kind, kept in the project's repository at `.vaquero/audits/KIND.md` (or `.claude/agent-workflow/audits/KIND.md`); without one it stops and says how to start one. `vaquero workflow pack KIND` prints Vaquero's template, with its headings to fill in:
 
     vaquero workflow pack hygiene > .vaquero/audits/hygiene.md
+
+## Workflow settings
+
+The workflow prompts take a repository's own rules from one file, `.vaquero/workflow.md` at its root, beside the audit packs: the gate to pass, the branch names, the commit subject, how to merge, what waits for your yes and how often each audit is due. `vaquero connect` writes the template there when the file is missing, and `vaquero workflow settings` prints it:
+
+    vaquero workflow settings > .vaquero/workflow.md
+
+Fill it in and commit it. Every prompt reads it from main, through Vaquero (as `read_file` does), when it starts. Text before the first section is context, and so is a `###` heading inside one. A section still holding a placeholder in angle brackets is unfilled. The six sections, found by their exact headings:
+
+| Section | What it holds |
+|---|---|
+| Gate | One fenced code block with the one command that must pass before a merge. Prose after it is notes, quoted to whoever runs the gate |
+| Branches | Two list items, `- Ticket:` and `- Epic:`, each a pattern in backticks. `{key}` is the project key in lower case, `{number}` the ticket's number, `{slug}` a few words of its title joined by hyphens, and `{run}` the run's name. A ticket's pattern needs `{number}` |
+| Commits | `- Subject:` with `{Area}`, `{summary}` and `{ticket}`. It must hold `({ticket})`, because a ticket's commits are found by its key in parentheses. Further list items are trailers, each `Name: value`, written as they stand |
+| Merge | One word: `merge` (a merge commit) or `fast-forward`. Squash and rebase are refused: Vaquero records a run's merge only when its approved head reaches main |
+| Hard stops | A list of actions, in your words, that wait for your yes, or the word `none`. Anything destructive, and changing a document the work answers to, always wait, so they aren't listed |
+| Audits | A table with the header `\| Audit \| Merged runs \| Days \|` and a row for each kind, `qa`, `hygiene`, `continuity` and `docs`: an audit is due every so many merged runs or days, whichever comes first. Each is a whole number from 0 to 1000; 0 turns that part off, and both 0 turns the kind off |
+
+Each prompt reads only the sections it uses: `plan` the Gate (its plan's verification quotes it); `work` the Gate, Branches, Commits, Merge and Hard stops; `audit` the Hard stops, and the Commits for the docs audit's commit; `triage` the Hard stops and Audits. So a project with its Audits section unfilled can still plan and work. A prompt never guesses: it stops, changing nothing, when the project has no repository, when the file isn't on main, when a section it uses is missing or unfilled ("The workflow settings' Gate section is missing or unfilled: fill it in .vaquero/workflow.md and commit it."), or when a value is outside the format ("The workflow settings' Merge section can't be read: squash isn't allowed: …"). It doesn't fall back to any other file or a value it remembers.
+
+A repository with a `.claude/agent-workflow/profile.json` moves its settings here; that file isn't read. Its keys map to these sections:
+
+| Profile key | Section |
+|---|---|
+| `gate.command` | Gate |
+| `repo.branchPattern` | Branches |
+| `repo.commitFormat` | Commits |
+| `repo.mergeStyle` | Merge |
+| `hardStops` | Hard stops |

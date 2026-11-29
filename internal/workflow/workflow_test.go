@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/stazelabs/vaquero/internal/core"
 )
 
 // R-R1: the shipped prompts, in the ruling's order (plan, work, triage,
@@ -22,15 +24,15 @@ func TestShippedPrompts(t *testing.T) {
 			t.Errorf("%s incomplete: %+v", p.Name, p)
 		}
 	}
-	if !slices.Equal(names, []string{"plan", "work", "audit"}) {
+	if !slices.Equal(names, []string{"plan", "work", "triage", "audit"}) {
 		t.Fatalf("List: %v", names)
 	}
-	for _, n := range []string{"plan", "work"} {
+	for _, n := range []string{"plan", "work", "triage"} {
 		if _, ok := Get(n); !ok {
 			t.Fatalf("no %s", n)
 		}
 	}
-	for _, n := range []string{"triage", "run", "PLAN", "WORK"} {
+	for _, n := range []string{"run", "PLAN", "WORK", "TRIAGE"} {
 		if _, ok := Get(n); ok {
 			t.Errorf("%s is listed", n)
 		}
@@ -45,6 +47,11 @@ func TestPromptArgs(t *testing.T) {
 	work, _ := Get("work")
 	if len(work.Args) != 1 || work.Args[0].Name != "ticket" || work.Args[0].Required || work.Args[0].Description == "" {
 		t.Fatalf("work args: %+v", work.Args)
+	}
+	triage, _ := Get("triage")
+	if len(triage.Args) != 1 || triage.Args[0].Name != "project" || !triage.Args[0].Required ||
+		triage.Args[0].Description != "The project to triage, by key, such as VAQ." || triage.Title != "Triage a project" {
+		t.Fatalf("triage: %+v", triage)
 	}
 	audit, _ := Get("audit")
 	if len(audit.Args) != 2 || audit.Args[0].Name != "project" || audit.Args[1].Name != "kind" ||
@@ -243,9 +250,16 @@ func TestPlanSteps(t *testing.T) {
 		"never write a copy of it, a ledger or scratch notes into the repo or a worktree", "`create_comment`",
 		// V-R21: progress goes to the work log.
 		"progress with `log_work`",
+		// AC-R12: Verification quotes the Gate section.
+		"quoted from the Gate section of the workflow settings",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the plan prompt lacks %q", want)
+		}
+	}
+	for _, bad := range []string{"quoted from its CLAUDE.md", "(or its Makefile)"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("the plan prompt still says %q", bad)
 		}
 	}
 	// The steps come in order: read, save the plan, then ask for approval.
@@ -290,9 +304,19 @@ func TestWorkPromptSafety(t *testing.T) {
 		"never stash, reset or check out", "`claim_ticket`", "`heartbeat`", "`unclaim_ticket`", "`set_doing`",
 		"`get_plan`", "`list_decisions`", "`withdraw_decision`", "`create_ticket`", "tagged `review`",
 		"never merges, tags or pushes without", "design", "CLAUDE.md", "AGENTS.md",
+		// AC-R12: the settings replace the hard-coded gate, branch, commit and merge wording.
+		"`git merge --ff-only {branch}`", "the Gate section", "the Branches section", "the run-name rule",
+		"the Commits section's subject", "the Hard stops section",
+		"every action the Hard stops section lists", "beside the two that always hold",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the work prompt lacks %q", want)
+		}
+	}
+	// The gate is the Gate section's; the authority documents bind rulings only.
+	for _, bad := range []string{"as the project's CLAUDE.md or AGENTS.md names it", "is vaq-12-icons-on-cards. An epic", "the project's commit format"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("the work prompt still says %q", bad)
 		}
 	}
 	// The steps come in order: read, claim, branch, build, gate, review,
@@ -520,6 +544,11 @@ func TestAuditSteps(t *testing.T) {
 		"`vaquero comment new TICKET -`", "`vaquero ticket link TICKET relates OTHER`",
 		"run no other `vaquero` command that talks to a server", "never a dev build (`go run ./cmd/vaquero`, `bin/vaquero`) against anything but a scratch server",
 		"`go run ./cmd/vaquero help`", "which need no server",
+		// AC-R9: the run records itself, once, when it reached step 3.
+		"`record_audit`", "`vaquero audit record VAQ hygiene --commit SHA --note TEXT --ticket TICKET… --agent NAME`",
+		"exactly once", "A run that stops before step 3 records nothing",
+		// AC-R12: the docs audit commits with the Commits section's subject.
+		"the Commits section's subject",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the audit prompt lacks %q", want)
@@ -542,6 +571,279 @@ func TestAuditSteps(t *testing.T) {
 			t.Errorf("an exclamation point in %.40q", p)
 		}
 	}
+}
+
+// AC-R9: step 8 calls record_audit once, with the commit and the tickets,
+// after the report's other work and never before step 3.
+func TestAuditRecordsItself(t *testing.T) {
+	audit, _ := Get("audit")
+	out, err := Render(audit, map[string]string{"project": "VAQ", "kind": "qa"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(out, "Call `record_audit`"); n != 1 {
+		t.Errorf("%d record_audit calls", n)
+	}
+	i := strings.Index(out, "## 8. Report")
+	if i < 0 {
+		t.Fatal("no step 8")
+	}
+	sec := out[i:]
+	for _, want := range []string{"Call `record_audit`", "`commit`", "`tickets`", "`note`", "git rev-parse HEAD", "before any edit", "reached step 3"} {
+		if !strings.Contains(sec, want) {
+			t.Errorf("step 8 lacks %q", want)
+		}
+	}
+	if strings.Index(out, "Call `record_audit`") > strings.Index(out, "- the kind, and the dimensions") {
+		t.Error("the record comes after the report's list")
+	}
+}
+
+// AC-R11, AC-R12: every shipped prompt reads the settings with read_file at
+// its start and stops, writing nothing, on the four refusals, word for word.
+func TestPromptsReadSettings(t *testing.T) {
+	for _, p := range List() {
+		args := map[string]string{"ticket": "VAQ-12"}
+		proj := "{project}"
+		if p.Name == "audit" {
+			args = map[string]string{"project": "VAQ", "kind": "hygiene"}
+			proj = "VAQ"
+		}
+		if p.Name == "triage" {
+			args = map[string]string{"project": "VAQ"}
+			proj = "VAQ"
+		}
+		out, err := Render(p, args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"`read_file`", "`.vaquero/workflow.md`", "no `at`",
+			proj + " has no repository, so its workflow settings can't be read: set it with vaquero project edit " + proj + " --repo PATH.",
+			"No workflow settings on main: run vaquero connect in the repository (or vaquero workflow settings > .vaquero/workflow.md), fill it in and commit it.",
+			"The workflow settings' {Section} section is missing or unfilled: fill it in .vaquero/workflow.md and commit it.",
+			"The workflow settings' {Section} section can't be read: {what}.",
+			"never CLAUDE.md, AGENTS.md, a Makefile or a value you remember",
+			// Fix round 1: what the agent prints, and any other refusal.
+			"with " + proj + " as the key", "Any other refusal of `read_file`: stop and quote it",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("the %s prompt lacks %q", p.Name, want)
+			}
+		}
+		if p.Name != "audit" && p.Name != "triage" && !strings.Contains(out, "is the part of VAQ-12's key before the dash") {
+			t.Errorf("the %s prompt doesn't derive the project from the ticket's key", p.Name)
+		}
+		// The read comes before the first step's other work.
+		if r, s := strings.Index(out, "`.vaquero/workflow.md`"), strings.Index(out, "## 1."); r < 0 || r > s {
+			t.Errorf("%s: the settings are read at %d, step 1 at %d", p.Name, r, s)
+		}
+	}
+}
+
+// Fix round 1, finding 1: the prompt is the only validator of the raw file,
+// so each section a prompt uses says what makes it readable, as
+// ParseSettings reads it.
+func TestPromptsStateTheFormats(t *testing.T) {
+	formats := map[string][]string{
+		"Gate":       {"The Gate section is exactly one fenced code block holding one line, the command"},
+		"Branches":   {"The Branches section is two list items, `- Ticket: PATTERN` and `- Epic: PATTERN`", "Ticket holds `{number}`", "Epic holds `{run}` or `{number}`"},
+		"Commits":    {"The Commits section has a `- Subject: TEMPLATE` item holding `({ticket})` and `{summary}`"},
+		"Merge":      {"The Merge section is exactly one word, `merge` or `fast-forward`", "squash and rebase included", "it must be merge or fast-forward"},
+		"Hard stops": {"The Hard stops section is a bullet list of actions, or the single word none"},
+		"Audits": {"The Audits section is a table whose header is `| Audit | Merged runs | Days |`", "one row for each of qa, hygiene, continuity and docs",
+			"each of Merged runs and Days is a whole number from 0 to 1000", "0 turns that part off"},
+	}
+	uses := map[string][]string{
+		"plan":   {"Gate"},
+		"work":   {"Gate", "Branches", "Commits", "Merge", "Hard stops"},
+		"audit":  {"Hard stops", "Commits"},
+		"triage": {"Hard stops", "Audits"},
+	}
+	for _, p := range List() {
+		args := map[string]string{"ticket": "VAQ-12"}
+		if p.Name == "audit" {
+			args = map[string]string{"project": "VAQ", "kind": "docs"}
+		}
+		if p.Name == "triage" {
+			args = map[string]string{"project": "VAQ"}
+		}
+		out, err := Render(p, args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, sec := range uses[p.Name] {
+			for _, want := range formats[sec] {
+				if !strings.Contains(out, want) {
+					t.Errorf("the %s prompt lacks %q", p.Name, want)
+				}
+			}
+		}
+	}
+	work, _ := Get("work")
+	out, _ := Render(work, map[string]string{"ticket": "VAQ-12"})
+	// Finding 2: the agent follows the gate's notes itself.
+	for _, want := range []string{"follow its notes yourself", "when the gate runs and what else runs, such as e2e", "Give them to every subagent that builds or reviews"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the work prompt lacks %q", want)
+		}
+	}
+	if strings.Contains(out, "pass on the section's notes") {
+		t.Error("the work prompt only passes the notes on")
+	}
+	// Minors: the epic's branch is the pattern's; a stop at step 6 still records.
+	if !strings.Contains(out, `an epic titled "Run X:" makes run-x on {branch}`) {
+		t.Error("the run-name rule still names run-x as the branch")
+	}
+	audit, _ := Get("audit")
+	aout, _ := Render(audit, map[string]string{"project": "VAQ", "kind": "qa"})
+	if !strings.Contains(aout, "stop after step 8") {
+		t.Error("the audit's stops at step 6 skip the record")
+	}
+}
+
+// triageText is the triage prompt rendered for VAQ.
+func triageText(t *testing.T) string {
+	t.Helper()
+	p, ok := Get("triage")
+	if !ok {
+		t.Fatal("no triage prompt")
+	}
+	out, err := Render(p, map[string]string{"project": "VAQ"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// section of text from the heading that starts with head to the next "## ".
+func stepOf(text, head string) string {
+	_, rest, ok := strings.Cut(text, head)
+	if !ok {
+		return ""
+	}
+	if j := strings.Index(rest, "\n## "); j >= 0 {
+		rest = rest[:j]
+	}
+	return rest
+}
+
+// VAQ-184, AC-R16 to AC-R22: the triage prompt's steps, in order, and the
+// tools and sentences each rests on.
+func TestTriageSteps(t *testing.T) {
+	out := triageText(t)
+	prev, prevHead := -1, ""
+	for _, head := range []string{
+		"## The workflow settings", "## 1. Read", "## 2. The seven areas", "## 3. Due audits",
+		"## 4. Record the rulings", "## 5. Ask the proposals", "## 6. Wait, then carry out", "## 7. Report",
+	} {
+		i := strings.Index(out, head)
+		if i < 0 || i <= prev {
+			t.Fatalf("%q at %d, not after %q at %d", head, i, prevHead, prev)
+		}
+		prev, prevHead = i, head
+	}
+	for _, want := range []string{
+		"`get_me`", "`list_projects`", "`list_statuses`", "`list_tags`", "`list_tickets`", "`list_runs`", "`list_audits`",
+		"`list_decisions`", "`recent_activity`", "`list_sessions`", "`ready_tickets`", "`move_ticket`", "`link_tickets`", "`update_ticket`",
+		"`ask_decision`", "kind ruling", "kind question",
+		"one project-level question", "\"Do all\"", "\"Do none\"", "recommended \"Do all\"",
+		"no `tickets`", "would move it to Todo on any answer",
+		"`vaquero wait ID --agent NAME`", "the `wait` tool",
+		"`days_since`", "`runs_merged_since`", "whole 24-hour days", "\"Run it\"", "\"Not now\"",
+		"`vaquero workflow audit --project VAQ --kind", "never runs an audit", "never answers",
+		"`vaquero tag edit VAQ NAME --name NEW --merge --agent NAME`",
+		"at most 500", "at most 20 changes", "at most 20 proposals",
+		"Changed since approval", "Its epic changed since approval", "more than three days",
+		"asked_by", "answered_by", "never repeat", "Acceptance criteria",
+		"Skip the acceptance-criteria draft for a ticket that is covered or in flight",
+		"nothing is due", "workflow is off",
+		"`vaquero tickets VAQ --limit 500`", "`vaquero ticket show TICKET`", "`vaquero search WORDS`", "`vaquero decisions VAQ --kind ruling`",
+		"`vaquero decision ask VAQ", "`vaquero decision rule VAQ", "`vaquero audits VAQ`", "`vaquero runs VAQ`",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the triage prompt lacks %q", want)
+		}
+	}
+	// The question's shape: numbered, then flags that need no answer.
+	if q := stepOf(out, "## 5. Ask the proposals"); !strings.Contains(q, "no `tickets`") || !strings.Contains(q, "already open") {
+		t.Errorf("step 5: %q", q)
+	}
+	if strings.Contains(out, "!") {
+		t.Error("an exclamation point")
+	}
+}
+
+// Fix round 1: re-tracking is limited to backlog tickets, the criteria draft
+// skips approval-covered tickets by a check that can fire, and the put-off
+// window has its read.
+func TestTriageFixRound1(t *testing.T) {
+	out := triageText(t)
+	for _, want := range []string{
+		"Re-track only a ticket whose status is in the backlog category, and only to another backlog-category status",
+		"is a proposal for step 5, never your change",
+		"named by an open plan approval or by one answered Approve",
+		"a descendant of a ticket with such an approval or with a plan",
+		"(project VAQ, kind question, state answered)", "`answered_at`", "less than the kind's Days ago",
+		"(project VAQ, kind approval, limit 500)", "(`get_plan` on each ancestor", "limit 200",
+		"If you stop before step 4, record the rulings for the changes already made first",
+		"carry out only the numbers they plainly name",
+		"`--priority N`",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the triage prompt lacks %q", want)
+		}
+	}
+	if strings.Contains(out, "whose readiness shows a current approval") {
+		t.Error("the criteria guard still rests on readiness, which a backlog ticket has none of")
+	}
+}
+
+// AC-R17, AC-R18: nothing moves a ticket to Todo outside the proposals
+// step (a move to Todo is the owner's, through the one question).
+func TestTriageNeverMovesToTodoUnasked(t *testing.T) {
+	out := triageText(t)
+	if bad := todoMoves(out); len(bad) != 0 {
+		t.Errorf("a move to Todo outside step 5: %q", bad)
+	}
+	if !strings.Contains(stepOf(out, "## 5. Ask the proposals"), "Todo") {
+		t.Error("step 5 doesn't offer the move to Todo")
+	}
+	for _, bad := range []string{"- Move it to Todo when it looks ready.", "Set the status to Todo with `move_ticket`.",
+		"- move it to todo when it looks ready.", "Never skip a step; move it to Todo.", "Never mind the order: set the status to Todo."} {
+		if len(todoMoves(out+"\n"+bad+"\n")) == 0 {
+			t.Errorf("todoMoves passes %q", bad)
+		}
+	}
+}
+
+// negatesMove is a negation of the move itself: "never move", "never ask to
+// move", "do not set the status", not a stray "never" elsewhere in a clause.
+var negatesMove = regexp.MustCompile(`\b(never|not|don't|doesn't)\s+(\w+\s+){0,2}(move|moves|set|put|change)\b`)
+
+var setsStatus = regexp.MustCompile(`\b(set|put|change)\b[^.]*\bstatus\b`)
+
+// todoMoves is every sentence outside step 5 that names Todo and a move,
+// but a sentence that forbids it.
+func todoMoves(text string) []string {
+	var bad []string
+	section := ""
+	for line := range strings.SplitSeq(text, "\n") {
+		if strings.HasPrefix(line, "## ") {
+			section = line
+		}
+		if strings.HasPrefix(section, "## 5.") {
+			continue
+		}
+		for s := range strings.SplitSeq(line, ". ") {
+			l := strings.ToLower(s)
+			if strings.Contains(l, "todo") && (moveWord.MatchString(s) || strings.Contains(l, "`move_ticket`") || setsStatus.MatchString(l)) &&
+				!negatesMove.MatchString(l) && !strings.Contains(l, "would move") {
+				bad = append(bad, strings.TrimSpace(s))
+			}
+		}
+	}
+	return bad
 }
 
 func packTexts() []string {
@@ -805,5 +1107,261 @@ func TestHandMovesCatches(t *testing.T) {
 	}
 	if bad := handMoves(out); len(bad) != 0 {
 		t.Errorf("the shipped prompt: %q", bad)
+	}
+}
+
+// validSettings is a filled-in settings file, the base each refusal case
+// changes one section of.
+const validSettings = "# Workflow settings\n\nContext.\n\n" +
+	"## Gate\n\n```\nmake test\n```\n\nRun make e2e too for a page.\n\n" +
+	"## Branches\n\n- Ticket: `{key}-{number}-{slug}`\n- Epic: `{run}`\n\n" +
+	"## Commits\n\n- Subject: `{Area}: {summary} ({ticket})`\n- Signed-off-by: A Person\n\n" +
+	"## Merge\n\nmerge\n\n" +
+	"## Hard stops\n\n- pushing\n- tagging a release\n\n" +
+	"## Audits\n\n| Audit | Merged runs | Days |\n|---|---|---|\n| qa | 3 | 7 |\n| hygiene | 5 | 14 |\n| continuity | 5 | 14 |\n| docs | 0 | 0 |\n"
+
+// section replaces the body of the ## name section of src with body.
+func section(t *testing.T, src, name, body string) string {
+	t.Helper()
+	head := "## " + name + "\n"
+	i := strings.Index(src, head)
+	if i < 0 {
+		t.Fatalf("no section %s", name)
+	}
+	rest := src[i+len(head):]
+	end := strings.Index(rest, "\n## ")
+	if end < 0 {
+		end = len(rest)
+	} else {
+		end++
+	}
+	return src[:i+len(head)] + "\n" + body + "\n\n" + rest[end:]
+}
+
+// VAQ-186, AC-R10, AC-R11: the settings reader.
+func TestParseSettings(t *testing.T) {
+	s, problems := ParseSettings(validSettings)
+	if len(problems) != 0 {
+		t.Fatalf("valid: %+v", problems)
+	}
+	want := Settings{
+		Gate: "make test", GateNotes: "Run make e2e too for a page.",
+		TicketBranch: "{key}-{number}-{slug}", EpicBranch: "{run}",
+		CommitSubject: "{Area}: {summary} ({ticket})", CommitTrailers: []string{"Signed-off-by: A Person"},
+		Merge: "merge", HardStops: []string{"pushing", "tagging a release"},
+		Audits: map[string]Cadence{"qa": {3, 7}, "hygiene": {5, 14}, "continuity": {5, 14}, "docs": {0, 0}},
+	}
+	if fmt.Sprintf("%+v", s) != fmt.Sprintf("%+v", want) {
+		t.Fatalf("got  %+v\nwant %+v", s, want)
+	}
+
+	// The template parses with every section unfilled.
+	_, problems = ParseSettings(SettingsTemplate())
+	var unfilled []string
+	for _, p := range problems {
+		if p.Say != "missing or unfilled" || p.Line == 0 {
+			t.Errorf("template: %+v", p)
+		}
+		unfilled = append(unfilled, p.Section)
+	}
+	if !slices.Equal(unfilled, SettingsSections) {
+		t.Errorf("template unfilled: %v", unfilled)
+	}
+
+	// none for Hard stops is an empty list; fast-forward is a merge.
+	s, problems = ParseSettings(section(t, section(t, validSettings, "Hard stops", "none"), "Merge", "`fast-forward`"))
+	if len(problems) != 0 || s.HardStops == nil || len(s.HardStops) != 0 || s.Merge != "fast-forward" {
+		t.Fatalf("none: %+v %+v", s, problems)
+	}
+
+	for _, c := range []struct {
+		name, sect, body, say string
+	}{
+		{"two blocks", "Gate", "```\nmake test\n```\n\n```\nmake e2e\n```", "there are 2 fenced code blocks; keep one, holding the command"},
+		{"no block", "Gate", "make test", "there is no fenced code block holding the command"},
+		{"empty block", "Gate", "```\n```", "the code block is empty"},
+		{"two lines", "Gate", "```\nmake gen\nmake test\n```", "the code block holds more than one line; put the command on one line"},
+		{"unclosed", "Gate", "```\nmake test", "a fenced code block isn't closed"},
+		{"unknown placeholder", "Branches", "- Ticket: `{key}-{foo}`\n- Epic: `{run}`", "{foo} isn't a placeholder of the Ticket pattern; use {key}, {number} and {slug}"},
+		{"ticket needs number", "Branches", "- Ticket: `{key}-{slug}`\n- Epic: `{run}`", "the Ticket pattern needs {number}, so each ticket gets its own branch"},
+		{"bad branch character", "Branches", "- Ticket: `{key} {number}`\n- Epic: `{run}`", "the Ticket pattern holds a character a branch name can't: use letters, digits, ., _, / and -"},
+		{"no epic", "Branches", "- Ticket: `{key}-{number}`", "there is no Epic item"},
+		{"unknown item", "Branches", "- Ticket: `{key}-{number}`\n- Epic: `{run}`\n- Hotfix: `x`", "Hotfix isn't an item here; use Ticket and Epic"},
+		{"no ticket in subject", "Commits", "- Subject: `{Area}: {summary}`", "the subject needs ({ticket}), so a ticket's commits can be found by its key"},
+		{"unknown in subject", "Commits", "- Subject: `{area}: {summary} ({ticket})`", "{area} isn't a placeholder of the subject; use {Area}, {summary} and {ticket}"},
+		{"prose trailer", "Commits", "- Subject: `{Area}: {summary} ({ticket})`\n- Keep subjects short", "Keep subjects short isn't a trailer; write each as Name: value"},
+		{"trailing slash", "Branches", "- Ticket: `{key}-{number}/`\n- Epic: `{run}`", "the Ticket pattern holds a character a branch name can't: use letters, digits, ., _, / and -"},
+		{"lock suffix", "Branches", "- Ticket: `{key}-{number}.lock`\n- Epic: `{run}`", "the Ticket pattern holds a character a branch name can't: use letters, digits, ., _, / and -"},
+		{"double slash", "Branches", "- Ticket: `{key}//{number}`\n- Epic: `{run}`", "the Ticket pattern holds a character a branch name can't: use letters, digits, ., _, / and -"},
+		{"short separator", "Audits", "| Audit | Merged runs | Days |\n|---|---|\n| qa | 3 | 7 |", "the table has no line of dashes under its header"},
+		{"no subject", "Commits", "- Signed-off-by: A Person", "there is no Subject item"},
+		{"squash", "Merge", "squash", "squash isn't allowed: Vaquero records a run's merge only when its approved head reaches main; use merge or fast-forward"},
+		{"rebase", "Merge", "rebase", "rebase isn't allowed: Vaquero records a run's merge only when its approved head reaches main; use merge or fast-forward"},
+		{"other merge", "Merge", "octopus", "use merge or fast-forward, not octopus"},
+		{"two words", "Merge", "merge always", "use merge or fast-forward, not merge always"},
+		{"no stops", "Hard stops", "Ask first.", "list the hard stops, or write none"},
+		{"unknown kind", "Audits", "| Audit | Merged runs | Days |\n|---|---|---|\n| qa | 3 | 7 |\n| hygiene | 5 | 14 |\n| continuity | 5 | 14 |\n| docs | 5 | 14 |\n| perf | 1 | 1 |", "perf isn't an audit kind; use qa, hygiene, continuity and docs"},
+		{"missing kind", "Audits", "| Audit | Merged runs | Days |\n|---|---|---|\n| qa | 3 | 7 |\n| hygiene | 5 | 14 |\n| continuity | 5 | 14 |", "there is no row for docs"},
+		{"twice", "Audits", "| Audit | Merged runs | Days |\n|---|---|---|\n| qa | 3 | 7 |\n| qa | 3 | 7 |\n| hygiene | 5 | 14 |\n| continuity | 5 | 14 |\n| docs | 5 | 14 |", "qa has two rows"},
+		{"minus one", "Audits", "| Audit | Merged runs | Days |\n|---|---|---|\n| qa | 3 | -1 |\n| hygiene | 5 | 14 |\n| continuity | 5 | 14 |\n| docs | 5 | 14 |", "qa's Days is -1; use a whole number from 0 to 1000"},
+		{"too many", "Audits", "| Audit | Merged runs | Days |\n|---|---|---|\n| qa | 3 | 1001 |\n| hygiene | 5 | 14 |\n| continuity | 5 | 14 |\n| docs | 5 | 14 |", "qa's Days is 1001; use a whole number from 0 to 1000"},
+		{"bad header", "Audits", "| Kind | Runs | Days |\n|---|---|---|\n| qa | 3 | 7 |", "the table's header isn't | Audit | Merged runs | Days |"},
+		{"no table", "Audits", "Every week.", "there is no table with the header | Audit | Merged runs | Days |"},
+		{"short row", "Audits", "| Audit | Merged runs | Days |\n|---|---|---|\n| qa | 3 |\n| hygiene | 5 | 14 |\n| continuity | 5 | 14 |\n| docs | 5 | 14 |", "a row has 2 cells, not 3"},
+	} {
+		src := section(t, validSettings, c.sect, c.body)
+		_, problems := ParseSettings(src)
+		if len(problems) != 1 || problems[0].Section != c.sect || problems[0].Say != c.say || problems[0].Line == 0 {
+			t.Errorf("%s: %+v", c.name, problems)
+			continue
+		}
+		// The line named is in the section.
+		lines := strings.Split(src, "\n")
+		start := slices.Index(lines, "## "+c.sect) + 1
+		if problems[0].Line <= start || problems[0].Line > len(lines) {
+			t.Errorf("%s: line %d, the section starts at %d", c.name, problems[0].Line, start)
+		}
+	}
+
+	// Sections out of order are still found, and the missing are named.
+	parts := strings.Split(validSettings, "\n## ")
+	shuffled := parts[0] + "\n## " + parts[6] + "\n## " + parts[3] + "\n## " + parts[1] + "\n"
+	s, problems = ParseSettings(shuffled)
+	var missing []string
+	for _, p := range problems {
+		if p.Say != "missing or unfilled" || p.Line != 0 {
+			t.Errorf("shuffled: %+v", p)
+		}
+		missing = append(missing, p.Section)
+	}
+	if !slices.Equal(missing, []string{"Branches", "Hard stops", "Merge"}) && !slices.Equal(missing, []string{"Branches", "Merge", "Hard stops"}) {
+		t.Errorf("missing %v", missing)
+	}
+	if s.Gate != "make test" || s.CommitSubject == "" || len(s.Audits) != 4 {
+		t.Errorf("shuffled: %+v", s)
+	}
+
+	// A ## inside a code block isn't a section; ### is context; an
+	// unknown ## section is left alone; a section twice is refused.
+	s, problems = ParseSettings(section(t, validSettings, "Gate", "### Why\n\nNotes.\n\n```\nmake test\n```") + "\n## Later\n\nAnything.\n")
+	if len(problems) != 0 || s.Gate != "make test" {
+		t.Errorf("context: %+v %+v", s, problems)
+	}
+	_, problems = ParseSettings(validSettings + "\n## Merge\n\nmerge\n")
+	if len(problems) != 1 || problems[0].Section != "Merge" || problems[0].Say != "the section appears twice" {
+		t.Errorf("twice: %+v", problems)
+	}
+
+	// Untrusted text: bounded and plain.
+	_, problems = ParseSettings(strings.Repeat("x", MaxSettings+1))
+	if len(problems) != 1 || problems[0].Section != "" || problems[0].Say != "the file is over 64 KiB" {
+		t.Errorf("large: %+v", problems)
+	}
+	// A tag-like text that isn't the template's own placeholder is a value.
+	if s, problems = ParseSettings(section(t, validSettings, "Hard stops", "- Changing the `<script nonce>` handling")); len(problems) != 0 || s.HardStops[0] != "Changing the `<script nonce>` handling" {
+		t.Errorf("tag: %+v %+v", s, problems)
+	}
+	// Exactly MaxSettingsLines lines, the last ending in a newline, is
+	// within bounds.
+	padded := validSettings + strings.Repeat("\n", MaxSettingsLines-strings.Count(validSettings, "\n"))
+	if strings.Count(padded, "\n") != MaxSettingsLines {
+		t.Fatal("padding")
+	}
+	if _, problems = ParseSettings(padded); len(problems) != 0 {
+		t.Errorf("2,000 lines: %+v", problems)
+	}
+	_, problems = ParseSettings(strings.Repeat("\n", MaxSettingsLines+1))
+	if len(problems) != 1 || problems[0].Say != "the file has more than 2,000 lines" {
+		t.Errorf("long: %+v", problems)
+	}
+	_, problems = ParseSettings(section(t, validSettings, "Hard stops", "- push\x1b[2J"))
+	if len(problems) != 1 || problems[0].Section != "Hard stops" || problems[0].Say != "a line holds a control character" {
+		t.Errorf("control: %+v", problems)
+	}
+	_, problems = ParseSettings(section(t, validSettings, "Gate", "```\n"+strings.Repeat("y", 501)+"\n```"))
+	if len(problems) != 1 || problems[0].Say != "the command is over 500 characters" {
+		t.Errorf("long gate: %+v", problems)
+	}
+	if _, problems = ParseSettings(strings.ReplaceAll(validSettings, "\n", "\r\n")); len(problems) != 0 {
+		t.Errorf("CRLF: %+v", problems)
+	}
+	// The Audits rows are core's audit kinds.
+	if !slices.Equal(Packs(), core.AuditKinds) {
+		t.Errorf("kinds %v, core's %v", Packs(), core.AuditKinds)
+	}
+}
+
+// VAQ-186: the template's sections are SettingsSections in order, each
+// with a placeholder to fill, and no exclamation point.
+func TestSettingsTemplate(t *testing.T) {
+	tmpl := SettingsTemplate()
+	if got := packHeadings(tmpl); !slices.Equal(got, SettingsSections) {
+		t.Fatalf("headings %v", got)
+	}
+	for i, part := range strings.Split(tmpl, "\n## ")[1:] {
+		if !unfilledRE.MatchString(part) {
+			t.Errorf("section %s has no <…>", SettingsSections[i])
+		}
+	}
+	intro, _, _ := strings.Cut(tmpl, "\n## ")
+	for _, want := range []string{"from main", "stop"} {
+		if !strings.Contains(intro, want) {
+			t.Errorf("the intro doesn't say %q", want)
+		}
+	}
+	if strings.Contains(tmpl, "!") {
+		t.Error("an exclamation point")
+	}
+}
+
+// VAQ-186: Vaquero's own .vaquero/workflow.md reads clean, keeps nothing
+// of the template's, and has no <…> outside code and no exclamation point.
+func TestVaqueroWorkflowSettings(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", ".vaquero", "workflow.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := string(b)
+	s, problems := ParseSettings(file)
+	if len(problems) != 0 {
+		t.Fatalf("%+v", problems)
+	}
+	if s.Gate != "make gen && make fmt && make vet && make lint && VQ_GIT_REQUIRE=1 make test" || s.Merge != "merge" ||
+		s.TicketBranch != "{key}-{number}-{slug}" || s.EpicBranch != "{run}" || s.CommitSubject != "{Area}: {summary} ({ticket})" ||
+		len(s.HardStops) < 4 || s.Audits["qa"] != (Cadence{3, 7}) || s.Audits["docs"] != (Cadence{5, 14}) {
+		t.Errorf("%+v", s)
+	}
+	// CLAUDE.md's timing: the gate before every commit touching Go, SQL,
+	// templ or CSS, and e2e for a page, template, CSS or app.js change.
+	for _, want := range []string{"before every commit that touches Go, SQL, templ or CSS",
+		"a page, a template, CSS or app.js also runs `VQ_E2E_REQUIRE_CHROME=1 make e2e`"} {
+		if !strings.Contains(s.GateNotes, want) {
+			t.Errorf("notes lack %q: %q", want, s.GateNotes)
+		}
+	}
+	if !strings.Contains(s.GateNotes, "VQ_E2E_REQUIRE_CHROME=1 make e2e") || !strings.Contains(s.GateNotes, "make ci") {
+		t.Errorf("notes: %q", s.GateNotes)
+	}
+	angle := regexp.MustCompile(`<[^<>\n]+>`)
+	for _, p := range angle.FindAllString(SettingsTemplate(), -1) {
+		if strings.Contains(file, p) {
+			t.Errorf("still holds the template's %s", p)
+		}
+	}
+	spans := regexp.MustCompile("`[^`\n]*`")
+	fenced := false
+	for n, line := range strings.Split(file, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			fenced = !fenced
+			continue
+		}
+		if !fenced {
+			if m := angle.FindString(spans.ReplaceAllString(line, "")); m != "" {
+				t.Errorf("line %d: %s outside code", n+1, m)
+			}
+		}
+	}
+	if strings.Contains(file, "!") {
+		t.Error("an exclamation point")
 	}
 }

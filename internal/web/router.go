@@ -251,6 +251,8 @@ func mountAPI(r chi.Router, d handlers.Deps) {
 	r.Post("/projects/{key}/milestones/{name}/reopen", handlers.APIMilestoneReopen(d))
 	r.Get("/projects/{key}/runs", handlers.APIRuns(d))
 	r.Post("/projects/{key}/runs", handlers.APIRunCreate(d))
+	r.Get("/projects/{key}/audits", handlers.APIAudits(d))
+	r.Post("/projects/{key}/audits", handlers.APIAuditCreate(d))
 	r.Get("/projects/{key}/runs/{name}", handlers.APIRun(d))
 	r.Patch("/projects/{key}/runs/{name}", handlers.APIRunUpdate(d))
 	r.Delete("/projects/{key}/runs/{name}", handlers.APIRunDelete(d))

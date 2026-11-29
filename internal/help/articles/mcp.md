@@ -62,6 +62,8 @@ While it runs, `vaquero mcp` is the agent's [session](/help/agents-and-claims#ag
 | `link_tickets` | `key`, `kind` (`blocks`, `relates` or `duplicates`), `to` |
 | `unlink_tickets` | Remove a link: `link_id`, the id `get_ticket` lists on each link; answers `{"ok": true}` |
 | `list_runs` | A project's [runs](/help/runs), unmerged first, each with its state, branch, tickets and the models worked: `project`. `git_problem` says why git couldn't be read |
+| `record_audit` | Record that an [audit](/help/agent-workflow#audits) ran: `project`, `kind` (`qa`, `hygiene`, `continuity` or `docs`), and optionally `commit`, `note` and `tickets` (the keys it filed) |
+| `list_audits` | A project's audits, the four kinds in order, each with its last record, `days_since` and `runs_merged_since`: `project`, and optionally `kind` and `limit` for that kind's history. Whether one is due comes from the project's workflow settings, not from here |
 | `get_run` | One run with its pinned head, a note on an approved commit not in main yet, and its decisions' ids: `project`, `name` |
 | `create_run` | Make a run: `project`, `name`, and optionally `branch` and `tickets` (keys). Its tickets move to In progress |
 | `update_run` | `project`, `name`, and optionally `add` and `remove` (ticket keys) and `branch`. There is no tool to remove a run; the API and `vaquero run delete` do |
@@ -86,12 +88,13 @@ The server tells clients the working loop: take a ticket from `ready_tickets`, `
 
 ## Prompts
 
-The server also offers the [workflow prompts](/help/agent-workflow#workflow-prompts): instructions for a longer job, filled in with your arguments, which a client lists and starts as it does any MCP prompt. They are text shipped in Vaquero, not tools; starting one reads and changes nothing.
+The server also offers the [workflow prompts](/help/agent-workflow#workflow-prompts): instructions for a longer job, filled in with your arguments, which a client lists and starts as it does any MCP prompt. They are text shipped in Vaquero, not tools; starting one reads and changes nothing. Each prompt reads the repository's [workflow settings](/help/agent-workflow#workflow-settings), `.vaquero/workflow.md` on main, when it starts, and stops while a section it uses is missing or unfilled.
 
 | Prompt | Arguments |
 |---|---|
 | `plan` | `ticket`, a ticket's key |
 | `work` | `ticket`, a ticket's or an epic's key (optional: with none, the first ticket `ready_tickets` lists) |
+| `triage` | `project`, a project's key |
 | `audit` | `project`, a project's key, and `kind`: `qa`, `hygiene`, `continuity` or `docs` |
 
 A missing argument, or a `kind` that isn't one of those, is refused with an invalid-params error that names the argument and what it takes, such as "Give kind: qa, hygiene, continuity or docs." `vaquero workflow` prints the same text without a server.

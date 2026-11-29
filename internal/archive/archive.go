@@ -90,7 +90,7 @@ const (
 var Tables = []string{
 	"settings", "actors", "views", "actor_avatars", "projects", "project_links", "statuses", "milestones", "tags",
 	"tickets", "runs", "run_tickets", "ticket_refs", "ticket_old_keys", "ticket_tags", "comments", "work_log", "ticket_links", "attachments",
-	"plans", "plan_revisions", "decisions", "decision_tickets", "release_runs", "approvals", "project_icons", "events",
+	"plans", "plan_revisions", "decisions", "decision_tickets", "release_runs", "audits", "audit_tickets", "approvals", "project_icons", "events",
 }
 
 // Header is export.json's first fields.
