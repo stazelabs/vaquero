@@ -276,13 +276,42 @@ func (p *page) key(k string) {
 // click clicks the element sel matches, as a mouse would.
 func (p *page) click(sel string) {
 	p.t.Helper()
-	p.do(chromedp.Click(chromedp.CSS(sel), chromedp.NodeVisible))
+	// A live part can be swapped between finding the node and clicking it
+	// (a save's own answer, or a refresh landing then): the node id goes
+	// stale and CDP answers "Could not find node with given id". A person's
+	// click lands on the new element in the same place, so find it again
+	// and click that, a few times at most.
+	var err error
+	for range 5 {
+		if err = chromedp.Do(p.ctx, chromedp.Click(chromedp.CSS(sel), chromedp.NodeVisible)); err == nil || !staleNode(err) {
+			break
+		}
+	}
+	if err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+// staleNode reports whether err is CDP's answer for a node the page has
+// replaced since it was found.
+func staleNode(err error) bool {
+	s := err.Error()
+	return strings.Contains(s, "Could not find node with given id") || strings.Contains(s, "Node is detached from document") ||
+		strings.Contains(s, "No node with given id found")
 }
 
 // typeInto focuses the field sel matches and types text, key by key.
 func (p *page) typeInto(sel, text string) {
 	p.t.Helper()
-	p.do(focus(sel))
+	var err error
+	for range 5 { // a stale node is found again, as click does
+		if err = chromedp.Do(p.ctx, focus(sel)); err == nil || !staleNode(err) {
+			break
+		}
+	}
+	if err != nil {
+		p.t.Fatal(err)
+	}
 	p.key(text)
 }
 
