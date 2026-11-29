@@ -17,8 +17,9 @@ import (
 // waits for the owner's Go) (ListFollowCandidates), it asks git,
 // outside any transaction, whether that head is in main (runs.Git's kept
 // answers). For each that is, one transaction reads the candidate again,
-// sets runs.merged_head, moves the run's tickets that aren't done or
-// cancelled to the project's first Done status, and writes one run.merged
+// sets runs.merged_head, moves the tickets the approval named that are
+// still in the run and aren't done or cancelled to the project's first
+// Done status (W-R32), and writes one run.merged
 // event by the run's maker. Once recorded the run is never followed
 // again, so a ticket moved back out of Done stays put. Without git, or
 // with a repo that can't be read, a candidate waits (logged at warn once
@@ -111,12 +112,22 @@ func (c *Core) recordMerge(ctx context.Context, cand gen.ListFollowCandidatesRow
 		if err != nil {
 			return fmt.Errorf("list run tickets: %w", err)
 		}
+		// W-R32: only the tickets the approval named move; a ticket in the
+		// run that it didn't name isn't in the approved head.
+		named, err := q.ListDecisionTicketIDs(ctx, cur.DecisionID)
+		if err != nil {
+			return fmt.Errorf("decision tickets: %w", err)
+		}
+		approved := map[string]bool{}
+		for _, id := range named {
+			approved[id] = true
+		}
 		stamp := timefmt.Format(c.Now())
 		ids := make([]string, len(tickets))
 		var moved []MovedTicket
 		for i, row := range tickets {
 			ids[i] = row.ID
-			if row.Category == "done" || row.Category == "cancelled" {
+			if row.Category == "done" || row.Category == "cancelled" || !approved[row.ID] {
 				continue
 			}
 			t, err := q.GetTicket(ctx, row.ID)

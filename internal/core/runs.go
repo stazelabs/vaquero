@@ -148,8 +148,9 @@ func (c *Core) CreateRun(ctx context.Context, by, projectID string, in RunInput)
 // branch changes nothing, and a patch that changes nothing writes nothing.
 // Added tickets move as joining does in CreateRun. Refused: any change to a
 // merged run or to a run of an archived project, any change while a merge
-// approval on the run is open ("Withdraw run-w's merge approval first.",
-// on branch or tickets, W-R27), a branch another unmerged run is on, more
+// approval on the run is open or its latest answered one is an unheld
+// Approve the sweep hasn't followed ("Withdraw run-w's merge approval
+// first.", on branch or tickets, W-R27, W-R32), a branch another unmerged run is on, more
 // than MaxRunTickets, and the tickets joinable refuses. One run.updated
 // event naming the tickets added and removed.
 func (c *Core) UpdateRun(ctx context.Context, by, runID string, patch RunPatch) (gen.Run, error) {
@@ -252,7 +253,7 @@ func (c *Core) UpdateRun(ctx context.Context, by, runID string, patch RunPatch) 
 // RemoveRun removes an unmerged run and its list of tickets; the tickets
 // stay where they are, and its decisions keep its name (W-R24). Refused:
 // a merged run ("run-w is merged; it stays.") and one with an open merge
-// approval. One run.removed event naming the tickets it held.
+// approval or an unheld Approve not yet followed (W-R32). One run.removed event naming the tickets it held.
 func (c *Core) RemoveRun(ctx context.Context, by, runID string) error {
 	return c.tx(ctx, func(q *gen.Queries) error {
 		r, err := q.GetRun(ctx, runID)
@@ -295,14 +296,28 @@ func branchFree(ctx context.Context, q *gen.Queries, projectID, runID, branch st
 	return invalid("branch", other.Name+" already uses branch "+branch+".")
 }
 
-// noOpenMerge refuses, on field, while a merge approval on the run is open.
+// noOpenMerge refuses, on field, while a merge approval on the run is open
+// (W-R27), and while its latest answered one is an unheld Approve with a
+// head the sweep hasn't followed yet (W-R32): the run that merges is the
+// run that was approved.
 func noOpenMerge(ctx context.Context, q *gen.Queries, r gen.Run, field string) error {
+	refused := invalid(field, "Withdraw "+r.Name+"'s merge approval first.")
 	n, err := q.CountOpenRunMerges(ctx, gen.CountOpenRunMergesParams{ProjectID: r.ProjectID, Name: r.Name})
 	if err != nil {
 		return fmt.Errorf("count open merges: %w", err)
 	}
 	if n > 0 {
-		return invalid(field, "Withdraw "+r.Name+"'s merge approval first.")
+		return refused
+	}
+	if r.MergedHead != "" {
+		return nil
+	}
+	approved, err := q.RunApprovedUnfollowed(ctx, gen.RunApprovedUnfollowedParams{ProjectID: r.ProjectID, Name: r.Name})
+	if err != nil {
+		return fmt.Errorf("run approved: %w", err)
+	}
+	if approved != 0 {
+		return refused
 	}
 	return nil
 }

@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"testing"
 
@@ -196,5 +197,66 @@ func TestRunsNeverWriteGit(t *testing.T) {
 		default:
 			t.Errorf("git %v", call[i:])
 		}
+	}
+}
+
+// W-R32: an unheld Approve with a head not yet followed holds the run as an
+// open merge approval does: no ticket added or removed, no branch change and
+// no removal, nothing written. Follow the run moves only the tickets the
+// approval named, even when another ticket joined the run since. Once
+// followed, the run is merged and stays.
+func TestApprovedRunHeldUntilFollowed(t *testing.T) {
+	c, d, f := newFixture(t)
+	r := gitOn(t, c, f)
+	w := runFor(t, c, f, "run-w", f.T1.ID)
+	branchOn(t, c, f, "other")
+	approveMerge(t, c, f, "run-w")
+	snap := snapshot(t, d)
+	const held = "Withdraw run-w's merge approval first."
+	_, err := c.UpdateRun(bg, f.Owner.ID, w.ID, core.RunPatch{Add: []string{f.T2.ID}})
+	fieldErr(t, err, "tickets", held)
+	_, err = c.UpdateRun(bg, f.Owner.ID, w.ID, core.RunPatch{Remove: []string{f.T1.ID}})
+	fieldErr(t, err, "tickets", held)
+	_, err = c.UpdateRun(bg, f.Owner.ID, w.ID, core.RunPatch{Branch: new("other")})
+	fieldErr(t, err, "branch", held)
+	fieldErr(t, c.RemoveRun(bg, f.Owner.ID, w.ID), "name", held)
+	if !maps.Equal(snapshot(t, d), snap) {
+		t.Fatal("a refused change wrote")
+	}
+	// A ticket that joined after the ask anyway (no core path does this
+	// now) isn't the approval's, so the merge doesn't move it.
+	if _, err := c.DB.Exec(`INSERT INTO run_tickets (run_id, ticket_id, position, added_at) VALUES (?, ?, 2, '2026-11-29T00:00:00Z')`, w.ID, f.T2.ID); err != nil {
+		t.Fatal(err)
+	}
+	before := statusCategory(t, c, f.T2.ID)
+	mergeIntoMain(t, r, "run-w")
+	if n, err := c.FollowRuns(bg); n != 1 || err != nil {
+		t.Fatalf("%d %v", n, err)
+	}
+	if statusCategory(t, c, f.T1.ID) != "done" {
+		t.Fatal("the approval's ticket didn't move")
+	}
+	if got := statusCategory(t, c, f.T2.ID); got != before {
+		t.Fatalf("a ticket the approval didn't name moved to %s", got)
+	}
+	if p := runPayload(t, c); len(p.Moved) != 1 || p.Moved[0].TicketID != f.T1.ID {
+		t.Fatalf("moved %+v", p.Moved)
+	}
+	late := newTicketIn(t, c, f, "Late", "todo")
+	_, err = c.UpdateRun(bg, f.Owner.ID, w.ID, core.RunPatch{Add: []string{late.ID}})
+	fieldErr(t, err, "tickets", "run-w is merged; make a new run.")
+}
+
+// W-R32: only an Approve holds the run; after Request changes it changes
+// again.
+func TestRequestChangesFreesRun(t *testing.T) {
+	c, _, f := newFixture(t)
+	w := runFor(t, c, f, "run-w", f.T1.ID)
+	m := askMerge(t, c, f, "run-w")
+	if _, err := c.AnswerDecision(bg, f.Owner.ID, m.ID, core.Answer{Option: "Request changes"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.UpdateRun(bg, f.Owner.ID, w.ID, core.RunPatch{Add: []string{f.T2.ID}}); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -697,6 +697,29 @@ func (q *Queries) RemoveRunTicket(ctx context.Context, arg RemoveRunTicketParams
 	return err
 }
 
+const runApprovedUnfollowed = `-- name: RunApprovedUnfollowed :one
+SELECT CAST(coalesce((SELECT d.answer = 'Approve' COLLATE NOCASE AND d.head <> '' AND d.held = 0
+             FROM decisions d
+             WHERE d.project_id = ?1 AND d.run_id = CAST(?2 AS TEXT)
+               AND d.kind = 'approval' AND d.subject = 'merge' AND d.state = 'answered'
+             ORDER BY d.answered_at DESC, d.id DESC LIMIT 1), 0) AS INTEGER) AS approved
+`
+
+type RunApprovedUnfollowedParams struct {
+	ProjectID string
+	Name      string
+}
+
+// 1 when a run's latest answered merge approval was answered Approve with
+// a head and isn't held (W-R32: until the sweep follows it, the run holds
+// as under an open merge approval), else 0. The caller checks merged_head.
+func (q *Queries) RunApprovedUnfollowed(ctx context.Context, arg RunApprovedUnfollowedParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, runApprovedUnfollowed, arg.ProjectID, arg.Name)
+	var approved int64
+	err := row.Scan(&approved)
+	return approved, err
+}
+
 const runOnBranch = `-- name: RunOnBranch :one
 SELECT id, project_id, name, branch, created_by, created_at, merged_head FROM runs WHERE project_id = ? AND branch = ? AND merged_head = '' LIMIT 1
 `
