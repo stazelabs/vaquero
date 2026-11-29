@@ -47,7 +47,8 @@ type NowSession struct {
 	Ticket *NowTicket
 	// Claims is the key of every ticket it claims, by key.
 	Claims []string
-	// ProjectKeys: the ticket's project now, else every non-archived
+	// ProjectKeys: every claimed ticket's project now, once each, by key;
+	// else the waited decision's ticket's project; else every non-archived
 	// project whose repo_path is the session's repo root, by key.
 	ProjectKeys []string
 	// DecisionID, DecisionKind ("plan approval", "question"…) and
@@ -130,8 +131,12 @@ func LoadNow(ctx context.Context, q *gen.Queries, now time.Time) ([]NowSession, 
 
 	claimOf := map[string]*NowTicket{}
 	claimsOf := map[string][]string{}
+	claimProjects := map[string][]string{} // each claimed ticket's project, once, by key
 	for _, c := range claims {
 		claimsOf[c.SessionID.String] = append(claimsOf[c.SessionID.String], c.ProjectKey+"-"+strconv.FormatInt(c.Number, 10))
+		if !slices.Contains(claimProjects[c.SessionID.String], c.ProjectKey) {
+			claimProjects[c.SessionID.String] = append(claimProjects[c.SessionID.String], c.ProjectKey)
+		}
 		if _, ok := claimOf[c.SessionID.String]; !ok { // the first by key
 			claimOf[c.SessionID.String] = &NowTicket{Key: c.ProjectKey + "-" + strconv.FormatInt(c.Number, 10),
 				Title: c.Title, ProjectKey: c.ProjectKey, Number: c.Number}
@@ -187,7 +192,9 @@ func LoadNow(ctx context.Context, q *gen.Queries, now time.Time) ([]NowSession, 
 		if n.State != NowDecision && n.State != NowTerminal {
 			n.WaitingSince = time.Time{}
 		}
-		if n.Ticket != nil {
+		if keys := claimProjects[s.ID]; len(keys) > 0 {
+			n.ProjectKeys = keys
+		} else if n.Ticket != nil {
 			n.ProjectKeys = []string{n.Ticket.ProjectKey}
 		} else if s.RepoRoot != "" {
 			root := filepath.Clean(s.RepoRoot)

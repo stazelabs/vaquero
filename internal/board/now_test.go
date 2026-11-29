@@ -286,6 +286,41 @@ func TestNowProjects(t *testing.T) {
 	}
 }
 
+// VAQ-233: a session claiming tickets in two projects shows on both their
+// Focus pages, each project once, in the claims' order (by key).
+func TestNowClaimsInTwoProjects(t *testing.T) {
+	e := newEnv(t)
+	oth, err := e.c.CreateProject(ctx, e.owner.ID, core.ProjectInput{Key: "OTH", Name: "Other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := e.session(t, "both", core.SessionInput{})
+	sctx := core.WithOrigin(ctx, core.Origin{SessionID: s.ID})
+	claim := func(projectID, title string) {
+		t.Helper()
+		tk, err := e.c.CreateTicket(ctx, e.owner.ID, projectID, core.TicketInput{Title: title})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.c.Claim(sctx, s.ActorID, tk.ID, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	claim(e.p.ID, "Here")
+	claim(oth.ID, "There")
+	claim(oth.ID, "There too")
+	ss := e.loadNow(t)
+	b := byName(ss)["both"]
+	if !reflect.DeepEqual(b.ProjectKeys, []string{"OTH", "VAQ"}) || !reflect.DeepEqual(b.Claims, []string{"OTH-1", "OTH-2", "VAQ-1"}) {
+		t.Fatalf("projects %v claims %v, want OTH and VAQ", b.ProjectKeys, b.Claims)
+	}
+	for _, key := range []string{"VAQ", "OTH"} {
+		if n := nowNames(board.NowFor(ss, key)); !reflect.DeepEqual(n, []string{"both"}) {
+			t.Errorf("NowFor(%s) = %v", key, n)
+		}
+	}
+}
+
 // LoadNow reads the same number of queries for any number of sessions.
 func TestNowFixedReads(t *testing.T) {
 	count := func(n int) int {
