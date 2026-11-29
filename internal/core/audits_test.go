@@ -57,6 +57,8 @@ func TestRecordAudit(t *testing.T) {
 		{"note control", core.AuditInput{Kind: "qa", Note: "a\x00b"}, "note", "Remove the hidden control characters."},
 		{"other project's ticket", core.AuditInput{Kind: "qa", Tickets: []string{"OTH-1"}}, "tickets", "OTH-1 isn't in VAQ."},
 		{"unknown ticket", core.AuditInput{Kind: "qa", Tickets: []string{"VAQ-999"}}, "tickets", "No ticket VAQ-999."},
+		{"blank ticket skipped", core.AuditInput{Kind: "qa", Tickets: []string{"  ", ""}}, "", ""},
+		{"hostile key", core.AuditInput{Kind: "qa", Tickets: []string{"a\tb\x1b[31m" + strings.Repeat("z", 500)}}, "tickets", "No ticket ab[31m" + strings.Repeat("z", 34) + "."},
 		{"not a key", core.AuditInput{Kind: "qa", Tickets: []string{"nope"}}, "tickets", "No ticket nope."},
 		{"101 tickets", core.AuditInput{Kind: "qa", Tickets: many}, "tickets", "An audit lists at most 100 tickets."},
 	} {

@@ -7,12 +7,14 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/stazelabs/vaquero/internal/db/gen"
 	"github.com/stazelabs/vaquero/internal/idgen"
 	"github.com/stazelabs/vaquero/internal/timefmt"
+	"github.com/stazelabs/vaquero/internal/units"
 )
 
 // Audits (VAQ-105, run AC). An audit record says that a kind of audit (qa,
@@ -102,7 +104,12 @@ func (c *Core) RecordAudit(ctx context.Context, by, projectID string, in AuditIn
 		for _, k := range keys {
 			tk, ok := ParseTicketKey(k)
 			if !ok {
-				return invalid("tickets", "No ticket "+k+".")
+				return invalid("tickets", "No ticket "+units.Clip(strings.Map(func(r rune) rune {
+					if unicode.IsControl(r) {
+						return -1
+					}
+					return r
+				}, k), 40)+".")
 			}
 			t, tp, err := c.ResolveTicket(ctx, q, tk)
 			if err != nil {
