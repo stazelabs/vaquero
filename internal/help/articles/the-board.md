@@ -20,7 +20,7 @@ The board shows a project's tickets by status. Todo, in progress and in review s
 
 ## Ready tickets
 
-A card marked **Ready**, with an accent edge, is a ticket someone could start now: it is in a todo status, nobody is assigned, no open ticket blocks it or any ticket above it (its parent, that ticket's parent, and so on, up to 16 levels), and it has no open sub-tickets. This holds whether or not the agent workflow is on. With the [agent workflow](/help/agent-workflow#readiness) on, it also needs a current plan approval, and each card shows its tier.
+A card marked **Ready**, with an accent edge, is a ticket someone could start now: it is in a todo status, nobody is assigned, no open ticket blocks it or any open ticket above it (its parent, that ticket's parent, and so on, up to 16 levels), and it has no open sub-tickets. A sub-ticket that blocks its own epic, to be done first, holds back only the epic. This holds whether or not the agent workflow is on. With the [agent workflow](/help/agent-workflow#readiness) on, it also needs a current plan approval, and each card shows its tier.
 
 ## Filters
 

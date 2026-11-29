@@ -8,6 +8,7 @@ import (
 	"github.com/stazelabs/vaquero/internal/board"
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/db/gen"
+	"github.com/stazelabs/vaquero/internal/readiness"
 )
 
 // blocks records that from blocks the ticket numbered to in VAQ.
@@ -82,13 +83,13 @@ func TestReadyNeedsUnblockedAncestors(t *testing.T) {
 	}
 }
 
-// The walk goes up 16 levels (readiness.MaxDepth): a blocker 16 levels up
-// counts; 17 up doesn't.
+// The walk goes up readiness.MaxDepth levels (the queries' literal 16):
+// a blocker that far up counts; one level further doesn't.
 func TestReadyAncestorWalkIsBounded(t *testing.T) {
 	for _, tc := range []struct {
 		levels int
 		ready  bool
-	}{{16, false}, {17, true}} {
+	}{{readiness.MaxDepth, false}, {readiness.MaxDepth + 1, true}} {
 		t.Run(fmt.Sprint(tc.levels), func(t *testing.T) {
 			e := newEnv(t)
 			top := e.ticket(t, core.TicketInput{Title: "Top"}) // VAQ-1
@@ -153,5 +154,47 @@ func TestFocusAncestorBlockersOneQuery(t *testing.T) {
 	}
 	if two, ten := count(2), count(10); two != ten {
 		t.Fatalf("%d queries for 2 levels, %d for 10", two, ten)
+	}
+}
+
+// Fix wave (final review 1): a sub-ticket that blocks its own epic (do it
+// first) holds back only the epic; it and its siblings stay ready, and
+// Focus gives them no epic reason.
+func TestSubTicketBlockingItsEpic(t *testing.T) {
+	e := newEnv(t)
+	epic := e.ticket(t, core.TicketInput{Title: "Epic"})                      // VAQ-1
+	first := e.ticket(t, core.TicketInput{Title: "First", ParentID: epic.ID}) // VAQ-2
+	e.ticket(t, core.TicketInput{Title: "Second", ParentID: epic.ID})         // VAQ-3
+	e.blocks(t, first, 1)
+	if got := e.readyKeys(t); !slices.Equal(got, []string{"VAQ-2", "VAQ-3"}) {
+		t.Fatalf("ready %v, want both sub-tickets", got)
+	}
+	if n := e.statsReady(t); n != 2 {
+		t.Fatalf("stats: %d ready, the board has 2", n)
+	}
+	// An outside blocker still holds the subtree back.
+	outside := e.ticket(t, core.TicketInput{Title: "Outside"}) // VAQ-4
+	e.blocks(t, outside, 1)
+	if got := e.readyKeys(t); !slices.Equal(got, []string{"VAQ-4"}) {
+		t.Fatalf("with an outside blocker: %v", got)
+	}
+	if got := reasonOf(e.focus(t, any_()), "VAQ-3"); got != "Its epic is blocked by VAQ-4" {
+		t.Fatalf("sibling: %q", got)
+	}
+}
+
+// Fix wave (final review 2): a done or cancelled epic passes no blocker
+// down to sub-tickets still open under it.
+func TestClosedEpicPassesNoBlocker(t *testing.T) {
+	e := newEnv(t)
+	epic := e.ticket(t, core.TicketInput{Title: "Epic"})            // VAQ-1
+	e.ticket(t, core.TicketInput{Title: "Left", ParentID: epic.ID}) // VAQ-2
+	blocker := e.ticket(t, core.TicketInput{Title: "Blocker"})      // VAQ-3
+	e.blocks(t, blocker, 1)
+	if _, err := e.c.MoveTicket(ctx, e.owner.ID, epic.ID, e.st["Cancelled"].ID, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.readyKeys(t); !slices.Equal(got, []string{"VAQ-2", "VAQ-3"}) {
+		t.Fatalf("ready %v, want the sub-ticket of a cancelled epic", got)
 	}
 }

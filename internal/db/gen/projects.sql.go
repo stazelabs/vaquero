@@ -219,19 +219,29 @@ func (q *Queries) GetProjectByKey(ctx context.Context, key string) (Project, err
 }
 
 const listBoardReadyTickets = `-- name: ListBoardReadyTickets :many
-WITH RECURSIVE under_blocked(id, depth, blocker_id) AS (
-    -- Ruling S-R3 (VAQ-239): every ticket under one with an open blocker,
-    -- at most 16 levels down (readiness.MaxDepth), with that blocker.
-    SELECT ct.id, 1, l.from_id
+WITH RECURSIVE down(id, depth, root, blocker_id) AS (
+    -- Ruling S-R3 (VAQ-239): every ticket under an open one (root) with an
+    -- open blocker, at most 16 levels down (readiness.MaxDepth: keep the
+    -- two equal), with that blocker.
+    SELECT ct.id AS id, 1 AS depth, l.to_id AS root, l.from_id AS blocker_id
     FROM ticket_links l
     JOIN tickets bt ON bt.id = l.from_id
     JOIN statuses bs ON bs.id = bt.status_id
+    JOIN tickets rt ON rt.id = l.to_id
+    JOIN statuses rs ON rs.id = rt.status_id
     JOIN tickets ct ON ct.parent_id = l.to_id
     WHERE l.kind = 'blocks' AND bs.category NOT IN ('done', 'cancelled')
+      AND rs.category NOT IN ('done', 'cancelled')
     UNION
-    SELECT c.id, u.depth + 1, u.blocker_id
-    FROM tickets c JOIN under_blocked u ON c.parent_id = u.id
-    WHERE u.depth < 16
+    SELECT c.id, d.depth + 1, d.root, d.blocker_id
+    FROM tickets c JOIN down d ON c.parent_id = d.id
+    WHERE d.depth < 16
+),
+under_blocked(id, depth, blocker_id) AS (
+    -- A blocker inside the blocked ticket's own subtree (a sub-ticket to
+    -- do first) holds back only its parent, never the subtree.
+    SELECT d.id, d.depth, d.blocker_id FROM down d
+    WHERE NOT EXISTS (SELECT 1 FROM down x WHERE x.root = d.root AND x.id = d.blocker_id)
 )
 SELECT t.id, t.project_id, p.workflow
 FROM tickets t
