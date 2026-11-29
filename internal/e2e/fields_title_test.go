@@ -124,3 +124,65 @@ func TestTitleDraftAfterFailedSave(t *testing.T) {
 	p.until(`!document.querySelector("[data-title-form][data-old]")`)
 	p.until(`!document.querySelector("[data-title-form]").hidden && document.querySelector('` + titleBox + `').value === "My draft"`)
 }
+
+// A draft kept by a stale save is still a draft (VAQ-253): a chip saved
+// afterwards carries it through the head's swap with the current title
+// still named under it, a live refresh once focus has left the box waits
+// for it, and Enter then saves it.
+func TestTitleDraftAfterStaleSaveStaysADraft(t *testing.T) {
+	env := webtest.New(t)
+	f := newProject(t, env, "TSD")
+	tk := f.ticket("Original", "Todo")
+	p := open(t, env, 1280, 900)
+	p.goTo("/t/TSD-1")
+	titleOpen(p, "My draft")
+	f.retitle(tk.ID, "Theirs")
+	p.key(enter)
+	p.until(toastSays("This ticket changed since you opened it."))
+	drafted := `!document.querySelector("[data-title-form]").hidden && document.querySelector('` + titleBox + `').value === "My draft"`
+	current := `!!document.querySelector("[data-title-current]") && document.querySelector("[data-title-current]").textContent.indexOf("Theirs") >= 0`
+	p.until(drafted + " && " + current)
+
+	p.openDetails(`details[data-menu="field-priority"]`)
+	p.click(`details[data-menu="field-priority"] button[value="3"]`)
+	p.until(chip("priority") + ` === "Medium"`)
+	p.until(drafted + " && " + current)
+
+	eval[bool](p, `(document.activeElement && document.activeElement.blur(), true)`)
+	f.ticket("Elsewhere", "Todo")
+	p.until(`document.getElementById("ticket-head").hasAttribute("data-vq-deferred") || document.querySelector("[data-title-form]").hidden`)
+	if !eval[bool](p, drafted) {
+		t.Fatal("a live refresh closed the draft")
+	}
+
+	p.click(titleBox)
+	p.key(enter)
+	p.until(`!document.querySelector("[data-title]").hidden && document.querySelector("[data-title]").textContent === "My draft"`)
+	if got := f.now(tk.ID); got.Title != "My draft" || got.Priority != 3 {
+		t.Fatalf("title %q priority %d", got.Title, got.Priority)
+	}
+}
+
+// Escape after a stale save puts back the title now, not the draft, and the
+// box opens again on that title with no "Current title" line.
+func TestTitleEscapeAfterStaleSave(t *testing.T) {
+	env := webtest.New(t)
+	f := newProject(t, env, "TSE")
+	tk := f.ticket("Original", "Todo")
+	p := open(t, env, 1280, 900)
+	p.goTo("/t/TSE-1")
+	titleOpen(p, "My draft")
+	f.retitle(tk.ID, "Theirs")
+	p.key(enter)
+	p.until(`!!document.querySelector("[data-title-current]") && !document.querySelector("[data-title-form]").hidden && document.querySelector('` + titleBox + `').value === "My draft" && document.activeElement.matches('` + titleBox + `')`)
+	p.key(escape)
+	p.until(`!document.querySelector("[data-title]").hidden && document.querySelector("[data-title]").textContent === "Theirs"`)
+	p.click(`[data-title]`)
+	p.until(`document.activeElement && document.activeElement.matches('` + titleBox + `')`)
+	if got := eval[string](p, `document.querySelector('`+titleBox+`').value`); got != "Theirs" {
+		t.Fatalf("the box opened on %q", got)
+	}
+	if eval[bool](p, `!!document.querySelector("[data-title-current]") && !document.querySelector("[data-title-current]").closest("[hidden]")`) {
+		t.Error("the Current title line still shows")
+	}
+}

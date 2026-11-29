@@ -1646,6 +1646,11 @@ window.vqFocusTarget = function (card) {
   function closeTitle(form) {
     var t = titleParts(form);
     form.reset();
+    // A stale save's "Current title" line goes with the draft it explained.
+    var line = form.querySelector("[data-title-current]");
+    if (line) {
+      line.remove();
+    }
     form.hidden = true;
     t.h1.hidden = false;
     t.h1.focus();
@@ -1735,7 +1740,9 @@ window.vqFocusTarget = function (card) {
       return;
     }
     var v = form.querySelector('input[name="version"]');
+    var line = form.querySelector("[data-title-current]");
     draft = {
+      current: line ? line.cloneNode(true) : null,
       text: input.value,
       start: input.selectionStart,
       end: input.selectionEnd,
@@ -1765,19 +1772,38 @@ window.vqFocusTarget = function (card) {
     if (h1) {
       h1.hidden = true;
     }
+    // A draft a stale save kept still names the title now under it.
+    if (d.current && h1 && !form.querySelector("[data-title-current]") && h1.textContent !== d.text) {
+      d.current.textContent = "Current title: " + h1.textContent;
+      var after = form.querySelector("#f-title-error") || input;
+      after.parentNode.insertBefore(d.current, after.nextSibling);
+    }
     if (d.focused) {
       input.focus({ preventScroll: true });
       input.setSelectionRange(d.start, d.end);
+    }
+  }
+  // A title save refused as stale answers the box with the title now as
+  // its value and what was typed as data-draft; it goes in here, so the box
+  // counts as edited (the carry above and the busy rule) and Escape puts
+  // back the title (VAQ-253).
+  function applyDraft() {
+    var input = document.querySelector('#ticket-head [data-title-form] input[name="title"][data-draft]');
+    if (input) {
+      input.value = input.getAttribute("data-draft");
+      input.removeAttribute("data-draft");
     }
   }
   document.body.addEventListener("htmx:beforeSwap", keepDraft);
   document.body.addEventListener("htmx:oobBeforeSwap", keepDraft);
   document.body.addEventListener("htmx:oobAfterSwap", function (ev) {
     if (ev.detail && ev.detail.target && ev.detail.target.id === "ticket-head") {
+      applyDraft();
       putDraftBack();
     }
   });
   document.body.addEventListener("htmx:afterSettle", function (ev) {
+    applyDraft();
     putDraftBack();
     carryVersion();
     var target = ev.detail && ev.detail.target;

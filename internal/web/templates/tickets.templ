@@ -262,7 +262,12 @@ templ TicketHead(v TicketView, oob bool) {
 						id="f-title"
 						name="title"
 						type="text"
-						value={ typed(v, "title", v.Ticket.Title) }
+						if d := titleDraft(v); d != "" {
+							value={ v.Ticket.Title }
+							data-draft={ d }
+						} else {
+							value={ typed(v, "title", v.Ticket.Title) }
+						}
 						required
 						autocomplete="off"
 						if v.FieldErr["title"] != "" {
@@ -274,7 +279,7 @@ templ TicketHead(v TicketView, oob bool) {
 					@fieldError("title", v.FieldErr["title"])
 					// A save refused as stale keeps the draft: the title now
 					// is shown under it (VAQ-253).
-					if v.Edit == "title" && v.FieldErr["title"] == "" && typed(v, "title", v.Ticket.Title) != v.Ticket.Title {
+					if titleDraft(v) != "" {
 						<p data-title-current class="mt-1 text-xs text-muted wrap-anywhere">Current title: { v.Ticket.Title }</p>
 					}
 				}

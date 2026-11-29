@@ -51,6 +51,21 @@ func typed(v TicketView, name, def string) string {
 	return def
 }
 
+// titleDraft is the text of a title save refused as stale, kept as a draft
+// in the open box (VAQ-253), or "" when there is none (no stale save, an
+// error on the box, or the text is the title now). The box's value stays
+// the title and the draft rides in data-draft, which app.js puts in on
+// settle: the box then counts as edited, and Escape puts back the title.
+func titleDraft(v TicketView) string {
+	if v.Edit != "title" || v.FieldErr["title"] != "" {
+		return ""
+	}
+	if d := typed(v, "title", v.Ticket.Title); d != v.Ticket.Title {
+		return d
+	}
+	return ""
+}
+
 // typedOr is a type-ahead box's value: what was typed, else the parent's
 // key for the parent box; the tag box starts empty.
 func typedOr(v TicketView, name string) string {
