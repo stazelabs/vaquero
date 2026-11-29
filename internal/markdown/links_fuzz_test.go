@@ -57,6 +57,10 @@ func nestedAnchor(s string) bool {
 // fuzzTitles are hostile titles a target may carry.
 var fuzzTitles = []string{"", `"><script>alert(1)</script>`, "VAQ-1 · a \"quoted\" <b>title</b> & more", "\x00\x1f\u0085"}
 
+// badHrefs are targets that would leave the app; every one holds "evil", so a
+// link to one is easy to spot.
+var badHrefs = []string{"/\t/evil", "/\n/evil", "/\r/evil", "/\x7fevil", "/\u0085evil", "//evil", `/\evil`, "https://evil", "evil"}
+
 // fuzzLinks resolves every name src names, some with hostile targets.
 func fuzzLinks(src string, mask uint8, git bool) Links {
 	f := Parse(src).Found()
@@ -67,7 +71,11 @@ func fuzzLinks(src string, mask uint8, git bool) Links {
 		if mask&(1<<(i%8)) != 0 {
 			return
 		}
-		m[key] = Target{Href: base + key, Title: fuzzTitles[i%len(fuzzTitles)]}
+		href := base + key
+		if mask&0x80 != 0 {
+			href = badHrefs[i%len(badHrefs)]
+		}
+		m[key] = Target{Href: href, Title: fuzzTitles[i%len(fuzzTitles)]}
 	}
 	for _, k := range f.Tickets {
 		add(l.Tickets, k, "/t/")
@@ -93,6 +101,7 @@ func FuzzLinks(f *testing.F) {
 	} {
 		f.Add(s, uint8(0), true)
 		f.Add(s, uint8(0x55), false)
+		f.Add(s, uint8(0x80), true)
 	}
 	f.Fuzz(func(t *testing.T, src string, mask uint8, git bool) {
 		plain := string(Render(src))
@@ -107,11 +116,14 @@ func FuzzLinks(f *testing.F) {
 		if again := policy.Sanitize(got); again != got {
 			t.Fatalf("not stable under the policy:\n%q\n%q", got, again)
 		}
+		if strings.Contains(got, "evil") && !strings.Contains(src, "evil") {
+			t.Fatalf("a bad target reached the page:\n%q", got)
+		}
 		if nestedAnchor(got) {
 			t.Fatalf("nested links:\n%q", got)
 		}
 		for _, p := range LinkText(src, l) {
-			if p.Href != "" && !strings.HasPrefix(p.Href, "/") {
+			if p.Href != "" && !safeHref(p.Href) {
 				t.Fatalf("piece %+v", p)
 			}
 		}
@@ -146,4 +158,13 @@ func TestPolicyGitSpans(t *testing.T) {
 	if got := policy.Sanitize(long); strings.Contains(got, "data-git-ref") {
 		t.Errorf("long ref kept")
 	}
+}
+
+// safeHref is the fuzz's own reading of a page of the app: one leading /,
+// not // or /\, and no C0, DEL or C1 control anywhere.
+func safeHref(h string) bool {
+	if !strings.HasPrefix(h, "/") || strings.HasPrefix(h, "//") || strings.HasPrefix(h, `/\`) {
+		return false
+	}
+	return !strings.ContainsFunc(h, func(r rune) bool { return r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) })
 }

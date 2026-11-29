@@ -378,10 +378,26 @@ func (n name) resolve(l Links) (Target, string) {
 	case kindPath:
 		return Target{}, gitKind(l, "path")
 	}
-	if !strings.HasPrefix(t.Href, "/") || strings.HasPrefix(t.Href, "//") || strings.HasPrefix(t.Href, `/\`) {
+	if !localHref(t.Href) {
 		return Target{}, ""
 	}
 	return t, ""
+}
+
+// localHref reports whether href is a page of the app: it starts with one
+// / not followed by / or \, and holds no C0 control, DEL or C1 control
+// anywhere (a browser drops tab, CR and LF from a URL, so "/\t/x" would
+// become "//x", another site).
+func localHref(href string) bool {
+	if len(href) == 0 || href[0] != '/' || strings.HasPrefix(href, "//") || strings.HasPrefix(href, `/\`) {
+		return false
+	}
+	for _, r := range href {
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
+			return false
+		}
+	}
+	return true
 }
 
 func gitKind(l Links, k string) string {

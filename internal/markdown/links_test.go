@@ -298,3 +298,17 @@ func TestLinkText(t *testing.T) {
 		t.Fatalf("empty: %+v", got)
 	}
 }
+
+// A target holding a control character, or one a browser would read as
+// another site, is no link in Render's HTML or in LinkText's pieces.
+func TestControlHrefIsNoLink(t *testing.T) {
+	for _, href := range []string{"/\t/evil", "/\n/evil", "/\r/evil", "/\x7f", "/\u0085", "//evil", `/\evil`, "/t/VAQ-1\x00", "/ok\u009f"} {
+		l := markdown.Links{Tickets: map[string]markdown.Target{"VAQ-1": {Href: href, Title: "x"}}}
+		if got, want := markdown.Parse("see VAQ-1").HTML(l), markdown.Render("see VAQ-1"); got != want {
+			t.Errorf("%q linked: %s", href, got)
+		}
+		if got := markdown.LinkText("see VAQ-1", l); !reflect.DeepEqual(got, []markdown.Piece{{Text: "see VAQ-1"}}) {
+			t.Errorf("%q gave pieces %+v", href, got)
+		}
+	}
+}
