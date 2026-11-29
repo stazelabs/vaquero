@@ -416,6 +416,7 @@ func (c *Core) DeleteProject(ctx context.Context, by, projectID, confirm string)
 			{"icon", q.DeleteProjectIcon},
 			{"plan revisions", q.DeleteProjectPlanRevisions},
 			{"plans", q.DeleteProjectPlans},
+			{"audits", q.DeleteProjectAudits},
 			{"release runs", q.DeleteProjectReleaseRuns},
 			{"run tickets", q.DeleteProjectRunTickets},
 			{"runs", q.DeleteProjectRuns},

@@ -305,6 +305,17 @@ func EventSentence(e EventView) string {
 	case core.EvRunMerged:
 		moved, _ := e.Payload["moved"].([]any)
 		return s("name") + " reached main; " + countLabel(int64(len(moved)), "ticket", "tickets") + " moved to Done"
+	case core.EvAuditRecorded:
+		kind := core.AuditKindLabel(s("kind"))
+		if kind != "QA" {
+			kind = strings.ToLower(kind)
+		}
+		ids, _ := e.Payload["ticket_ids"].([]any)
+		filed := "no tickets"
+		if len(ids) > 0 {
+			filed = countLabel(int64(len(ids)), "ticket", "tickets")
+		}
+		return "recorded a " + kind + " audit: " + filed + " filed"
 	case core.EvActorCreated:
 		return "joined"
 	case core.EvActorUpdated:
@@ -545,6 +556,7 @@ var eventIcons = map[string]string{
 	core.EvSessionStarted: "agent", core.EvSessionEnded: "agent", core.EvSessionLapsed: "lapsed",
 	core.EvWorkLogged: "worklog",
 	core.EvRunRemoved: "delete", core.EvRunMerged: "merge",
+	core.EvAuditRecorded: "audit",
 }
 
 // prefixIcons are the glyphs for each kind's first word.

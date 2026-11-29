@@ -32,7 +32,7 @@ func TestEveryKindInAGroup(t *testing.T) {
 		t.Errorf("group names %s, which is no event kind", k)
 	}
 	for k, want := range map[string]string{
-		core.EvRunMerged: "runs", core.EvRunCreated: "runs", core.EvWorkLogged: "work-log",
+		core.EvRunMerged: "runs", core.EvRunCreated: "runs", core.EvAuditRecorded: "runs", core.EvWorkLogged: "work-log",
 		core.EvTicketReordered: "reorders", core.EvClaimLapsed: "claims", core.EvTagRenamed: "settings",
 		core.EvProjectLinked: "links", core.EvRefAdded: "links", core.EvPlanRevised: "decisions",
 		core.EvTokenCreated: "access", core.EvSessionLapsed: "sessions", core.EvTicketMoved: "tickets",
@@ -40,6 +40,9 @@ func TestEveryKindInAGroup(t *testing.T) {
 		if g, _ := core.KindGroupFor(want); !slices.Contains(g.Kinds, k) {
 			t.Errorf("%s isn't in %s", k, want)
 		}
+	}
+	if g, _ := core.KindGroupFor("runs"); g.Name != "Runs and audits" {
+		t.Errorf("runs group is %q", g.Name)
 	}
 	slugs := []string{}
 	for _, g := range core.KindGroups() {

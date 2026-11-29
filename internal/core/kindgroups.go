@@ -23,7 +23,7 @@ var kindGroupSpecs = []struct {
 	{"links", "Links and references", []string{"link.*", EvProjectLinked, EvProjectUnlinked, "ref.*"}},
 	{"claims", "Claims", []string{EvTicketClaimed, EvTicketReleased, EvClaimLapsed}},
 	{"decisions", "Plans and decisions", []string{"plan.*", "decision.*"}},
-	{"runs", "Runs", []string{"run.*"}},
+	{"runs", "Runs and audits", []string{"run.*", "audit.*"}},
 	{"sessions", "Sessions", []string{"session.*"}},
 	{"settings", "Project settings", []string{EvProjectCreated, EvProjectUpdated, EvProjectArchived, EvProjectRestored, EvProjectDeleted, "status.*", "milestone.*", "tag.*"}},
 	{"access", "Access", []string{"actor.*", "token.*"}},
