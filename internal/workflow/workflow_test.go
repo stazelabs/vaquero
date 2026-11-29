@@ -774,6 +774,31 @@ func TestTriageSteps(t *testing.T) {
 	}
 }
 
+// Fix round 1: re-tracking is limited to backlog tickets, the criteria draft
+// skips approval-covered tickets by a check that can fire, and the put-off
+// window has its read.
+func TestTriageFixRound1(t *testing.T) {
+	out := triageText(t)
+	for _, want := range []string{
+		"Re-track only a ticket whose status is in the backlog category, and only to another backlog-category status",
+		"is a proposal for step 5, never your change",
+		"named by an open plan approval or by one answered Approve",
+		"a descendant of a ticket with such an approval or with a plan",
+		"(project VAQ, kind question, state answered)", "`answered_at`", "less than the kind's Days ago",
+		"(project VAQ, kind approval)", "limit 200",
+		"If you stop before step 4, record the rulings for the changes already made first",
+		"carry out only the numbers they plainly name",
+		"`--priority N`",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the triage prompt lacks %q", want)
+		}
+	}
+	if strings.Contains(out, "whose readiness shows a current approval") {
+		t.Error("the criteria guard still rests on readiness, which a backlog ticket has none of")
+	}
+}
+
 // AC-R17, AC-R18: nothing moves a ticket to Todo outside the proposals
 // step (a move to Todo is the owner's, through the one question).
 func TestTriageNeverMovesToTodoUnasked(t *testing.T) {
