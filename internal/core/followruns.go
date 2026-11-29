@@ -22,7 +22,9 @@ import (
 // event by the run's maker. Once recorded the run is never followed
 // again, so a ticket moved back out of Done stays put. Without git, or
 // with a repo that can't be read, a candidate waits (logged at warn once
-// per run per process). It returns how many runs it recorded.
+// per run per process). An approved head that never reaches main stays a
+// candidate: each tick costs one open and one main head per repo, and a
+// merge-base only when main has moved. It returns how many runs it recorded.
 func (c *Core) FollowRuns(ctx context.Context) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
@@ -99,7 +101,7 @@ func (c *Core) recordMerge(ctx context.Context, cand gen.ListFollowCandidatesRow
 			return nil
 		}
 		cur := rows[0]
-		if cur.DecisionID != cand.DecisionID || cur.Head != cand.Head || cur.RepoPath != cand.RepoPath || cur.MainBranch != cand.MainBranch {
+		if cur.DecisionID != cand.DecisionID || cur.Head != cand.Head || cur.RepoPath != cand.RepoPath || cur.MainBranch != cand.MainBranch || cur.Remote != cand.Remote {
 			return nil
 		}
 		if err := q.SetRunMerged(ctx, gen.SetRunMergedParams{MergedHead: cur.Head, ID: cur.ID}); err != nil {
