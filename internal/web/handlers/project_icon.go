@@ -99,10 +99,10 @@ func ProjectIconSave(d Deps) http.HandlerFunc {
 		f, err := readIconForm(r)
 		switch {
 		case errors.Is(err, errIconTooLarge):
-			redirectWithFlash(w, r, flash.Error, middleware.IconTooLargeMessage, returnPath(r, p))
+			redirectWithFlash(w, r, flash.Error, middleware.IconTooLargeMessage, returnPath(r, p, "general"))
 			return
 		case err != nil:
-			redirectWithFlash(w, r, flash.Error, "That upload couldn't be read.", returnPath(r, p))
+			redirectWithFlash(w, r, flash.Error, "That upload couldn't be read.", returnPath(r, p, "general"))
 			return
 		}
 		kind, glyph, ok := strings.Cut(f.choice, ":")
@@ -113,7 +113,7 @@ func ProjectIconSave(d Deps) http.HandlerFunc {
 		if f.hasFile {
 			kind, glyph, img = core.IconKindImage, "", &core.IconImage{Data: f.file}
 		}
-		settingsAction(w, r, d, p, "Icon saved.", func() error {
+		settingsAction(w, r, d, p, "general", "Icon saved.", func() error {
 			_, err := d.Core.SetProjectIcon(r.Context(), d.Actor.ID, p.ID, kind, glyph, img)
 			return err
 		})
@@ -163,7 +163,7 @@ func ProjectIconRemove(d Deps) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		settingsAction(w, r, d, p, "Image removed.", func() error {
+		settingsAction(w, r, d, p, "general", "Image removed.", func() error {
 			_, err := d.Core.RemoveProjectIconImage(r.Context(), d.Actor.ID, p.ID)
 			return err
 		})
@@ -203,7 +203,7 @@ func ProjectIconChoices(d Deps) http.HandlerFunc {
 			serverError(w, r, d, err)
 			return
 		}
-		render(w, r, d, http.StatusOK, templates.QuickIconChoices(templates.IconOf(p), hasImage))
+		render(w, r, d, http.StatusOK, templates.ProjectIconForm(templates.ProjectIconProps{Icon: templates.IconOf(p), HasImage: hasImage, Return: "/", Compact: true}))
 	}
 }
 

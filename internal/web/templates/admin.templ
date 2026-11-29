@@ -12,34 +12,22 @@ var AdminPages = [][2]string{{"/admin", "Overview"}, {"/admin/backups", "Backups
 // adminIcons are the side list's glyphs.
 var adminIcons = map[string]string{"/admin": "overview", "/admin/backups": "backups", "/admin/tokens": "token", "/admin/mcp": "agent"}
 
-// AdminShell is an admin page: the side list, then the page.
+// AdminShell is an admin page: the settings layout's side list, then the page.
 templ AdminShell(title, current string) {
 	@Shell(title) {
-		<div class="flex flex-col gap-8 md:flex-row">
-			<nav aria-label="Admin" class="shrink-0 md:w-48">
-				<p class={ h2Class }>Admin</p>
-				<ul class="mt-2 space-y-1">
-					for _, p := range AdminPages {
-						<li>
-							<a
-								href={ templ.SafeURL(p[0]) }
-								if p[0] == current {
-									aria-current="page"
-								}
-								class={ adminNavClass(p[0] == current) }
-							>
-								@Icon(adminIcons[p[0]])
-								{ p[1] }
-							</a>
-						</li>
-					}
-				</ul>
-			</nav>
-			<div class="min-w-0 flex-1">
-				{ children... }
-			</div>
-		</div>
+		@SettingsLayout("Admin", adminItems(), current) {
+			{ children... }
+		}
 	}
+}
+
+// adminItems are the admin pages as a settings side list.
+func adminItems() []SettingsItem {
+	items := make([]SettingsItem, 0, len(AdminPages))
+	for _, p := range AdminPages {
+		items = append(items, SettingsItem{Href: p[0], Label: p[1], Icon: adminIcons[p[0]]})
+	}
+	return items
 }
 
 // AdminInfo is the admin home's facts. Uptime and Since are empty when the
@@ -49,22 +37,22 @@ type AdminInfo struct {
 	Uptime, Since                     string
 	Schema                            int64
 	Brew                              bool
-	Storage                           StorageInfo
+	// Settings are VQ_DATA_DIR and every setting Vaquero reads (AA-R16),
+	// then vaquero.env's path and the warnings found when the server started.
+	Settings      []SettingRow
+	EnvFile       string
+	EnvFileExists bool
+	Warnings      []string
+	Storage       StorageInfo
 }
 
 // StorageInfo is the read-only Storage section (VAQ-148): the backend, where
-// it keeps the bytes ("" for sqlite: in the database), the attachments,
-// each storage setting already redacted with its source, and the settings
-// file.
+// it keeps the bytes ("" for sqlite: in the database) and the attachments.
+// The settings behind it are the overview's Settings section.
 type StorageInfo struct {
 	Backend, Location string
 	Count             int64
 	Size              string
-	Settings          []SettingRow
-	EnvFile           string
-	EnvFileExists     bool
-	// Warnings are vaquero.env's unknown keys, found when the server started.
-	Warnings []string
 }
 
 // SettingRow is one setting: its name, its value as it may be shown
@@ -119,6 +107,7 @@ templ AdminHomePage(i AdminInfo) {
 				<dd class="text-ink">{ itoa(i.Schema) }</dd>
 			</dl>
 		</section>
+		@settingsSection(i)
 		@storageSection(i.Storage, i.Brew)
 		<ul class="mt-8 space-y-2 text-sm">
 			<li><a href="/admin/backups" class={ btnLink }>Backups</a> <span class="text-muted">· snapshots of the database, taken and deleted here</span></li>
@@ -126,6 +115,46 @@ templ AdminHomePage(i AdminInfo) {
 			<li><a href="/admin/mcp" class={ btnLink }>MCP activity</a> <span class="text-muted">· every tool call agents made over MCP</span></li>
 		</ul>
 	}
+}
+
+// settingsSection is every setting Vaquero reads: its value in effect
+// (redacted where it is a secret; defaults included) and where it came from.
+// The rows are stacked blocks below sm, so no page scrolls sideways.
+templ settingsSection(i AdminInfo) {
+	<section id="settings" class="mt-8 max-w-2xl">
+		<h2 class={ h2Class }>Settings</h2>
+		<table class="mt-3 w-full text-left text-sm">
+			<thead class="text-xs uppercase tracking-wider text-muted max-sm:sr-only">
+				<tr><th class="py-2">Setting</th><th>Value</th><th>From</th></tr>
+			</thead>
+			<tbody class="divide-y divide-line">
+				for _, row := range i.Settings {
+					<tr class="max-sm:block max-sm:py-2">
+						<td class="break-all py-2 pr-3 font-mono text-xs max-sm:block max-sm:py-0">{ row.Key }</td>
+						<td class="break-all pr-3 font-mono text-xs max-sm:block">{ row.Value }</td>
+						<td class="text-muted max-sm:block">{ sourceLabel(row.Source) }</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+		<p class="mt-3 text-sm text-muted">
+			Settings file: <span class="break-all font-mono text-xs text-ink">{ i.EnvFile }</span>
+			if !i.EnvFileExists {
+				(not there yet)
+			}
+		</p>
+		if len(i.Warnings) > 0 {
+			<div data-env-warnings class="mt-2 text-sm">
+				<p class="text-muted">Found when the server started.</p>
+				<ul class="mt-1 space-y-1 text-warn">
+					for _, w := range i.Warnings {
+						<li>{ w }</li>
+					}
+				</ul>
+			</div>
+		}
+		<p class="mt-3 text-sm text-muted">These settings are read when the server starts, from the environment or vaquero.env, and can't be changed here.</p>
+	</section>
 }
 
 templ storageSection(s StorageInfo, brew bool) {
@@ -151,38 +180,8 @@ templ storageSection(s StorageInfo, brew bool) {
 				}
 			</dd>
 		</dl>
-		<table class="mt-4 w-full text-left text-sm">
-			<thead class="text-xs uppercase tracking-wider text-muted">
-				<tr><th class="py-2">Setting</th><th>Value</th><th>From</th></tr>
-			</thead>
-			<tbody class="divide-y divide-line">
-				for _, row := range s.Settings {
-					<tr>
-						<td class="break-all py-2 pr-3 font-mono text-xs">{ row.Key }</td>
-						<td class="break-all pr-3 font-mono text-xs">{ row.Value }</td>
-						<td class="text-muted">{ sourceLabel(row.Source) }</td>
-					</tr>
-				}
-			</tbody>
-		</table>
 		<p class="mt-3 text-sm text-muted">
-			Settings file: <span class="break-all font-mono text-xs text-ink">{ s.EnvFile }</span>
-			if !s.EnvFileExists {
-				(not there yet)
-			}
-		</p>
-		if len(s.Warnings) > 0 {
-			<div data-env-warnings class="mt-2 text-sm">
-				<p class="text-muted">Found when the server started.</p>
-				<ul class="mt-1 space-y-1 text-warn">
-					for _, w := range s.Warnings {
-						<li>{ w }</li>
-					}
-				</ul>
-			</div>
-		}
-		<p class="mt-3 text-sm text-muted">
-			These settings can't be changed here. To move attachments to other storage, stop the server
+			The storage settings are in Settings above and can't be changed here. To move attachments to other storage, stop the server
 			(<code class="font-mono text-xs text-ink">
 				if brew {
 					brew services stop vaquero

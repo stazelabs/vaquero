@@ -99,14 +99,14 @@ func TestAPIProjectLinks(t *testing.T) {
 func TestProjectLinkSettings(t *testing.T) {
 	e, _, _ := projectLinkWorld(t)
 	c := e.Client()
-	page := c.Get("/p/VAQ/settings").Body
+	page := c.Get("/p/VAQ/settings/links").Body
 	contains(t, page, `id="links"`, "No links yet.", `value="OTH"`, `value="APP"`, "Add link")
 	if strings.Contains(page, `<option value="VAQ"`) {
 		t.Fatal("the project is offered as its own link")
 	}
 
 	r := c.Post("/p/VAQ/links", url.Values{"kind": {"depends on"}, "project": {"OTH"}})
-	if r.Status != 303 || r.Location != "/p/VAQ/settings" {
+	if r.Status != 303 || r.Location != "/p/VAQ/settings/links" {
 		t.Fatalf("%d %q", r.Status, r.Location)
 	}
 	page = c.Follow(r).Body
@@ -121,7 +121,7 @@ func TestProjectLinkSettings(t *testing.T) {
 		t.Fatalf("remove form: %q", f)
 	}
 	// The other end shows it too, as used by.
-	contains(t, c.Get("/p/OTH/settings").Body, "Used by", "/p/OTH/links/"+id+"/delete")
+	contains(t, c.Get("/p/OTH/settings/links").Body, "Used by", "/p/OTH/links/"+id+"/delete")
 
 	// A refusal re-renders the form with its message and the choice kept.
 	r = c.Post("/p/OTH/links", url.Values{"kind": {"depends on"}, "project": {"VAQ"}})
@@ -137,7 +137,7 @@ func TestProjectLinkSettings(t *testing.T) {
 	}
 	contains(t, c.Follow(r).Body, "That no longer exists.")
 	r = c.Post("/p/OTH/links/"+id+"/delete", nil)
-	if r.Status != 303 || r.Location != "/p/OTH/settings" {
+	if r.Status != 303 || r.Location != "/p/OTH/settings/links" {
 		t.Fatalf("%d %q", r.Status, r.Location)
 	}
 	contains(t, c.Follow(r).Body, "Link removed.", "No links yet.")

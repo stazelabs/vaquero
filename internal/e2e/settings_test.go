@@ -4,7 +4,11 @@ package e2e
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
+
+	"github.com/chromedp/chromedp"
 
 	"github.com/stazelabs/vaquero/internal/gitread/gittest"
 	"github.com/stazelabs/vaquero/internal/web/webtest"
@@ -32,7 +36,7 @@ func TestRefusedSettingsFormInView(t *testing.T) {
 			t.Fatal(err)
 		}
 		p := open(t, env, 1280, 700)
-		p.goTo("/p/BBB/settings")
+		p.goTo("/p/BBB/settings/links")
 		eval[bool](p, `(document.getElementById("f-project").value = "AAA") === "AAA"`)
 		p.reloaded(func() { p.click(`form[action="/p/BBB/links"] button[type=submit]`) }, `!!document.querySelector('main [role="alert"]')`)
 		p.until(inView)
@@ -43,7 +47,7 @@ func TestRefusedSettingsFormInView(t *testing.T) {
 		env := webtest.New(t)
 		newProject(t, env, "REP")
 		p := open(t, env, 1280, 700)
-		p.goTo("/p/REP/settings")
+		p.goTo("/p/REP/settings/repository")
 		p.typeInto("#f-repo-path", r.Dir)
 		eval[bool](p, `(document.getElementById("f-fetch-minutes").value = "3") === "3"`)
 		p.reloaded(func() { p.click("#repository button[type=submit]") }, `!!document.querySelector('main [role="alert"]')`)
@@ -58,4 +62,159 @@ func TestRefusedSettingsFormInView(t *testing.T) {
 			t.Fatalf("scrolled to %v", y)
 		}
 	})
+}
+
+// AA-R12, AA-R15: the side list stacks above the page at 375 px and sits
+// beside it at 1280 px, light and dark; an old #anchor lands on its page;
+// the key change and the delete ask in the one dialog, and Cancel changes
+// nothing.
+func TestE2ESettings(t *testing.T) {
+	const navBox = `(function () {
+		var n = document.querySelector("[data-settings-nav]");
+		var c = n.nextElementSibling;
+		var a = n.getBoundingClientRect(), b = c.getBoundingClientRect();
+		return {Left: a.left, Top: a.top, Right: a.right, Bottom: a.bottom, Width: b.left, Height: b.top};
+	})()`
+	for _, w := range []int64{375, 640, 768, 1280} {
+		for _, scheme := range []string{"light", "dark"} {
+			t.Run(fmt.Sprintf("layout-%d-%s", w, scheme), func(t *testing.T) {
+				env := webtest.New(t)
+				newProject(t, env, "SET")
+				p := open(t, env, w, 900)
+				p.scheme(scheme)
+				for _, path := range []string{"/p/SET/settings", "/p/SET/settings/statuses", "/p/SET/settings/archive"} {
+					p.goTo(path)
+					box := eval[rect](p, navBox)
+					if w < 768 {
+						// Stacked: the page starts below the list.
+						if box.Height < box.Bottom-1 {
+							t.Fatalf("%s: the page (top %.0f) starts above the list's end (%.0f)", path, box.Height, box.Bottom)
+						}
+					} else if box.Width < box.Right-1 || box.Height > box.Bottom {
+						// Beside: the page starts to the right of the list.
+						t.Fatalf("%s: the page (left %.0f) is not beside the list (right %.0f)", path, box.Width, box.Right)
+					}
+					if sw := eval[int64](p, `document.documentElement.scrollWidth`); sw > w {
+						t.Fatalf("%s is %d px wide at %d px", path, sw, w)
+					}
+					if !eval[bool](p, `document.querySelectorAll('[data-settings-nav] [aria-current="page"]').length === 1`) {
+						t.Fatalf("%s: the list marks no single current page", path)
+					}
+				}
+			})
+		}
+	}
+
+	t.Run("old anchors", func(t *testing.T) {
+		env := webtest.New(t)
+		newProject(t, env, "SET")
+		p := open(t, env, 1280, 900)
+		for anchor, page := range map[string]string{"repository": "/p/SET/settings/repository", "workflow": "/p/SET/settings/workflow", "tags": "/p/SET/settings/tags", "links": "/p/SET/settings/links"} {
+			// The page replaces itself on load: wait for the new address.
+			p.do(chromedp.Navigate(p.env.Server.URL + "/p/SET/settings#" + anchor))
+			cond := `location.pathname === ` + js(page) + ` && document.readyState === "complete" && typeof window.vqToast === "function"`
+			var err error
+			for range 10 { // the old page's context ends under the poll
+				if _, err = chromedp.Run(p.ctx, chromedp.Poll[bool](cond, chromedp.WithPollingTimeout(wait))); err == nil {
+					break
+				}
+			}
+			if err != nil {
+				t.Fatalf("#%s: %v", anchor, err)
+			}
+		}
+		// An anchor that stays on General doesn't move.
+		p.goTo("/p/SET/settings#icon")
+		if path := eval[string](p, `location.pathname`); path != "/p/SET/settings" {
+			t.Fatalf("#icon moved to %s", path)
+		}
+	})
+
+	t.Run("key and delete ask", func(t *testing.T) {
+		env := webtest.New(t)
+		f := newProject(t, env, "SET")
+		p := open(t, env, 1280, 900)
+		p.goTo("/p/SET/settings")
+		before := f.events()
+		p.typeInto("#f-new-key", "NEWK")
+		p.click(`form[action="/p/SET/key"] button[type="submit"]`)
+		p.until(`document.getElementById("vq-confirm").open`)
+		if msg := eval[string](p, `document.querySelector("[data-confirm-message]").textContent`); !strings.Contains(msg, "Change the key of SET? Ticket links, branch names and commit messages that use SET stop working.") {
+			t.Fatalf("asks %q", msg)
+		}
+		p.click("[data-confirm-cancel]")
+		p.until(`!document.getElementById("vq-confirm").open`)
+		if f.events() != before || eval[string](p, `location.pathname`) != "/p/SET/settings" {
+			t.Fatal("Cancel changed something")
+		}
+
+		p.goTo("/p/SET/settings/archive")
+		p.typeInto(`form[action="/p/SET/delete"] input[name="confirm"]`, "SET")
+		p.click(`form[action="/p/SET/delete"] button[type="submit"]`)
+		p.until(`document.getElementById("vq-confirm").open`)
+		if msg := eval[string](p, `document.querySelector("[data-confirm-message]").textContent`); !strings.Contains(msg, "Delete SET and everything in it? A backup of the database is saved first.") {
+			t.Fatalf("asks %q", msg)
+		}
+		p.click("[data-confirm-cancel]")
+		p.until(`!document.getElementById("vq-confirm").open`)
+		if f.events() != before {
+			t.Fatal("Cancel deleted something")
+		}
+	})
+}
+
+// AA-R14, AA-R16: the tier map form saves a harness added in its blank row,
+// removing one asks first, and neither the form nor the overview's settings
+// table makes the page scroll sideways, at 375 px and wider, light and dark.
+func TestE2ETierMapAndOverview(t *testing.T) {
+	const save = `form[action="/p/TIE/workflow"] button:not([name]):not(.sr-only)`
+	for _, w := range []int64{375, 640, 768, 1280} {
+		for _, scheme := range []string{"light", "dark"} {
+			t.Run(fmt.Sprintf("%d-%s", w, scheme), func(t *testing.T) {
+				env := webtest.New(t)
+				f := newProject(t, env, "TIE")
+				p := open(t, env, w, 900)
+				p.scheme(scheme)
+				p.goTo("/p/TIE/settings/workflow")
+				p.typeInto("#f-tm-2-harness", "gemini")
+				p.typeInto("#f-tm-2-standard", "gem-std")
+				p.reloaded(func() { p.click(save) }, `document.getElementById("f-tm-2-harness") && document.getElementById("f-tm-2-harness").value === "gemini"`)
+				if sw := eval[int64](p, `document.documentElement.scrollWidth`); sw > w {
+					t.Fatalf("the form is %d px wide at %d px", sw, w)
+				}
+				got, err := env.Deps.R.GetProject(context.Background(), f.project.ID)
+				if err != nil || !strings.Contains(got.TierMap, `"gemini":{"standard":"gem-std"}`) {
+					t.Fatalf("%v %q", err, got.TierMap)
+				}
+
+				// Remove asks; Cancel keeps the row.
+				p.click(`button[name="remove"][value="2"]`)
+				p.until(`document.getElementById("vq-confirm").open`)
+				if msg := eval[string](p, `document.querySelector("[data-confirm-message]").textContent`); msg != "Remove gemini from the tier map?" {
+					t.Fatalf("asks %q", msg)
+				}
+				p.click("[data-confirm-cancel]")
+				p.until(`!document.getElementById("vq-confirm").open`)
+				if got, _ := env.Deps.R.GetProject(context.Background(), f.project.ID); !strings.Contains(got.TierMap, "gemini") {
+					t.Fatal("Cancel removed the row")
+				}
+				p.reloaded(func() {
+					p.click(`button[name="remove"][value="2"]`)
+					p.until(`document.getElementById("vq-confirm").open`)
+					p.click("[data-confirm-ok]")
+				}, `document.getElementById("f-tm-2-harness") && document.getElementById("f-tm-2-harness").value === ""`)
+				if got, _ := env.Deps.R.GetProject(context.Background(), f.project.ID); got.TierMap != "" {
+					t.Fatalf("%q", got.TierMap)
+				}
+
+				p.goTo("/admin")
+				if sw := eval[int64](p, `document.documentElement.scrollWidth`); sw > w {
+					t.Fatalf("the overview is %d px wide at %d px", sw, w)
+				}
+				if !eval[bool](p, `document.querySelectorAll("#settings tbody tr").length === 12`) {
+					t.Fatal("the settings table doesn't list the data directory and 11 settings")
+				}
+			})
+		}
+	}
 }

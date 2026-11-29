@@ -3,6 +3,7 @@ package handlers_test
 import (
 	"encoding/json"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -151,20 +152,41 @@ func TestTicketFormTier(t *testing.T) {
 	contains(t, r.Body, "Choose design, light, standard or heavy.")
 }
 
+// tierForm is the tier map form as a browser posts it: the workflow box
+// and one harness, design, light, standard, heavy group per row.
+func tierForm(on bool, rows ...[5]string) url.Values {
+	f := url.Values{}
+	if on {
+		f.Set("workflow", "on")
+	}
+	for _, r := range rows {
+		for i, n := range []string{"harness", "design", "light", "standard", "heavy"} {
+			f.Add(n, r[i])
+		}
+	}
+	return f
+}
+
+var (
+	claudeRow = [5]string{"claude", "claude-opus-5-5", "claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"}
+	codexRow  = [5]string{"codex", "gpt-6.2-astra", "gpt-6-luna", "gpt-6.2-sol", "gpt-6.2-astra"}
+	blankRow  = [5]string{}
+)
+
 func TestSettingsWorkflow(t *testing.T) {
 	e := webtest.New(t)
 	p := project(t, e)
 	c := e.Client()
-	body := c.Get("/p/VAQ/settings").Body
-	contains(t, body, `action="/p/VAQ/workflow"`, `name="workflow"`, `name="tier_map"`, "claude-opus-5-5")
+	body := c.Get("/p/VAQ/settings/workflow").Body
+	contains(t, body, `action="/p/VAQ/workflow"`, `name="workflow"`, `name="harness"`, "claude-opus-5-5")
+	lacks(t, body, `name="tier_map"`)
 	if strings.Contains(body, "Add the triage statuses") {
 		t.Fatal("triage statuses offered with the workflow off")
 	}
 
 	// The map as shown, saved unchanged, keeps the default.
-	shown := core.DefaultTierMap().Indent()
-	r := c.Post("/p/VAQ/workflow", url.Values{"workflow": {"on"}, "tier_map": {shown}})
-	if r.Status != 303 || r.Location != "/p/VAQ/settings" {
+	r := c.Post("/p/VAQ/workflow", tierForm(true, claudeRow, codexRow, blankRow))
+	if r.Status != 303 || r.Location != "/p/VAQ/settings/workflow" {
 		t.Fatalf("%d %s", r.Status, r.Body)
 	}
 	got, _ := e.Deps.R.GetProject(bg, p.ID)
@@ -172,16 +194,114 @@ func TestSettingsWorkflow(t *testing.T) {
 		t.Fatalf("%d %q", got.Workflow, got.TierMap)
 	}
 
-	r = c.Post("/p/VAQ/workflow", url.Values{"workflow": {"on"}, "tier_map": {`{"claude": `}})
+	// Unchecked is off.
+	c.Post("/p/VAQ/workflow", tierForm(false, claudeRow, codexRow, blankRow))
+	if got, _ := e.Deps.R.GetProject(bg, p.ID); got.Workflow != 0 {
+		t.Fatal("still on")
+	}
+}
+
+func TestTierMapForm(t *testing.T) {
+	e, c, tok := apiWorld(t)
+	p, _ := e.Deps.R.GetProjectByKey(bg, "VAQ")
+	apiMap := func() api.Project {
+		var pr api.Project
+		decode(t, c.API("GET", "/api/v1/projects/VAQ", tok, nil).Body, &pr)
+		return pr
+	}
+
+	// The default map is claude's and codex's rows, then one blank row.
+	body := c.Get("/p/VAQ/settings/workflow").Body
+	contains(t, body, `value="claude"`, `value="codex"`, `value="gpt-6.2-astra"`, "Add a harness", "Design", "Light", "Standard", "Heavy", "Use the defaults")
+	if n := strings.Count(body, `name="harness"`); n != 3 {
+		t.Fatalf("%d harness boxes", n)
+	}
+
+	// Saving unchanged writes nothing and no event.
+	before := eventCount(t, e)
+	if r := c.Post("/p/VAQ/workflow", tierForm(false, claudeRow, codexRow, blankRow)); r.Status != 303 {
+		t.Fatalf("%d %s", r.Status, r.Body)
+	}
+	if eventCount(t, e) != before {
+		t.Fatal("an unchanged save wrote an event")
+	}
+
+	// Adding gemini with one model saves it, and the API reads it back.
+	r := c.Post("/p/VAQ/workflow", tierForm(true, claudeRow, codexRow, [5]string{"gemini", "", "", "gem-std", ""}))
+	if r.Status != 303 {
+		t.Fatalf("%d %s", r.Status, r.Body)
+	}
+	if m := apiMap().TierMap; m["gemini"]["standard"] != "gem-std" || len(m["gemini"]) != 1 || m["codex"]["light"] != "gpt-6-luna" {
+		t.Fatalf("%v", m)
+	}
+	contains(t, c.Get("/p/VAQ/settings/workflow").Body, `value="gemini"`, `value="gem-std"`)
+
+	// Remove on codex (row 1 of claude, codex, gemini) drops it.
+	f := tierForm(true, claudeRow, codexRow, [5]string{"gemini", "", "", "gem-std", ""}, blankRow)
+	f.Set("remove", "1")
+	if r := c.Post("/p/VAQ/workflow", f); r.Status != 303 {
+		t.Fatalf("%d %s", r.Status, r.Body)
+	}
+	if m := apiMap().TierMap; m["codex"] != nil || m["claude"]["heavy"] != "claude-opus-5-5" || m["gemini"]["standard"] != "gem-std" {
+		t.Fatalf("%v", m)
+	}
+
+	// Models with no harness, and a harness with no models, each show under
+	// their row, and what was typed stays.
+	before = eventCount(t, e)
+	r = c.Post("/p/VAQ/workflow", tierForm(true, claudeRow, [5]string{"", "", "typed-light", "", ""}, [5]string{"orphan", "", "", "", ""}))
 	if r.Status != 422 {
 		t.Fatalf("%d", r.Status)
 	}
-	contains(t, r.Body, "Enter the tier map as JSON", `{&#34;claude&#34;: `, `aria-describedby="f-tier-map-error"`)
+	contains(t, r.Body, "Name the harness.", "Each harness needs at least one model.", `value="typed-light"`, `value="orphan"`, `aria-invalid="true"`)
+	if eventCount(t, e) != before {
+		t.Fatal("a refused form wrote an event")
+	}
 
-	// Unchecked is off.
-	c.Post("/p/VAQ/workflow", url.Values{"tier_map": {shown}})
-	if got, _ := e.Deps.R.GetProject(bg, p.ID); got.Workflow != 0 {
-		t.Fatal("still on")
+	// Use the defaults stores "".
+	f = tierForm(true, claudeRow, [5]string{"gemini", "", "", "gem-std", ""})
+	f.Set("tier_map_default", "1")
+	if r := c.Post("/p/VAQ/workflow", f); r.Status != 303 {
+		t.Fatalf("%d %s", r.Status, r.Body)
+	}
+	if got, _ := e.Deps.R.GetProject(bg, p.ID); got.TierMap != "" || got.Workflow != 1 {
+		t.Fatalf("%q %d", got.TierMap, got.Workflow)
+	}
+	if m := apiMap().TierMap; m["gemini"] != nil || m["codex"] == nil {
+		t.Fatalf("%v", m)
+	}
+
+	// 21 harnesses show core's refusal under the table.
+	var rows [][5]string
+	for i := range 21 {
+		rows = append(rows, [5]string{"h" + strconv.Itoa(i), "", "", "m", ""})
+	}
+	r = c.Post("/p/VAQ/workflow", tierForm(true, rows...))
+	if r.Status != 422 {
+		t.Fatalf("%d", r.Status)
+	}
+	contains(t, r.Body, "Keep the tier map to 20 harnesses or fewer.", `value="h20"`)
+
+	// A harness named twice is refused under the second row.
+	r = c.Post("/p/VAQ/workflow", tierForm(true, claudeRow, [5]string{"claude", "", "", "m", ""}))
+	if r.Status != 422 {
+		t.Fatalf("%d", r.Status)
+	}
+	contains(t, r.Body, "Name each harness once.")
+
+	// Workflow off keeps the map.
+	r = c.Post("/p/VAQ/workflow", tierForm(false, [5]string{"gemini", "", "", "gem-std", ""}))
+	if r.Status != 303 {
+		t.Fatalf("%d %s", r.Status, r.Body)
+	}
+	if pr := apiMap(); pr.Workflow || pr.TierMap["gemini"]["standard"] != "gem-std" {
+		t.Fatalf("%+v", pr)
+	}
+	if r := c.Post("/p/VAQ/workflow", tierForm(false, [5]string{"gemini", "", "", "gem-std", ""})); r.Status != 303 {
+		t.Fatal(r.Status)
+	}
+	if apiMap().TierMap["gemini"]["standard"] != "gem-std" {
+		t.Fatal("map lost")
 	}
 }
 
@@ -195,11 +315,11 @@ func TestWorkflowOffersTriageStatuses(t *testing.T) {
 	if _, err := e.Deps.Core.CreateStatus(bg, e.Deps.Actor.ID, p.ID, "needs design", "backlog"); err != nil {
 		t.Fatal(err)
 	}
-	contains(t, c.Get("/p/VAQ/settings").Body, "Add the triage statuses", `action="/p/VAQ/triage-statuses"`, "Needs decision")
+	contains(t, c.Get("/p/VAQ/settings/workflow").Body, "Add the triage statuses", `action="/p/VAQ/triage-statuses"`, "Needs decision")
 
 	before := eventCount(t, e)
 	r := c.Post("/p/VAQ/triage-statuses", nil)
-	if r.Status != 303 || r.Location != "/p/VAQ/settings" {
+	if r.Status != 303 || r.Location != "/p/VAQ/settings/workflow" {
 		t.Fatalf("%d %s", r.Status, r.Body)
 	}
 	if n := eventCount(t, e); n != before+1 {
@@ -214,7 +334,7 @@ func TestWorkflowOffersTriageStatuses(t *testing.T) {
 	if got := strings.Join(names, ","); !strings.HasPrefix(got, "Backlog/backlog,needs design/backlog,Needs decision/backlog,Todo/todo") {
 		t.Fatalf("%s", got)
 	}
-	if strings.Contains(c.Get("/p/VAQ/settings").Body, "Add the triage statuses") {
+	if strings.Contains(c.Get("/p/VAQ/settings/workflow").Body, "Add the triage statuses") {
 		t.Fatal("still offered")
 	}
 	// With nothing missing, the post changes nothing.
@@ -263,7 +383,7 @@ func TestTriageStatusesNeedTheWorkflow(t *testing.T) {
 	project(t, e)
 	before := eventCount(t, e)
 	r := e.Client().Post("/p/VAQ/triage-statuses", nil)
-	if r.Status != 303 || r.Location != "/p/VAQ/settings" || eventCount(t, e) != before {
+	if r.Status != 303 || r.Location != "/p/VAQ/settings/workflow" || eventCount(t, e) != before {
 		t.Fatalf("%d %q, %d events", r.Status, r.Location, eventCount(t, e)-before)
 	}
 }
@@ -312,7 +432,7 @@ func TestSettingsRepoRoundTrip(t *testing.T) {
 	e := webtest.New(t)
 	p := project(t, e)
 	c := e.Client()
-	body := c.Get("/p/VAQ/settings").Body
+	body := c.Get("/p/VAQ/settings/repository").Body
 	contains(t, body, `action="/p/VAQ/repo"`, `name="repo_path"`, `name="main_branch"`, `name="remote"`, `name="fetch_minutes"`)
 	r := gittest.Repo(t)
 	r.WriteCommit("a.md", "a", "first")
@@ -325,7 +445,7 @@ func TestSettingsRepoRoundTrip(t *testing.T) {
 	if got.RepoPath == "" || got.Remote != "origin" || got.FetchMinutes != 15 {
 		t.Fatalf("%+v", got)
 	}
-	page := c.Get("/p/VAQ/settings").Body
+	page := c.Get("/p/VAQ/settings/repository").Body
 	contains(t, page, "https://example.com/x.git", `value="15"`)
 	if strings.Contains(page, "secret") {
 		t.Fatal("credentials shown")
@@ -347,7 +467,7 @@ func TestSettingsRepoWithoutGit(t *testing.T) {
 	project(t, e)
 	e.Deps.Git, e.Deps.Core.Git = nil, nil
 	e.Rebuild()
-	contains(t, e.Client().Get("/p/VAQ/settings").Body, "installed, so repository features are off.", "disabled")
+	contains(t, e.Client().Get("/p/VAQ/settings/repository").Body, "installed, so repository features are off.", "disabled")
 }
 
 // Below git 2.31 the repository features are off and say why.
@@ -357,5 +477,5 @@ func TestSettingsRepoWithOldGit(t *testing.T) {
 	old := gitread.NewWithVersion("git version 2.30.2")
 	e.Deps.Git, e.Deps.Core.Git = old, old
 	e.Rebuild()
-	contains(t, e.Client().Get("/p/VAQ/settings").Body, "Git 2.31 or later is needed, so repository features are off.", "disabled")
+	contains(t, e.Client().Get("/p/VAQ/settings/repository").Body, "Git 2.31 or later is needed, so repository features are off.", "disabled")
 }

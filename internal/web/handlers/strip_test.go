@@ -241,17 +241,18 @@ func TestCommitsAnswersStripOOB(t *testing.T) {
 }
 
 // V-R38: the commits answer is kept per repo and ticket keys while main's
-// head and the repo's refs stay put. A head refresh then reads main's head
-// and nothing else: no log, diff, tag or merge-base. A tag or a push with
+// head and the repo's refs stay put. A head refresh then reads main's head, the branch tips
+// (for-each-ref) and nothing else: no log, diff, tag or merge-base. A tag or a push with
 // main unmoved, and a new commit on main, each read again.
 func TestCommitsCachedWhileMainStays(t *testing.T) {
 	e, c, repo := remoteWorld(t)
 	repo.WriteCommit("a.txt", "1\n", "one (VAQ-1)")
+	repo.Git("branch", "vaq-1-x") // a branch line: its count is cached, so a refresh runs no log
 	contains(t, c.Get("/t/VAQ-1/commits").Body, "1 commit", "main ✓ · origin not yet", "—")
 	rec := gittest.Record(e.Deps.Git)
 	contains(t, c.Get("/t/VAQ-1/commits").Body, "1 commit", "main ✓ · origin not yet")
 	for _, call := range rec.Calls() {
-		if sub := gitread.Subcommand(call); sub != "rev-parse" && sub != "remote" {
+		if sub := gitread.Subcommand(call); sub != "rev-parse" && sub != "remote" && sub != "for-each-ref" { // for-each-ref: branch lines, no history walk
 			t.Errorf("a refresh with main unmoved ran git %s", sub)
 		}
 	}

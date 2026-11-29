@@ -1,0 +1,296 @@
+package templates
+
+import (
+	"strconv"
+
+	"github.com/stazelabs/vaquero/internal/db/gen"
+	"github.com/stazelabs/vaquero/internal/markdown"
+)
+
+// The commit, branch and release views (VAQ-226, AA-R9): what a commit hash,
+// a branch name or a tag links to. Everything a repo holds (subjects,
+// authors, paths, branch and tag names) is untrusted text and reaches the
+// page only through templ's escaping, with control characters removed by
+// gitread. Problem replaces the body when the repository can't be read or
+// holds no such name.
+
+// GitRow is one commit in a list: its short hash linking the commit view,
+// its subject (ticket keys in it linked), author and age.
+type GitRow struct {
+	Short, Href, Author, Ago string
+	Subject                  []markdown.Piece
+}
+
+// CommitView is the commit view (/p/{key}/commits/{hash}).
+type CommitView struct {
+	Project        gen.Project
+	Name           string // what was asked for, for the heading of a miss
+	Problem        string
+	Short          string
+	Hash           string
+	Subject        []markdown.Piece
+	Author, When   string
+	Added, Removed int
+	Files          []CommitViewFile
+	FilesTotal     int  // every file the commit touched
+	FilesMore      bool // the list is shorter than FilesTotal
+	Release        string // "" when in no release
+	ReleaseHref    string
+	Main           string
+	OnMain         bool
+}
+
+// CommitViewFile is one file the commit touched. Href is the file view at
+// the commit, empty for a file the commit deleted.
+type CommitViewFile struct {
+	Path, Href     string
+	Added, Removed int
+	Binary         bool
+}
+
+// BranchView is the branch view (/p/{key}/branches/{name}).
+type BranchView struct {
+	Project gen.Project
+	Name    string
+	Problem string
+	Main    string
+	IsMain  bool
+	Rows    []GitRow
+	More    bool // the list stopped at the newest 200
+	Merged  bool
+	Run     string // the run on this branch, "" for none
+	RunHref string
+}
+
+// ReleaseView is the release view (/p/{key}/releases/{tag}).
+type ReleaseView struct {
+	Project      gen.Project
+	Tag          string
+	Problem      string
+	Previous     string // "" for the first release
+	PreviousHref string
+	Rows         []GitRow
+	More         bool
+}
+
+// CommitPage shows one commit.
+templ CommitPage(v CommitView) {
+	@Shell("Commit " + v.Short + " · " + v.Project.Key) {
+		@projectMark(v.Project.Key)
+		@gitCrumb(v.Project, "commits")
+		if v.Problem != "" {
+			<h1 class={ h1Class + " font-mono text-lg break-all" }>{ "Commit " + v.Name }</h1>
+			<div class="mt-6">
+				@emptyState("commit", v.Problem)
+			</div>
+		} else {
+			<h1 data-commit class={ h1Class + " flex min-w-0 items-start gap-2 text-lg" }>
+				<span class="mt-1 text-muted">
+					@Icon("commit")
+				</span>
+				<span class="min-w-0 wrap-anywhere">
+					Commit
+					<span class="font-mono">{ v.Short }</span>
+				</span>
+			</h1>
+			<p data-commit-subject class="mt-2 text-base text-ink wrap-anywhere">
+				@gitPieces(v.Subject)
+			</p>
+			<p class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
+				<span>{ v.Author }</span>
+				<span aria-hidden="true">·</span>
+				<span>{ v.When }</span>
+				<span aria-hidden="true">·</span>
+				<span class="font-mono text-xs break-all">{ v.Hash }</span>
+			</p>
+			<p class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
+				<span data-commit-main>
+					if v.OnMain {
+						On <span class="font-mono">{ v.Main }</span>
+					} else {
+						Not on <span class="font-mono">{ v.Main }</span>
+					}
+				</span>
+				<span aria-hidden="true">·</span>
+				<span data-commit-release>
+					if v.Release != "" {
+						Released in <a href={ templ.SafeURL(v.ReleaseHref) } class="font-mono text-accent hover:underline">{ v.Release }</a>
+					} else {
+						Not in a release yet.
+					}
+				</span>
+			</p>
+			<h2 class={ h2IconClass + " mt-6" }>
+				@Icon("file")
+				{ changedWord(v.FilesTotal) }
+				<span class="ml-2 font-mono text-sm font-normal text-muted">+{ strconv.Itoa(v.Added) } −{ strconv.Itoa(v.Removed) }</span>
+			</h2>
+			<ul data-commit-files class="mt-2 space-y-1">
+				for _, f := range v.Files {
+					<li class="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm">
+						<span class="min-w-0 font-mono text-xs break-all">
+							if f.Href != "" {
+								<a href={ templ.SafeURL(f.Href) } class="hover:text-accent">{ f.Path }</a>
+							} else {
+								<span class="text-muted">{ f.Path }</span>
+							}
+						</span>
+						if f.Binary {
+							<span class="text-xs text-muted">binary</span>
+						} else {
+							<span class="font-mono text-xs text-muted">+{ strconv.Itoa(f.Added) } −{ strconv.Itoa(f.Removed) }</span>
+						}
+					</li>
+				}
+			</ul>
+			if v.FilesMore {
+				<p class="mt-2 text-sm text-muted">Showing the first { strconv.Itoa(len(v.Files)) } files.</p>
+			}
+		}
+	}
+}
+
+// changedWord is "1 file changed", "3 files changed".
+func changedWord(n int) string {
+	if n == 1 {
+		return "1 file changed"
+	}
+	return strconv.Itoa(n) + " files changed"
+}
+
+// BranchPage shows one local branch.
+templ BranchPage(v BranchView) {
+	@Shell("Branch " + v.Name + " · " + v.Project.Key) {
+		@projectMark(v.Project.Key)
+		@gitCrumb(v.Project, "branches")
+		<h1 data-branch class={ h1Class + " flex min-w-0 items-start gap-2 text-lg" }>
+			<span class="mt-1 text-muted">
+				@Icon("repository")
+			</span>
+			<span class="min-w-0 wrap-anywhere">
+				Branch
+				<span class="font-mono">{ v.Name }</span>
+			</span>
+		</h1>
+		if v.Problem != "" {
+			<div class="mt-6">
+				@emptyState("repository", v.Problem)
+			</div>
+		} else if !v.IsMain {
+			<p class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
+				<span data-branch-count>
+					if len(v.Rows) == 0 {
+						No commits that { v.Main } hasn't got.
+					} else {
+						{ commitsNotOnMore(len(v.Rows), v.More, v.Main) }
+					}
+				</span>
+				if v.Merged {
+					<span aria-hidden="true">·</span>
+					<span data-branch-merged>Merged into { v.Main }.</span>
+				}
+				if v.Run != "" {
+					<span aria-hidden="true">·</span>
+					<a data-branch-run href={ templ.SafeURL(v.RunHref) } class="text-accent hover:underline">Run { v.Run } →</a>
+				}
+			</p>
+			@gitRows(v.Rows)
+			if v.More {
+				<p class="mt-2 text-sm text-muted">Showing the newest 200.</p>
+			}
+		}
+	}
+}
+
+// commitsNotOnMore is "1 commit not on main", "3 commits not on main", and
+// with more, "200+ commits not on main".
+func commitsNotOnMore(n int, more bool, main string) string {
+	switch {
+	case more:
+		return strconv.Itoa(n) + "+ commits not on " + main
+	case n == 1:
+		return "1 commit not on " + main
+	}
+	return strconv.Itoa(n) + " commits not on " + main
+}
+
+// ReleasePage shows one local tag and the commits since the one before it.
+templ ReleasePage(v ReleaseView) {
+	@Shell("Release " + v.Tag + " · " + v.Project.Key) {
+		@projectMark(v.Project.Key)
+		@gitCrumb(v.Project, "releases")
+		<h1 data-release class={ h1Class + " flex min-w-0 items-start gap-2 text-lg" }>
+			<span class="mt-1 text-muted">
+				@Icon("tag")
+			</span>
+			<span class="min-w-0 wrap-anywhere">
+				Release
+				<span class="font-mono">{ v.Tag }</span>
+			</span>
+		</h1>
+		if v.Problem != "" {
+			<div class="mt-6">
+				@emptyState("tag", v.Problem)
+			</div>
+		} else {
+			<p class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
+				if v.Previous == "" {
+					<span data-release-since>The first release.</span>
+				} else {
+					<span data-release-since>Since <a href={ templ.SafeURL(v.PreviousHref) } class="font-mono text-accent hover:underline">{ v.Previous }</a></span>
+				}
+				<span aria-hidden="true">·</span>
+				<span data-release-count>{ commitsWord(len(v.Rows)) }</span>
+			</p>
+			@gitRows(v.Rows)
+			if v.More {
+				<p class="mt-2 text-sm text-muted">Showing the newest 200.</p>
+			}
+		}
+	}
+}
+
+// commitsWord is "1 commit", "3 commits".
+func commitsWord(n int) string {
+	if n == 1 {
+		return "1 commit"
+	}
+	return strconv.Itoa(n) + " commits"
+}
+
+// gitCrumb is the breadcrumb: the project, then the view's kind.
+templ gitCrumb(p gen.Project, kind string) {
+	<p data-breadcrumb class="flex items-center gap-2 font-mono text-sm text-muted">
+		@ProjectIcon(IconOf(p), "sm")
+		<span><a href={ templ.SafeURL("/p/" + p.Key) } class="hover:text-accent">{ p.Key }</a> / { kind }</span>
+	</p>
+}
+
+// gitRows is a list of commits, each linking its commit view.
+templ gitRows(rows []GitRow) {
+	if len(rows) > 0 {
+		<ul data-git-rows class="mt-4 space-y-1">
+			for _, c := range rows {
+				<li class="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm">
+					<a href={ templ.SafeURL(c.Href) } class="font-mono text-xs text-muted hover:text-accent">{ c.Short }</a>
+					<span class="min-w-0 wrap-anywhere text-ink">
+						@gitPieces(c.Subject)
+					</span>
+					<span class="text-xs text-muted">{ c.Author } · { c.Ago }</span>
+				</li>
+			}
+		</ul>
+	}
+}
+
+// gitPieces is a commit subject cut into plain text and the names it
+// links (ticket keys, projects).
+templ gitPieces(ps []markdown.Piece) {
+	for _, p := range ps {
+		if p.Href != "" {
+			<a href={ templ.SafeURL(p.Href) } title={ p.Title } class="text-accent hover:underline">{ p.Text }</a>
+		} else {
+			{ p.Text }
+		}
+	}
+}

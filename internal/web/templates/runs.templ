@@ -243,6 +243,7 @@ type RunWorkGroup struct {
 type RunHeadView struct {
 	Project            gen.Project
 	Name, Branch       string
+	BranchHref         string
 	Maker, MakerID     string
 	Ago                string
 	State, Label, Note string
@@ -305,7 +306,11 @@ templ RunHead(h RunHeadView, oob bool) {
 			@RunState(h.Name, h.State, h.Label, h.Note, h.Lazy, false)
 		</div>
 		<p class="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-muted">
-			<span class="font-mono">{ h.Branch }</span>
+			if h.BranchHref != "" {
+				<a data-run-branch href={ templ.SafeURL(h.BranchHref) } class="font-mono hover:text-accent">{ h.Branch }</a>
+			} else {
+				<span class="font-mono">{ h.Branch }</span>
+			}
 			<span aria-hidden="true">·</span>
 			<span>{ h.Maker } · { h.Ago }</span>
 		</p>

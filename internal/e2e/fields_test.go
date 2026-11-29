@@ -239,3 +239,70 @@ func TestE2ETicketFieldsWidths(t *testing.T) {
 		}
 	}
 }
+
+// TestE2EFieldBarListLinks (AA-R8): the status menu opens by click and by
+// s, ends with "All in Todo →" that Tab reaches and Enter follows to the
+// list with its chip; a tag's name opens the list filtered by it.
+func TestE2EFieldBarListLinks(t *testing.T) {
+	env := webtest.New(t)
+	f := newProject(t, env, "LNK")
+	f.ticket("Linked", "Todo", func(in *core.TicketInput) { in.Tags = []string{"backend"} })
+	f.ticket("Other", "In progress")
+	const link = `details[data-menu="field-status"] a[data-menu-list]`
+	for _, how := range []string{"click", "key"} {
+		p := open(t, env, 1280, 900)
+		p.goTo("/t/LNK-1")
+		if how == "click" {
+			p.openDetails(`details[data-menu="field-status"]`)
+		} else {
+			eval[bool](p, `(document.activeElement.blur(), true)`)
+			p.key("s")
+			p.until(`document.querySelector('details[data-menu="field-status"]').open`)
+		}
+		if got := eval[string](p, `document.querySelector('`+link+`').textContent`); got != "All in Todo →" {
+			t.Fatalf("%s: item %q", how, got)
+		}
+		// Tab from the current choice through the others to the link.
+		p.until(`document.activeElement.matches('[data-menu-choice]')`)
+		for i := 0; i < 12 && !eval[bool](p, `document.activeElement.matches('[data-menu-list]')`); i++ {
+			p.key("\t")
+		}
+		p.until(`document.activeElement.matches('[data-menu-list]')`)
+		p.reloaded(func() { p.key(enter) }, `location.pathname === "/p/LNK/list" && !!document.querySelector("[data-filter-bar]")`)
+		p.until(`document.body.textContent.indexOf("Status: Todo") >= 0 && document.body.textContent.indexOf("Other") < 0`)
+	}
+	p := open(t, env, 1280, 900)
+	p.goTo("/t/LNK-1")
+	p.reloaded(func() { p.click(`[data-field="tags"] a[title="All tagged backend"]`) }, `location.search === "?tag=backend"`)
+	p.until(`document.body.textContent.indexOf("Tag: backend") >= 0`)
+}
+
+// TestE2EFieldBarListLinkFits: with a set milestone and assignee, each open
+// menu's list item stays inside the screen at every width, in both themes.
+func TestE2EFieldBarListLinkFits(t *testing.T) {
+	env := webtest.New(t)
+	f := newProject(t, env, "FIT")
+	ms, err := env.Deps.Core.CreateMilestone(context.Background(), env.Deps.Actor.ID, f.project.ID, core.MilestoneInput{Name: "A fairly long milestone name for the menu"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.ticket("Fits", "Todo", func(in *core.TicketInput) { in.MilestoneID, in.AssigneeID = ms.ID, env.Deps.Actor.ID })
+	for _, width := range []int64{375, 640, 768, 1280} {
+		for _, sc := range []string{"light", "dark"} {
+			t.Run(fmt.Sprintf("%d-%s", width, sc), func(t *testing.T) {
+				p := open(t, env, width, 900)
+				p.scheme(sc)
+				p.goTo("/t/FIT-1")
+				for _, m := range []string{"field-status", "field-assignee", "field-milestone"} {
+					sel := `details[data-menu="` + m + `"]`
+					p.openDetails(sel)
+					if eval[bool](p, `(function () { var a = document.querySelector('`+sel+` a[data-menu-list]'); if (!a) { return true; } var r = a.getBoundingClientRect(), m = document.querySelector('`+sel+` > div').getBoundingClientRect(); return r.width === 0 || r.left < 0 || r.right > window.innerWidth || r.right > m.right + 1 || a.scrollWidth > a.clientWidth + 1; })()`) {
+						t.Errorf("the %s list item runs outside its menu", m)
+					}
+					p.key(escape)
+					p.until(`!document.querySelector('` + sel + `').open`)
+				}
+			})
+		}
+	}
+}

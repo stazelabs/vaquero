@@ -33,6 +33,18 @@ func filterBar(r *http.Request, d Deps, p gen.Project, base string, f board.Filt
 			b.Milestones = append(b.Milestones, templates.MenuOption{Value: m.ID, Label: m.Name})
 		}
 	}
+	if f.Status != "" && categories {
+		ss, err := d.R.ListStatuses(r.Context(), p.ID)
+		if err != nil {
+			return b, err
+		}
+		b.StatusName = "Unknown"
+		for _, s := range ss {
+			if s.ID == f.Status {
+				b.StatusName = s.Name
+			}
+		}
+	}
 	if f.Assignee != "" {
 		if a, err := d.R.GetActor(r.Context(), f.Assignee); err == nil {
 			b.AssigneeName = core.ActorName(a)
@@ -273,7 +285,7 @@ func ProjectListView(d Deps) http.HandlerFunc {
 			g := templates.ListGroup{Column: c, Shown: c.Cards, Open: true}
 			if listPaged(c.Status.Category) {
 				g.Paged = true
-				g.Forced = f.Category != ""
+				g.Forced = f.Category != "" || f.Status != ""
 				g.Open = g.Forced
 				n := ListPageSize
 				if want := shown[c.Status.ID]; want > n {

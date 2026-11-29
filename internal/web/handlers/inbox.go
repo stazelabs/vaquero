@@ -20,7 +20,6 @@ import (
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/db/gen"
 	"github.com/stazelabs/vaquero/internal/idgen"
-	"github.com/stazelabs/vaquero/internal/markdown"
 	"github.com/stazelabs/vaquero/internal/timefmt"
 	"github.com/stazelabs/vaquero/internal/web/flash"
 	"github.com/stazelabs/vaquero/internal/web/templates"
@@ -263,6 +262,18 @@ func readCardData(ctx context.Context, d Deps, decs []gen.Decision) (cardData, e
 // decisionCards is each of decs as a card, in order, read in a fixed
 // number of queries.
 func decisionCards(ctx context.Context, d Deps, decs []gen.Decision, back string) ([]templates.DecisionCardView, error) {
+	lk := newLinkSet(d, false)
+	out, err := decisionCardsWith(ctx, d, decs, back, lk)
+	if err != nil {
+		return nil, err
+	}
+	_, err = lk.finish(ctx)
+	return out, err
+}
+
+// decisionCardsWith registers each card's question with lk, which the
+// caller finishes, so a page resolves its names in one batch (VAQ-226).
+func decisionCardsWith(ctx context.Context, d Deps, decs []gen.Decision, back string, lk *linkSet) ([]templates.DecisionCardView, error) {
 	cd, err := readCardData(ctx, d, decs)
 	if err != nil {
 		return nil, err
@@ -285,6 +296,9 @@ func decisionCards(ctx context.Context, d Deps, decs []gen.Decision, back string
 		}
 		out = append(out, c)
 	}
+	for i := range out { // out is complete: its elements stay put
+		lk.md(decs[i].Question, &out[i].Question)
+	}
 	return out, nil
 }
 
@@ -296,7 +310,12 @@ func decisionCard(ctx context.Context, d Deps, dec gen.Decision, asked []api.Dec
 	if err != nil {
 		return templates.DecisionCardView{}, err
 	}
-	return buildCard(dec, asked, cd, back, d.Now())
+	c, err := buildCard(dec, asked, cd, back, d.Now())
+	if err != nil {
+		return c, err
+	}
+	c.Question, err = renderMarkdown(ctx, d, dec.Question)
+	return c, err
 }
 
 func buildCard(dec gen.Decision, asked []api.DecisionAsked, cd cardData, back string, now time.Time) (templates.DecisionCardView, error) {
@@ -313,7 +332,7 @@ func buildCard(dec gen.Decision, asked []api.DecisionAsked, cd cardData, back st
 	at, _ := timefmt.Parse(dec.AskedAt)
 	c := templates.DecisionCardView{
 		ID: dec.ID, Kind: dec.Kind, Subject: dec.Subject, ProjectKey: key, AskedBy: name(dec.AskedBy),
-		Age: timefmt.Ago(at, now, nil), Question: markdown.Render(dec.Question), Tickets: cd.tickets[dec.ID], Back: back,
+		Age: timefmt.Ago(at, now, nil), Tickets: cd.tickets[dec.ID], Back: back,
 	}
 	var opts []core.Option
 	if err := json.Unmarshal([]byte(dec.Options), &opts); err != nil {
@@ -594,17 +613,51 @@ func refusal(err error) (string, bool) {
 	return "", false
 }
 
-// DecisionLink is GET /decisions/{id}: the inbox at that decision's card
-// (the CLI's link): Decide's for an open one, On hold's for a held one
-// (VAQ-222); both are #decision-{id}.
-func DecisionLink(_ Deps) http.HandlerFunc {
+// DecisionLink is GET /decisions/{id} (the CLI's link, and what a decision
+// id in a text links to, VAQ-226 AA-R6): an open decision's card in the
+// inbox (Decide's), a held one's (On hold's), both #decision-{id}; an
+// answered or withdrawn one is in Activity, where the answer, who gave it
+// and the relayer's words are, filtered to its first ticket, else to the
+// project's decisions. An id that isn't one, or isn't known, is the inbox.
+func DecisionLink(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
 		if !idgen.Valid(id) {
 			http.Redirect(w, r, inboxPath, http.StatusFound)
 			return
 		}
-		http.Redirect(w, r, inboxPath+"#decision-"+id, http.StatusFound)
+		dec, err := d.R.GetDecision(r.Context(), id)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			http.Redirect(w, r, inboxPath, http.StatusFound)
+			return
+		case err != nil:
+			serverError(w, r, d, err)
+			return
+		}
+		if dec.State == "open" || (dec.State == "answered" && dec.Held == 1) {
+			http.Redirect(w, r, inboxPath+"#decision-"+id, http.StatusFound)
+			return
+		}
+		ps, err := d.R.ListProjectKeysByIDs(r.Context(), []string{dec.ProjectID})
+		if err != nil || len(ps) == 0 {
+			if err != nil {
+				serverError(w, r, d, err)
+				return
+			}
+			http.Redirect(w, r, inboxPath, http.StatusFound)
+			return
+		}
+		to := "/p/" + ps[0].Key + "/activity?"
+		ks, err := d.R.ListDecisionTicketKeys(r.Context(), []string{id})
+		if err != nil {
+			serverError(w, r, d, err)
+			return
+		}
+		if len(ks) > 0 {
+			to += "ticket=" + ticketKeyOf(ks[0].ProjectKey, ks[0].Number) + "&"
+		}
+		http.Redirect(w, r, to+"kind=decisions", http.StatusFound)
 	}
 }
 
@@ -616,7 +669,11 @@ func TicketPlan(d Deps) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		pv, err := planView(r, d, t.ID, d.Now())
+		lk := newLinkSet(d, false)
+		pv, err := planView(r, d, t.ID, d.Now(), lk)
+		if err == nil {
+			_, err = lk.finish(r.Context())
+		}
 		if err != nil {
 			serverError(w, r, d, err)
 			return
@@ -632,7 +689,7 @@ func TicketPlan(d Deps) http.HandlerFunc {
 // which may name its epic instead), and goID's decision (the held
 // approval readiness says to press Go on, maybe the epic's) when held,
 // each when it isn't among them.
-func ticketDecisionCards(ctx context.Context, d Deps, t gen.Ticket, extra *gen.Decision, goID, key string) ([]templates.DecisionCardView, error) {
+func ticketDecisionCards(ctx context.Context, d Deps, t gen.Ticket, extra *gen.Decision, goID, key string, lk *linkSet) ([]templates.DecisionCardView, error) {
 	held, err := d.R.ListDecisions(ctx, gen.ListDecisionsParams{State: "answered", Held: 1, TicketID: t.ID, ProjectID: t.ProjectID, Lim: 50})
 	if err != nil {
 		return nil, err
@@ -656,5 +713,5 @@ func ticketDecisionCards(ctx context.Context, d Deps, t gen.Ticket, extra *gen.D
 	if extra != nil && !has(decs, extra.ID) {
 		decs = append(decs, *extra)
 	}
-	return decisionCards(ctx, d, slices.Concat(held, decs), "/t/"+key)
+	return decisionCardsWith(ctx, d, slices.Concat(held, decs), "/t/"+key, lk)
 }

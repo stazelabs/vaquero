@@ -19,6 +19,7 @@ type Filter struct {
 	Milestone    string // "" any; "none"; or a milestone id
 	Assignee     string // "" any; an actor id
 	Category     string // "" any; one of core.Categories
+	Status       string // "" any; a status id (the list only: Focus and the board drop it)
 }
 
 // maxValue bounds a filter value read from a URL, in characters.
@@ -37,6 +38,7 @@ func ParseFilter(q url.Values) Filter {
 	if n, err := strconv.ParseInt(q.Get("priority"), 10, 64); err == nil && n >= 0 && n <= 4 {
 		f.Priority = n
 	}
+	f.Status = clip(q.Get("status"))
 	if c := q.Get("category"); slices.Contains(core.Categories, c) {
 		f.Category = c
 	}
@@ -73,6 +75,9 @@ func (f Filter) Query() url.Values {
 	}
 	if f.Category != "" {
 		q.Set("category", f.Category)
+	}
+	if f.Status != "" {
+		q.Set("status", f.Status)
 	}
 	return q
 }

@@ -1,0 +1,611 @@
+package templates
+
+import (
+	"github.com/stazelabs/vaquero/internal/core"
+	"github.com/stazelabs/vaquero/internal/db/gen"
+)
+
+// SettingsItem is one row of a settings side list.
+type SettingsItem struct{ Href, Label, Icon string }
+
+// projectSections are a project's settings pages in the side list's order
+// (AA-R12). General is the project's /settings itself.
+var projectSections = []struct{ Slug, Label, Icon string }{
+	{"general", "General", "settings"},
+	{"workflow", "Workflow", "agent"},
+	{"repository", "Repository", "repository"},
+	{"statuses", "Statuses", "cat-in-progress"},
+	{"milestones", "Milestones", "milestone"},
+	{"tags", "Tags", "tag"},
+	{"links", "Links", "link"},
+	{"archive", "Archive or delete", "archive"},
+}
+
+// SectionHref is the address of the project's settings section.
+func SectionHref(key, section string) string {
+	if section == "" || section == "general" {
+		return "/p/" + key + "/settings"
+	}
+	return "/p/" + key + "/settings/" + section
+}
+
+// ProjectSections is the project's settings side list.
+func ProjectSections(key string) []SettingsItem {
+	items := make([]SettingsItem, 0, len(projectSections))
+	for _, s := range projectSections {
+		items = append(items, SettingsItem{Href: SectionHref(key, s.Slug), Label: s.Label, Icon: s.Icon})
+	}
+	return items
+}
+
+// SectionLabel is the label of a settings section, or "" when there is no
+// such section.
+func SectionLabel(section string) string {
+	for _, s := range projectSections {
+		if s.Slug == section {
+			return s.Label
+		}
+	}
+	return ""
+}
+
+// SettingsLayout is the side list shared by the project's settings and the
+// admin pages (AA-R12): label heads the list, current is the href of the
+// page shown, and the page follows. Below md the list stacks above it.
+templ SettingsLayout(label string, items []SettingsItem, current string) {
+	<div class="flex flex-col gap-8 md:flex-row">
+		<nav aria-label={ label } data-settings-nav class="shrink-0 md:w-48">
+			<p class={ h2Class }>{ label }</p>
+			<ul class="mt-2 space-y-1">
+				for _, it := range items {
+					<li>
+						<a
+							href={ templ.SafeURL(it.Href) }
+							if it.Href == current {
+								aria-current="page"
+							}
+							class={ adminNavClass(it.Href == current) }
+						>
+							@Icon(it.Icon)
+							{ it.Label }
+						</a>
+					</li>
+				}
+			</ul>
+		</nav>
+		<div class="min-w-0 flex-1">
+			{ children... }
+		</div>
+	</div>
+}
+
+// ProjectDetailsProps are the name and description form's values. Return
+// "/" posts back to the projects page (quick settings); Compact is the
+// panel's form, with ids per project and a link to all settings.
+type ProjectDetailsProps struct {
+	Key, Name, Description string
+	Errors                 map[string]string
+	Return                 string
+	Compact                bool
+}
+
+func (p ProjectDetailsProps) action() string {
+	if p.Return == "/" {
+		return "/p/" + p.Key + "?return=/"
+	}
+	return "/p/" + p.Key
+}
+
+// id is a field's id: per project in the panel, where every project's form
+// is on one page.
+func (p ProjectDetailsProps) id(settings, quick string) string {
+	if p.Compact {
+		return quick + p.Key
+	}
+	return settings
+}
+
+// ProjectDetailsForm is a project's name and description, on the general
+// settings page and in quick settings.
+templ ProjectDetailsForm(p ProjectDetailsProps) {
+	<form method="post" action={ templ.SafeURL(p.action()) } data-project-details-form class="max-w-lg space-y-3">
+		@TextInput(InputProps{Name: "name", ID: p.id("f-name", "q-name-"), Label: "Name", Value: p.Name, Required: true, Error: p.Errors["name"]})
+		@TextArea(InputProps{Name: "description", ID: p.id("f-description", "q-desc-"), Label: "Description", Value: p.Description, Rows: detailsRows(p), Error: p.Errors["description"]})
+		<div class="flex flex-wrap items-center justify-between gap-3">
+			<button type="submit" class={ btnPrimary }>Save project</button>
+			if p.Compact {
+				<a href={ templ.SafeURL("/p/" + p.Key + "/settings") } class={ btnLink }>All settings →</a>
+			}
+		</div>
+	</form>
+}
+
+func detailsRows(p ProjectDetailsProps) int {
+	if p.Compact {
+		return 3
+	}
+	return 4
+}
+
+// ProjectIconProps are the icon form's values. Return and Compact are as
+// for ProjectDetailsProps; HasImage offers the stored image again.
+type ProjectIconProps struct {
+	Icon     ProjectIconView
+	HasImage bool
+	Return   string
+	Compact  bool
+}
+
+// ProjectIconForm is a project's icon: the monogram, a glyph from the
+// curated set, the stored image when there is one, or a new image (a
+// chosen file wins). On the settings page it is followed by Remove image
+// (behind the confirm dialog) when an image is stored.
+templ ProjectIconForm(p ProjectIconProps) {
+	<form method="post" action={ templ.SafeURL(iconAction(p)) } enctype="multipart/form-data" data-project-icon-form class="max-w-2xl space-y-3">
+		<fieldset>
+			<legend class="sr-only">Icon</legend>
+			<div class={ iconGridClass(p.Compact) }>
+				@iconChoice("monogram", "Monogram "+core.Monogram(p.Icon.Name, p.Icon.Key), p.Icon.Kind == core.IconKindMonogram) {
+					@ProjectIcon(ProjectIconView{ID: p.Icon.ID, Key: p.Icon.Key, Name: p.Icon.Name, Kind: core.IconKindMonogram}, "md")
+				}
+				if p.HasImage {
+					@iconChoice("image", "Uploaded image", p.Icon.Kind == core.IconKindImage) {
+						@ProjectIcon(ProjectIconView{ID: p.Icon.ID, Key: p.Icon.Key, Kind: core.IconKindImage}, "md")
+					}
+				}
+				for _, g := range core.ProjectGlyphs {
+					@iconChoice("glyph:"+g, g, p.Icon.Kind == core.IconKindGlyph && p.Icon.Glyph == g) {
+						@ProjectIcon(ProjectIconView{ID: p.Icon.ID, Key: p.Icon.Key, Kind: core.IconKindGlyph, Glyph: g}, "md")
+					}
+				}
+			</div>
+		</fieldset>
+		<div>
+			<label for={ iconFileID(p) } class="block text-sm text-ink">Upload image</label>
+			<input id={ iconFileID(p) } type="file" name="file" accept="image/png,image/jpeg,image/webp" class="mt-1 block w-full min-w-0 text-sm text-ink file:mr-3 file:rounded-md file:border file:border-line file:bg-paper file:px-3 file:py-1.5 file:text-sm file:text-ink"/>
+			<p class="mt-1 text-xs text-muted">PNG, JPEG or WebP, up to 256 KB. Shown square, cropped to fit. A chosen file replaces the choice above.</p>
+		</div>
+		<button type="submit" class={ btnSecondary }>Save icon</button>
+	</form>
+	if p.HasImage && !p.Compact {
+		<form method="post" action={ templ.SafeURL("/p/" + p.Icon.Key + "/icon/delete") } class="mt-3" data-confirm={ "Remove the uploaded icon image of " + p.Icon.Key + "?" + removeImageNote(p.Icon.Kind) }>
+			<button type="submit" class={ btnDanger }>Remove image</button>
+		</form>
+	}
+}
+
+func iconAction(p ProjectIconProps) string {
+	if p.Return == "/" {
+		return "/p/" + p.Icon.Key + "/icon?return=/"
+	}
+	return "/p/" + p.Icon.Key + "/icon"
+}
+
+func iconFileID(p ProjectIconProps) string {
+	if p.Compact {
+		return "q-icon-" + p.Icon.Key
+	}
+	return "f-icon-file"
+}
+
+func iconGridClass(compact bool) string {
+	if compact {
+		return "grid grid-cols-[repeat(auto-fill,minmax(2.5rem,1fr))] gap-1.5"
+	}
+	return "grid grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))] gap-2"
+}
+
+// ProjectSettingsPage is one section of a project's settings (v.Section),
+// in the side list every section shares.
+templ ProjectSettingsPage(v SettingsView) {
+	@Shell(v.Project.Name + " settings · " + SectionLabel(v.Section)) {
+		@projectMark(v.Project.Key)
+		@SettingsLayout("Settings", ProjectSections(v.Project.Key), SectionHref(v.Project.Key, v.Section)) {
+			<p class="flex items-center gap-2 font-mono text-sm text-muted">
+				@ProjectIcon(IconOf(v.Project), "sm")
+				<a href={ templ.SafeURL("/p/" + v.Project.Key) } class="hover:text-accent">{ v.Project.Key }</a>
+			</p>
+			@titleWithHelp(SectionLabel(v.Section), "projects-and-tickets", "About projects")
+			switch v.Section {
+				case "workflow":
+					@workflowSection(v)
+				case "repository":
+					@repoSection(v)
+				case "statuses":
+					@statusesSection(v)
+				case "milestones":
+					@milestonesSection(v)
+				case "tags":
+					@tagsSection(v)
+				case "links":
+					@linksSection(v)
+				case "archive":
+					@archiveSection(v)
+				default:
+					@generalSection(v)
+			}
+		}
+	}
+}
+
+// generalSection is the project's name and description, icon and key.
+templ generalSection(v SettingsView) {
+	<section class="mt-6">
+		<h2 class={ h2Class }>Project</h2>
+		<div class="mt-3">
+			@ProjectDetailsForm(ProjectDetailsProps{Key: v.Project.Key, Name: v.Form.Name, Description: v.Form.Description, Errors: v.Form.Errors})
+		</div>
+	</section>
+	<section id="icon" class="mt-8">
+		<h2 class={ h2Class }>Icon</h2>
+		<p class="mt-1 max-w-2xl text-sm text-muted">Shown beside the project's name. Choose its monogram, a glyph, or an image of your own.</p>
+		<div class="mt-3">
+			@ProjectIconForm(ProjectIconProps{Icon: IconOf(v.Project), HasImage: v.HasIconImage})
+		</div>
+	</section>
+	<section class="mt-8">
+		<h2 class={ h2Class }>Key</h2>
+		<p class="mt-1 max-w-lg text-sm text-muted">Tickets are numbered { v.Project.Key }-1, { v.Project.Key }-2 and so on. If you change the key, ticket links, branch names and commit messages that use { v.Project.Key } will stop working. Ticket numbers stay the same.</p>
+		<form method="post" action={ templ.SafeURL("/p/" + v.Project.Key + "/key") } data-confirm={ "Change the key of " + v.Project.Key + "? Ticket links, branch names and commit messages that use " + v.Project.Key + " stop working." } class="mt-3 flex max-w-lg items-end gap-3">
+			<div class="flex-1">
+				@TextInput(InputProps{Name: "key", ID: "f-new-key", Label: "New key", Value: v.NewKey.Val("key", v.Project.Key), Required: true, Error: v.NewKey.Errors["key"]})
+			</div>
+			<button type="submit" class={ btnSecondary }>Change key</button>
+		</form>
+	</section>
+}
+
+// statusesSection lists the project's statuses with their add form.
+templ statusesSection(v SettingsView) {
+	<section class="mt-6">
+		<h2 class={ h2IconClass }>
+			@Icon("cat-in-progress")
+			Statuses
+		</h2>
+		<p class="mt-1 text-sm text-muted">Tickets move through these in order. Each category keeps at least one status.</p>
+		<ul class="mt-3 max-w-2xl divide-y divide-line rounded-md border border-line">
+			for _, s := range v.Statuses {
+				@statusItem(v.Project.Key, s, v.EditStatus.row(s.Status.ID))
+			}
+		</ul>
+		<form method="post" action={ templ.SafeURL("/p/" + v.Project.Key + "/statuses") } class="mt-4 flex max-w-2xl flex-wrap items-end gap-3">
+			<div class="flex-1">
+				@TextInput(InputProps{Name: "name", ID: "f-status-name", Label: "New status", Value: v.NewStatus.Val("name", ""), Required: true, Error: v.NewStatus.Errors["name"]})
+			</div>
+			@Select(SelectProps{Name: "category", Label: "Category", Selected: v.NewStatus.Val("category", "todo"), Options: CategoryOptions(), Error: v.NewStatus.Errors["category"]})
+			<button type="submit" class={ btnSecondary }>Add status</button>
+		</form>
+	</section>
+}
+
+// milestonesSection lists the project's milestones with their add form.
+templ milestonesSection(v SettingsView) {
+	<section class="mt-6">
+		<h2 class={ h2IconClass }>
+			@Icon("milestone")
+			Milestones
+		</h2>
+		if len(v.Milestones) == 0 {
+			<p class="mt-2 text-sm text-muted">No milestones yet.</p>
+		}
+		<ul class="mt-3 max-w-2xl space-y-3">
+			for _, m := range v.Milestones {
+				@milestoneItem(v.Project.Key, m, v.EditMilestone.row(m.ID))
+			}
+		</ul>
+		<form method="post" action={ templ.SafeURL("/p/" + v.Project.Key + "/milestones") } class="mt-4 flex max-w-2xl flex-wrap items-end gap-3">
+			<div class="flex-1">
+				@TextInput(InputProps{Name: "name", ID: "f-milestone-name", Label: "New milestone", Value: v.NewMilestone.Val("name", ""), Required: true, Error: v.NewMilestone.Errors["name"]})
+			</div>
+			@TextInput(InputProps{Name: "due_on", ID: "f-milestone-due", Label: "Due", Type: "date", Value: v.NewMilestone.Val("due_on", ""), Error: v.NewMilestone.Errors["due_on"]})
+			<button type="submit" class={ btnSecondary }>Add milestone</button>
+		</form>
+	</section>
+}
+
+// tagsSection lists the project's tags: rename, count, delete.
+templ tagsSection(v SettingsView) {
+	<section id="tags" class="mt-6">
+		<h2 class={ h2IconClass }>
+			@Icon("tag")
+			Tags
+		</h2>
+		if len(v.Tags) == 0 {
+			<p class="mt-2 text-sm text-muted">No tags yet. Tags are added on tickets.</p>
+		} else {
+			<p class="mt-1 max-w-2xl text-sm text-muted">Renaming a tag here changes it on this project's tickets only. Rename it to a name the project already uses to merge the two.</p>
+			<ul class="mt-3 max-w-2xl divide-y divide-line rounded-md border border-line">
+				for _, t := range v.Tags {
+					@tagItem(v.Project.Key, t, v.EditTag.row(t.ID), v.MergeInto)
+				}
+			</ul>
+		}
+	</section>
+}
+
+// archiveSection archives or restores the project, and deletes it.
+templ archiveSection(v SettingsView) {
+	<section class="mt-6">
+		<h2 class={ h2IconClass }>
+			@Icon("archive")
+			Archive
+		</h2>
+		if v.Project.ArchivedAt.Valid {
+			<p class="mt-2 text-sm text-muted">This project is archived: it is listed last and takes no new tickets.</p>
+			<form method="post" action={ templ.SafeURL("/p/" + v.Project.Key + "/restore") } class="mt-3">
+				<button type="submit" class={ btnSecondary }>Restore project</button>
+			</form>
+		} else {
+			<p class="mt-2 text-sm text-muted">An archived project is listed last and takes no new tickets. Nothing is deleted.</p>
+			<form method="post" action={ templ.SafeURL("/p/" + v.Project.Key + "/archive") } class="mt-3" data-confirm={ "Archive " + v.Project.Key + "? It is listed last and takes no new tickets until you restore it." }>
+				<button type="submit" class={ btnDanger }>Archive project</button>
+			</form>
+		}
+	</section>
+	<section class="mt-8 rounded-sm border border-danger/40 p-4">
+		<h2 class={ h2IconClass }>
+			@Icon("delete")
+			Delete project
+		</h2>
+		<p class="mt-1 max-w-lg text-sm text-ink/80">This removes { v.Project.Key } and everything in it: its tickets, comments, links, milestones, statuses and history. Links to its tickets from other projects, and its links to other projects, are removed too. A backup of the whole database is saved first.</p>
+		<form method="post" action={ templ.SafeURL("/p/" + v.Project.Key + "/delete") } data-confirm={ "Delete " + v.Project.Key + " and everything in it? A backup of the database is saved first." } class="mt-3 flex max-w-lg items-end gap-3">
+			<div class="flex-1">
+				@TextInput(InputProps{Name: "confirm", Label: "Type " + v.Project.Key + " to delete this project and everything in it", Required: true})
+			</div>
+			<button type="submit" class={ btnDanger }>Delete project</button>
+		</form>
+	</section>
+}
+
+// workflowSection is the agent workflow switch and the tier map, and
+// with the workflow on, the offer of any missing triage statuses.
+templ workflowSection(v SettingsView) {
+	<section id="workflow" class="mt-6">
+		<h2 class={ h2IconClass }>
+			@Icon("agent")
+			Workflow
+		</h2>
+		<p class="mt-1 max-w-2xl text-sm text-muted">
+			Tickets carry an execution tier when the agent workflow is on; the tier map names the model each tier uses in each harness.
+			Only the owner turns the workflow on or off and changes the tier map.
+			@helpLink("agent-workflow", "About the agent workflow")
+		</p>
+		<form method="post" action={ templ.SafeURL("/p/" + v.Project.Key + "/workflow") } class="mt-3 max-w-2xl space-y-4">
+			<button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save workflow</button>
+			<label class="flex items-center gap-2 text-sm text-ink">
+				<input type="checkbox" name="workflow" value="on" checked?={ v.Workflow.Val("workflow", workflowOn(v.Project)) == "on" } class="size-4 accent-accent"/>
+				Use the agent workflow in this project
+			</label>
+			@tierMapTable(v)
+			<div class="flex flex-wrap gap-2">
+				<button type="submit" class={ btnSecondary }>Save workflow</button>
+				<button type="submit" name="tier_map_default" value="1" class={ btnSecondary }>Use the defaults</button>
+			</div>
+		</form>
+		if len(v.TriageMissing) > 0 {
+			<div class="mt-4 max-w-2xl rounded-md border border-line bg-paper-alt px-3 py-2 text-sm text-ink">
+				<p>The workflow parks tickets in two backlog statuses, Needs decision and Needs design. Missing here: { joinAnd(v.TriageMissing) }.</p>
+				<form method="post" action={ templ.SafeURL("/p/" + v.Project.Key + "/triage-statuses") } class="mt-2">
+					<button type="submit" class={ btnSecondary }>Add the triage statuses</button>
+				</form>
+			</div>
+		}
+	</section>
+}
+
+// tierMapTable is the tier map as a form: a group per harness (its name and
+// a model for each tier) and one blank group to add another. The first
+// button of the form is a hidden Save, so Enter saves and never removes.
+templ tierMapTable(v SettingsView) {
+	<fieldset class="space-y-3" data-tier-map>
+		<legend class="text-sm font-medium text-ink">Tier map</legend>
+		<p class="text-xs text-muted">Each harness names a model for any of the four tiers. A tier left empty has no model there.</p>
+		for i, row := range tierFormRows(v.TierRows) {
+			<div class="rounded-md border border-line p-3" data-tier-row>
+				<div class="flex items-end gap-2">
+					<div class="min-w-0 flex-1">
+						@TextInput(InputProps{Name: "harness", ID: "f-tm-" + itoa(int64(i)) + "-harness", Label: tierRowLabel(row), Value: row.Harness, Error: v.Workflow.Errors["tier_map."+itoa(int64(i))], Attrs: templ.Attributes{"spellcheck": "false", "maxlength": "40"}})
+					</div>
+					if row.Harness != "" {
+						<button type="submit" name="remove" value={ itoa(int64(i)) } class={ btnDanger } data-confirm={ "Remove " + row.Harness + " from the tier map?" }>Remove</button>
+					}
+				</div>
+				<div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+					for j, tier := range tierNames {
+						@TextInput(InputProps{Name: tier, ID: "f-tm-" + itoa(int64(i)) + "-" + tier, Label: tierTitle(tier), Value: row.Models()[j], Attrs: templ.Attributes{"spellcheck": "false", "maxlength": "80"}})
+					}
+				</div>
+			</div>
+		}
+		@FieldError("f-tier-map-error", v.Workflow.Errors["tier_map"])
+	</fieldset>
+}
+
+// repoSection is the project's repository: where it is, its main branch,
+// the remote and how often to fetch it.
+templ repoSection(v SettingsView) {
+	<section id="repository" class="mt-6">
+		<h2 class={ h2IconClass }>
+			@Icon("repository")
+			Repository
+		</h2>
+		<p class="mt-1 max-w-2xl text-sm text-muted">
+			Point the project at a git repository to reference its files from tickets. Only the owner changes the path, branch and remote.
+			@helpLink("repositories", "About repositories")
+		</p>
+		if v.Repo.GitMissing {
+			<p class="mt-3 max-w-2xl rounded-md border border-line bg-paper-alt px-3 py-2 text-sm text-ink">{ v.Repo.GitProblem }</p>
+		}
+		<form method="post" action={ templ.SafeURL("/p/" + v.Project.Key + "/repo") } class="mt-3 max-w-2xl space-y-4">
+			@TextInput(InputProps{Name: "repo_path", ID: "f-repo-path", Label: "Repository path", Value: v.Repo.Form.Val("repo_path", v.Project.RepoPath), Placeholder: "/Users/you/code/project", Error: v.Repo.Form.Errors["repo_path"], Attrs: repoAttrs(v.Repo, templ.Attributes{"spellcheck": "false"})})
+			@TextInput(InputProps{Name: "main_branch", ID: "f-main-branch", Label: "Main branch", Value: v.Repo.Form.Val("main_branch", v.Project.MainBranch), Error: v.Repo.Form.Errors["main_branch"], Attrs: repoAttrs(v.Repo, templ.Attributes{"spellcheck": "false"})})
+			@Select(SelectProps{Name: "remote", Label: "Remote", Selected: v.Repo.Form.Val("remote", v.Project.Remote), Options: remoteOptions(v.Repo, v.Repo.Form.Val("remote", v.Project.Remote)), Error: v.Repo.Form.Errors["remote"], Disabled: v.Repo.GitMissing})
+			if v.Repo.RemoteURL != "" {
+				<p class="-mt-2 text-xs text-muted">Remote URL: <span class="break-all">{ v.Repo.RemoteURL }</span></p>
+			}
+			@TextInput(InputProps{Name: "fetch_minutes", ID: "f-fetch-minutes", Label: "Fetch every N minutes (0 = never)", Type: "number", Value: v.Repo.Form.Val("fetch_minutes", itoa(v.Project.FetchMinutes)), Error: v.Repo.Form.Errors["fetch_minutes"], Attrs: repoAttrs(v.Repo, templ.Attributes{"min": "0", "max": "1440", "step": "1"})})
+			<button type="submit" class={ btnSecondary } disabled?={ v.Repo.GitMissing }>Save repository</button>
+		</form>
+		if v.Repo.CanFetch {
+			<div class="mt-4 max-w-2xl space-y-2 text-sm" data-fetch>
+				<p class="text-muted">
+					if v.Repo.LastFetch != "" {
+						Last fetched { v.Repo.LastFetch }.
+					} else {
+						Not fetched yet.
+					}
+					Fetching is the only time Vaquero contacts the remote.
+				</p>
+				if v.Repo.FetchError != "" {
+					<p class="rounded-md border border-line bg-paper-alt px-3 py-2 text-ink">Last fetch failed { v.Repo.FetchErrorAt }: <span class="break-all">{ v.Repo.FetchError }</span></p>
+				}
+				<form method="post" action={ templ.SafeURL("/p/" + v.Project.Key + "/repo/fetch") }>
+					<button type="submit" class={ btnSecondary }>Fetch now</button>
+				</form>
+			</div>
+		}
+	</section>
+}
+
+templ statusItem(key string, r StatusRow, edit SubForm) {
+	<li class="flex flex-wrap items-center gap-3 px-3 py-2">
+		<form method="post" action={ templ.SafeURL("/p/" + key + "/statuses/" + r.Status.ID + "/rename") } class="flex-1">
+			<div class="flex items-center gap-2">
+				<label for={ "s-" + r.Status.ID } class="sr-only">Name</label>
+				<input
+					id={ "s-" + r.Status.ID }
+					name="name"
+					value={ edit.Val("name", r.Status.Name) }
+					if edit.Errors["name"] != "" {
+						aria-invalid="true"
+						aria-describedby={ "s-" + r.Status.ID + "-error" }
+					}
+					class={ inputClass + " max-w-48" }
+				/>
+				<button type="submit" class={ btnLink }>Rename</button>
+			</div>
+			@FieldError("s-"+r.Status.ID+"-error", edit.Errors["name"])
+		</form>
+		<span class="w-24 text-xs text-muted">{ CategoryLabel(r.Status.Category) }</span>
+		<form method="post" action={ templ.SafeURL("/p/" + key + "/statuses/" + r.Status.ID + "/up") }>
+			<button type="submit" class={ btnLink } disabled?={ r.First } aria-label={ "Move " + r.Status.Name + " up" }>Up</button>
+		</form>
+		<form method="post" action={ templ.SafeURL("/p/" + key + "/statuses/" + r.Status.ID + "/down") }>
+			<button type="submit" class={ btnLink } disabled?={ r.Last } aria-label={ "Move " + r.Status.Name + " down" }>Down</button>
+		</form>
+		<form method="post" action={ templ.SafeURL("/p/" + key + "/statuses/" + r.Status.ID + "/delete") } data-confirm={ "Delete the status " + r.Status.Name + "?" }>
+			<button type="submit" class="text-sm text-danger hover:underline" aria-label={ "Delete " + r.Status.Name }>Delete</button>
+		</form>
+	</li>
+}
+
+templ milestoneItem(key string, m gen.Milestone, edit SubForm) {
+	<li class={ panelClass }>
+		<div class="flex flex-wrap items-baseline justify-between gap-2">
+			<p class="font-medium text-ink">
+				{ m.Name }
+				if m.ClosedAt.Valid {
+					<span class="ml-2 text-xs text-muted">Closed</span>
+				}
+			</p>
+			<span class="text-sm text-muted">{ dueLabel(m) }</span>
+		</div>
+		<form method="post" action={ templ.SafeURL("/p/" + key + "/milestones/" + m.ID) } class="mt-3 flex flex-wrap items-end gap-3">
+			<div class="flex-1">
+				@TextInput(InputProps{Name: "name", ID: "m-name-" + m.ID, Label: "Name", Value: edit.Val("name", m.Name), Required: true, Error: edit.Errors["name"]})
+			</div>
+			@TextInput(InputProps{Name: "due_on", ID: "m-due-" + m.ID, Label: "Due", Type: "date", Value: edit.Val("due_on", m.DueOn.String), Error: edit.Errors["due_on"]})
+			<div class="w-full">
+				@TextArea(InputProps{Name: "description", ID: "m-desc-" + m.ID, Label: "Description", Value: edit.Val("description", m.Description), Rows: 3, Error: edit.Errors["description"]})
+			</div>
+			<button type="submit" class={ btnSecondary }>Save</button>
+		</form>
+		<form method="post" action={ templ.SafeURL("/p/" + key + "/milestones/" + m.ID + closeOrReopen(m)) } class="mt-2">
+			<button type="submit" class={ btnLink }>
+				if m.ClosedAt.Valid {
+					Reopen milestone
+				} else {
+					Close milestone
+				}
+			</button>
+		</form>
+	</li>
+}
+
+// tagItem is one tag's row: rename, its ticket count and delete. When a
+// rename was refused because the name is taken, merge offers to fold this
+// tag into that one.
+templ tagItem(key string, t TagRow, edit SubForm, mergeInto string) {
+	<li class="flex flex-wrap items-center gap-3 px-3 py-2">
+		<form method="post" action={ templ.SafeURL("/p/" + key + "/tags/" + t.ID + "/rename") } class="flex-1">
+			<div class="flex items-center gap-2">
+				<label for={ "tag-" + t.ID } class="sr-only">Name</label>
+				<input
+					id={ "tag-" + t.ID }
+					name="name"
+					value={ edit.Val("name", t.Name) }
+					if edit.Errors["name"] != "" {
+						aria-invalid="true"
+						aria-describedby={ "tag-" + t.ID + "-error" }
+					}
+					class={ inputClass + " max-w-48" }
+				/>
+				<button type="submit" class={ btnLink }>Rename</button>
+			</div>
+			@FieldError("tag-"+t.ID+"-error", edit.Errors["name"])
+		</form>
+		if edit.ID != "" && mergeInto != "" {
+			<form method="post" action={ templ.SafeURL("/p/" + key + "/tags/" + t.ID + "/rename") } data-confirm={ mergeQuestion(key, t, mergeInto) }>
+				<input type="hidden" name="name" value={ edit.Val("name", mergeInto) }/>
+				<input type="hidden" name="merge" value="1"/>
+				<button type="submit" class={ btnSecondary + " gap-1.5" }>
+					@Icon("merge")
+					Merge into { mergeInto }
+				</button>
+			</form>
+		}
+		<span class="w-24 text-xs text-muted">{ countLabel(t.Tickets, "ticket", "tickets") }</span>
+		<form method="post" action={ templ.SafeURL("/p/" + key + "/tags/" + t.ID + "/delete") } data-confirm={ "Delete the tag " + t.Name + "? It comes off " + countLabel(t.Tickets, "ticket", "tickets") + " in " + key + "." }>
+			<button type="submit" class="text-sm text-danger hover:underline" aria-label={ "Delete tag " + t.Name }>Delete</button>
+		</form>
+	</li>
+}
+
+// linksSection is the project's links to other projects (VAQ-119): each
+// with its remove button behind the confirm dialog, then the add form.
+templ linksSection(v SettingsView) {
+	<section id="links" class="mt-6">
+		<h2 class={ h2IconClass }>
+			@Icon("link")
+			Links
+		</h2>
+		<p class="mt-1 max-w-2xl text-sm text-muted">Say which projects this one depends on or relates to. Links show on the projects page and in the API; they don't hold up any work.</p>
+		if len(v.Links) == 0 {
+			<p class="mt-2 text-sm text-muted">No links yet.</p>
+		} else {
+			<ul class="mt-3 max-w-2xl divide-y divide-line rounded-md border border-line">
+				for _, l := range v.Links {
+					<li data-project-link={ l.ID } class="flex flex-wrap items-center gap-3 px-3 py-2">
+						<span class="w-24 text-sm text-muted">{ projectLinkLabel(l) }</span>
+						<a href={ templ.SafeURL("/p/" + l.Key) } class="font-mono text-sm font-semibold text-accent hover:underline">{ l.Key }</a>
+						<span class="min-w-0 flex-1 truncate text-sm text-ink">{ l.Name }</span>
+						<form method="post" action={ templ.SafeURL("/p/" + v.Project.Key + "/links/" + l.ID + "/delete") } data-confirm={ "Remove the link between " + v.Project.Key + " and " + l.Key + "?" }>
+							<button type="submit" class="text-sm text-danger hover:underline" aria-label={ "Remove the link to " + l.Key }>Remove</button>
+						</form>
+					</li>
+				}
+			</ul>
+		}
+		if len(v.LinkTargets) == 0 {
+			<p class="mt-4 text-sm text-muted">No other projects to link to yet.</p>
+		} else {
+			<form method="post" action={ templ.SafeURL("/p/" + v.Project.Key + "/links") } class="mt-4 flex max-w-2xl flex-wrap items-end gap-3">
+				@Select(SelectProps{Name: "kind", Label: "This project", Selected: v.NewLink.Val("kind", "depends on"), Options: ProjectLinkKindOptions(), Error: v.NewLink.Errors["kind"]})
+				<div class="min-w-0 flex-1">
+					@Select(SelectProps{Name: "project", Label: "Project", Selected: v.NewLink.Val("project", ""), Options: v.LinkTargets, Error: v.NewLink.Errors["project"]})
+				</div>
+				<button type="submit" class={ btnSecondary }>Add link</button>
+			</form>
+		}
+	</section>
+}

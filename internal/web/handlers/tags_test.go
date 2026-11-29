@@ -35,7 +35,7 @@ func tagged(t *testing.T, e *webtest.Env) (gen.Project, map[string]string) {
 func TestSettingsListsTags(t *testing.T) {
 	e := webtest.New(t)
 	_, ids := tagged(t, e)
-	body := e.Client().Get("/p/VAQ/settings").Body
+	body := e.Client().Get("/p/VAQ/settings/tags").Body
 	contains(t, body, `<section id="tags"`, ">Tags<", "1 ticket", "2 tickets",
 		`action="/p/VAQ/tags/`+ids["bug"]+`/rename"`, `value="bug"`,
 		`action="/p/VAQ/tags/`+ids["ui"]+`/delete"`)
@@ -46,7 +46,7 @@ func TestSettingsListsTags(t *testing.T) {
 func TestSettingsNoTags(t *testing.T) {
 	e := webtest.New(t)
 	project(t, e)
-	contains(t, e.Client().Get("/p/VAQ/settings").Body, "No tags yet. Tags are added on tickets.")
+	contains(t, e.Client().Get("/p/VAQ/settings/tags").Body, "No tags yet. Tags are added on tickets.")
 }
 
 func TestTagRenameAndDelete(t *testing.T) {
@@ -54,7 +54,7 @@ func TestTagRenameAndDelete(t *testing.T) {
 	p, ids := tagged(t, e)
 	c := e.Client()
 	r := c.Post("/p/VAQ/tags/"+ids["bug"]+"/rename", url.Values{"name": {"defect"}})
-	if r.Status != 303 || r.Location != "/p/VAQ/settings" {
+	if r.Status != 303 || r.Location != "/p/VAQ/settings/tags" {
 		t.Fatalf("%d %q", r.Status, r.Location)
 	}
 	contains(t, c.Follow(r).Body, "Tag renamed.", `value="defect"`)

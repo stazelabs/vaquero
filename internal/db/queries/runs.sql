@@ -165,3 +165,8 @@ JOIN runs r ON r.id = rt.run_id
 JOIN events e ON e.ticket_id = rt.ticket_id AND e.at >= r.created_at
 WHERE rt.run_id IN (sqlc.slice('ids')) AND json_extract(e.meta, '$.model') <> ''
 ORDER BY rt.run_id, rt.ticket_id, model;
+
+-- name: GetRunByBranch :one
+-- The newest run of a project on a branch (branches are shared only by merged
+-- runs: two unmerged runs never share one).
+SELECT * FROM runs WHERE project_id = ? AND branch = ? ORDER BY created_at DESC, id DESC LIMIT 1;

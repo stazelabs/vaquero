@@ -24,6 +24,11 @@ ORDER BY t.number;
 -- name: GetDecision :one
 SELECT * FROM decisions WHERE id = ?;
 
+-- name: ListDecisionIDs :many
+-- The decisions of some ids (a JSON array), for the links a page draws
+-- (VAQ-226): the id, its kind and its question.
+SELECT id, kind, question FROM decisions WHERE id IN (SELECT value FROM json_each(sqlc.arg(ids)));
+
 -- name: AnswerDecision :exec
 UPDATE decisions SET state = 'answered', answer = ?, answer_note = ?, answered_by = ?, answered_at = ?,
     relayed_by = ?, relayed_words = ?, held = ?

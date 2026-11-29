@@ -22,6 +22,9 @@ type FilterBar struct {
 	// AssigneeName names the assignee filter's actor (it is set only from
 	// an address); "" shows the filter as "Assignee".
 	AssigneeName string
+	// StatusName names the status filter (the list only): the status's
+	// name, "Unknown" for an id the project lacks.
+	StatusName string
 }
 
 // MenuOption is one choice in a filter menu: the filter value and its words.
@@ -141,6 +144,9 @@ func (b FilterBar) active() []Chip {
 	}
 	if f.Category != "" && b.Categories {
 		add("Status: "+CategoryLabel(f.Category), "category")
+	}
+	if f.Status != "" && b.Categories {
+		add("Status: "+b.StatusName, "status")
 	}
 	if f.Assignee != "" {
 		label := "Assignee"

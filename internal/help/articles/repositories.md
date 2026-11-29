@@ -8,7 +8,7 @@ A project can name the git repository its work lives in. Vaquero reads it to sho
 
 ## Settings
 
-Open the project's settings and find Repository. It has four fields:
+Open the project's settings and choose Repository (`/p/{key}/settings/repository`). It has four fields:
 
 - Repository path: an absolute path to the repository's work tree. Vaquero saves the work tree's root, even when you name a folder inside it.
 - Main branch: the branch Vaquero treats as the truth, `main` unless you change it. The repository must have it.
@@ -42,6 +42,18 @@ A ticket's page lists its commits under Commits: the commits on the main branch 
 The same reads fill the [lifecycle strip](/help/projects-and-tickets#the-ticket-page) under the ticket's field bar. Its Merged cell is "main ✓" whenever a commit mentions the ticket, since the commits are read from main, then whether the newest of them is on the remote's main branch as of the last fetch: "main ✓ · origin ✓" or "main ✓ · origin not yet". Until Vaquero has fetched the remote, the remote part reads "unknown until fetched"; a repository with no remote reads just "main ✓". The check is `git merge-base --is-ancestor` against `refs/remotes/{remote}/{main}`, a read like the rest.
 
 From the command line, `vaquero file KEY PATH --at REV` prints a file and `vaquero commits TICKET` lists the commits. Agents read files with the `read_file` [tool](/help/mcp). The [API](/help/api) has `GET /api/v1/projects/{key}/files/{path}`, `GET /api/v1/tickets/{ticket}/commits` and `GET /api/v1/projects/{key}/repo/status`, which compares the main branch and the local branches with the remote's as of the last fetch, without contacting it.
+
+## Commits, branches and releases
+
+Three more views read the repository, each only from a local clone and never fetching.
+
+- `/p/{key}/commits/{hash}` shows one commit: its subject (ticket keys in it link), author, date in UTC, lines added and removed, and each file it touched. A file that is still there at that commit opens the file view at it; a deleted file is plain text. It says whether the commit is on the main branch and which release first holds it. An abbreviated hash (7 to 40 hex digits) goes to the full one.
+- `/p/{key}/branches/{name}` shows a local branch: the newest 200 commits it has that the main branch hasn't, "Merged into main." once it is merged, and "Run NAME →" when a [run](/help/agent-workflow) uses it. Opening the main branch itself lists nothing.
+- `/p/{key}/releases/{tag}` shows a local tag with the commits since the tag before it in version order (newest 200), or "The first release." when there is none before it.
+
+They are linked from a ticket's lifecycle strip (Merged opens the newest commit, Released the release), from each row of its Commits section, which also lists the ticket's branches (named after its key, or its unmerged run's), and from a run's branch name. A name the repository doesn't have is a page that says so; a hash or name git could misread is refused before git runs.
+
+A ticket page's text names these too. After the page loads, the page asks `/p/{key}/git-links` once for every path, commit, branch and tag it names, and links the ones the repository has, so a name git doesn't know stays plain text. The answer is never kept by the browser, and the page itself runs no git.
 
 ## Fetching
 

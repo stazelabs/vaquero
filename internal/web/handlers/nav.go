@@ -69,7 +69,9 @@ func placeOf(path string) templates.Place {
 			pl.View = "focus"
 		case len(parts) >= 3 && parts[2] == "runs":
 			pl.View = "runs"
-		case len(parts) == 3 && (parts[2] == "board" || parts[2] == "list" || parts[2] == "docs" || parts[2] == "settings" || parts[2] == "live"):
+		case len(parts) >= 3 && parts[2] == "settings":
+			pl.View = "settings"
+		case len(parts) == 3 && (parts[2] == "board" || parts[2] == "list" || parts[2] == "docs" || parts[2] == "live"):
 			pl.View = parts[2]
 		case len(parts) >= 3 && parts[2] == "activity":
 			pl.View = "live" // Live's full history (W-R9)

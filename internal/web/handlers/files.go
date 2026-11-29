@@ -3,10 +3,12 @@ package handlers
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/stazelabs/vaquero/internal/db/gen"
+	"github.com/stazelabs/vaquero/internal/gitread"
 	"github.com/stazelabs/vaquero/internal/markdown"
 	"github.com/stazelabs/vaquero/internal/readiness"
 	"github.com/stazelabs/vaquero/internal/timefmt"
@@ -139,7 +141,7 @@ func loadCommits(ctx context.Context, d Deps, t gen.Ticket, p gen.Project) (temp
 	now := d.Now()
 	for _, c := range tc.Commits {
 		at, _ := timefmt.Parse(c.At)
-		v.Commits = append(v.Commits, templates.CommitRow{Short: c.Short, Subject: c.Subject, Author: c.Author, Ago: timefmt.Ago(at, now, nil)})
+		v.Commits = append(v.Commits, templates.CommitRow{Short: c.Short, Hash: c.Hash, Href: commitURL(p.Key, c.Hash), Subject: c.Subject, Author: c.Author, Ago: timefmt.Ago(at, now, nil)})
 	}
 	v.Added, v.Removed, v.Released = tc.Diffstat.Added, tc.Diffstat.Removed, tc.Released
 	for _, f := range tc.Diffstat.Files {
@@ -171,9 +173,23 @@ func loadCommits(ctx context.Context, d Deps, t gen.Ticket, p gen.Project) (temp
 	if tc.Released != "" {
 		g.Released = templates.StripCell{Value: tc.Released, Href: "#commits", Stage: "done"}
 	}
+	if len(tc.Commits) > 0 {
+		g.Merged.Href = commitURL(p.Key, tc.Commits[0].Hash)
+	}
+	if tc.Released != "" {
+		v.ReleasedHref = releaseURL(p.Key, tc.Released)
+		g.Released.Href = v.ReleasedHref
+	}
 	run, err := runCell(ctx, d, t, p, true)
 	if err != nil {
 		return v, nil, err
+	}
+	// Branch lines are extra: a failure to read them leaves them out.
+	if v.Branches, err = ticketBranches(ctx, d, repo, t, p, run); err != nil {
+		if ctx.Err() == nil {
+			d.Logger.WarnContext(ctx, "ticket branches", "project", p.Key, "err", err)
+		}
+		v.Branches = nil
 	}
 	if run.lazy {
 		g.Run = runCommitsCell(ctx, d, repo, run)
@@ -227,4 +243,77 @@ func commitsStrip(r *http.Request, d Deps, t gen.Ticket, p gen.Project, key stri
 	}
 	s.Resolve()
 	return s, nil
+}
+
+// maxTicketBranches bounds the branch lines of the Commits section.
+const maxTicketBranches = 5
+
+// ticketBranches are the local branches that look like the ticket's: named
+// "{key lower}-…" for any key it has had, and the branch of its unmerged
+// run (AA-R10), each with its commits not on main. One for-each-ref finds
+// them; a count is kept while the branch and main stay where they were.
+func ticketBranches(ctx context.Context, d Deps, repo *gitread.Repo, t gen.Ticket, p gen.Project, run runInfo) ([]templates.BranchLine, error) {
+	keys, err := ticketKeys(ctx, d, t, p)
+	if err != nil {
+		return nil, err
+	}
+	tips, err := repo.RefTips(ctx, "refs/heads/")
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for name := range tips {
+		if name == repo.Main {
+			continue
+		}
+		for _, k := range keys {
+			if l := strings.ToLower(k); name == l || strings.HasPrefix(name, l+"-") {
+				names = append(names, name)
+				break
+			}
+		}
+	}
+	slices.Sort(names)
+	// The unmerged run's branch comes first, so the cap never drops it.
+	if _, ok := tips[run.branch]; run.branch != "" && !run.merged && ok && run.branch != repo.Main {
+		names = slices.DeleteFunc(names, func(n string) bool { return n == run.branch })
+		names = append([]string{run.branch}, names...)
+	}
+	names = names[:min(len(names), maxTicketBranches)]
+	var out []templates.BranchLine
+	for _, name := range names {
+		n, err := branchCount(ctx, d, repo, name, tips[name], tips[repo.Main])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, templates.BranchLine{Name: name, Href: branchURL(p.Key, name), Count: min(n, maxViewCommits), More: n > maxViewCommits, Main: repo.Main})
+	}
+	return out, nil
+}
+
+// branchCount is the commits branch (at tip) has that main (at head) hasn't,
+// from the commits cache while both stay put.
+func branchCount(ctx context.Context, d Deps, repo *gitread.Repo, branch, tip, head string) (int, error) {
+	id := "b\x00" + repo.Path + "\x00" + branch + "\x00" + tip + "\x00" + head
+	if cc := d.Commits; cc != nil {
+		cc.mu.Lock()
+		n, ok := cc.runs[id]
+		cc.mu.Unlock()
+		if ok {
+			return n, nil
+		}
+	}
+	cs, err := repo.BranchCommits(ctx, "refs/heads/"+branch, maxViewCommits+1)
+	if err != nil {
+		return 0, err
+	}
+	if cc := d.Commits; cc != nil && ctx.Err() == nil {
+		cc.mu.Lock()
+		if len(cc.runs) >= maxCachedCommits {
+			clear(cc.runs)
+		}
+		cc.runs[id] = len(cs)
+		cc.mu.Unlock()
+	}
+	return len(cs), nil
 }

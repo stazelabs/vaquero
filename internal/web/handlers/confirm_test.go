@@ -44,11 +44,15 @@ func TestDestructiveFormsAskFirst(t *testing.T) {
 	}
 	c := e.Client()
 
-	settings := c.Get("/p/VAQ/settings").Body
+	statusPage := c.Get("/p/VAQ/settings/statuses").Body
+	settings := c.Get("/p/VAQ/settings/archive").Body
+	general := c.Get("/p/VAQ/settings").Body
 	ticket := c.Get("/t/VAQ-1").Body
 	for _, tc := range []struct{ page, action, ask string }{
-		{settings, "/p/VAQ/statuses/" + ss[0].ID + "/delete", "Delete the status " + ss[0].Name + "?"},
+		{statusPage, "/p/VAQ/statuses/" + ss[0].ID + "/delete", "Delete the status " + ss[0].Name + "?"},
 		{settings, "/p/VAQ/archive", "Archive VAQ? It is listed last and takes no new tickets until you restore it."},
+		{general, "/p/VAQ/key", "Change the key of VAQ? Ticket links, branch names and commit messages that use VAQ stop working."},
+		{settings, "/p/VAQ/delete", "Delete VAQ and everything in it? A backup of the database is saved first."},
 		{ticket, "/t/VAQ-1/comments/" + cm.ID + "/delete", "Delete this comment?"},
 	} {
 		f := formWith(tc.page, tc.action)
@@ -63,10 +67,8 @@ func TestDestructiveFormsAskFirst(t *testing.T) {
 			t.Errorf("%s: want data-confirm %q in %s", tc.action, tc.ask, f)
 		}
 	}
-	// The project delete keeps its typed key and needs no dialog.
-	if f := formWith(settings, "/p/VAQ/delete"); strings.Contains(f, "data-confirm") {
-		t.Errorf("project delete asks twice: %s", f)
-	}
+	// The project delete keeps its typed key, and asks too (AA-R15).
+	contains(t, settings, `name="confirm"`)
 	// The Shell carries the dialog, with a cancel and a confirm button.
 	for _, page := range []string{settings, ticket} {
 		contains(t, page, `<dialog id="vq-confirm"`, `data-confirm-message`, `data-confirm-cancel`, `data-confirm-ok`)

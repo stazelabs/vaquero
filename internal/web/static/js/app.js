@@ -31,6 +31,20 @@
   }
 })();
 
+// A bookmark of a project's settings with an old #anchor (the settings were
+// one long page) is replaced by the page that holds that section (AA-R12).
+(function () {
+  var m = /^\/p\/([^/]+)\/settings\/?$/.exec(window.location.pathname);
+  var pages = {
+    workflow: "workflow", repository: "repository", tags: "tags", links: "links",
+    statuses: "statuses", milestones: "milestones", icon: "", key: "", archive: "archive"
+  };
+  var h = window.location.hash.replace(/^#/, "").toLowerCase();
+  if (m && Object.prototype.hasOwnProperty.call(pages, h) && pages[h] !== "") {
+    window.location.replace("/p/" + m[1] + "/settings/" + pages[h]);
+  }
+})();
+
 // vqToast shows an error toast for a failure the page sees itself (an
 // upload, a board drop), cloned from the Shell's #vq-toast-template.
 window.vqToast = function (message, ok) {
@@ -576,7 +590,7 @@ window.vqDragging = false;
 })();
 
 // Confirm before a destructive post: a form carrying data-confirm="question"
-// opens the Shell's #vq-confirm dialog instead of posting. Its confirm
+// (or a submit button carrying it) opens the Shell's #vq-confirm dialog instead of posting. Its confirm
 // button takes the label of the button that submitted the form; Cancel,
 // Escape or a click on the backdrop close it and nothing is posted; confirm
 // submits the original form, with its original submitter. Without this
@@ -595,7 +609,14 @@ window.vqDragging = false;
   // runs only for the confirmed submit.
   document.addEventListener("submit", function (ev) {
     var form = ev.target;
-    if (!form.matches || !form.matches("form[data-confirm]")) {
+    if (!form.matches || !form.matches("form")) {
+      return;
+    }
+    // The question is the submitter's own data-confirm (a form with several
+    // buttons, one of which removes something), else the form's.
+    var submitter = ev.submitter || null;
+    var question = (submitter && submitter.dataset && submitter.dataset.confirm) || form.dataset.confirm;
+    if (!question) {
       return;
     }
     if (form.dataset.confirmed === "1") {
@@ -604,9 +625,8 @@ window.vqDragging = false;
     }
     ev.preventDefault();
     ev.stopPropagation();
-    var submitter = ev.submitter || null;
     pending = { form: form, submitter: submitter };
-    message.textContent = form.dataset.confirm;
+    message.textContent = question;
     var label = submitter ? submitter.textContent.trim() : "";
     ok.textContent = label || "Confirm";
     dialog.showModal();
@@ -649,7 +669,7 @@ window.vqDragging = false;
       // A live refresh swapped the form out: submit its replacement, found
       // by its action, with the same button.
       var action = form.getAttribute("action");
-      var again = action ? document.querySelector('form[data-confirm][action="' + CSS.escape(action) + '"]') : null;
+      var again = action ? document.querySelector((form.hasAttribute("data-confirm") ? "form[data-confirm]" : "form") + '[action="' + CSS.escape(action) + '"]') : null;
       if (!again) {
         if (window.vqToast) {
           window.vqToast("That item changed; try again.");
@@ -2223,4 +2243,90 @@ document.addEventListener("change", function (ev) {
   if (card) {
     card.focus({ preventScroll: true });
   }
+})();
+
+// Git names link after the page loads (VAQ-226, AA-R4). The ticket page
+// draws each path, commit, branch and tag it finds as a span[data-git]; the
+// root's data-git-links names the route that says which the repo has. One
+// request per load and swap asks for every span not asked yet (the likely
+// names first, at most 200: a bare one-word branch candidate comes last;
+// a span asked and still waiting is not asked again, so the settles of
+// other swaps cost nothing), and each answered key becomes an
+// <a> around the span's own child nodes. The href comes from the answer and
+// only when it is a page of this app (one leading /); nothing is parsed as
+// HTML.
+(function () {
+  var MAX = 200;
+  function rank(kind, ref) {
+    if (kind !== "branch") { return 0; }
+    return /[\/\-0-9]/.test(ref) ? 1 : 2;
+  }
+  function safeHref(h) {
+    return typeof h === "string" && /^\/(?!\/)/.test(h) && !/[\\\u0000-\u001f\u007f-\u009f]/.test(h);
+  }
+  // held is whether el sits in a part the busy rule holds (a live part the
+  // owner is using, or a panel with unsent text): its names are left for
+  // the next settle, never rewritten under the owner.
+  function held(el) {
+    var part = el.closest("[data-live]") || el.closest("[data-tab-panel]");
+    return !!part && ((window.vqBusy && window.vqBusy(part)) || window.vqEditing(part));
+  }
+  function resolveGitLinks() {
+    var root = document.querySelector("[data-git-links]");
+    if (!root || !window.fetch) { return; }
+    var url = root.getAttribute("data-git-links");
+    var spans = Array.prototype.slice.call(root.querySelectorAll("span[data-git]:not([data-git-done]):not([data-git-asked])")).filter(function (el) { return !held(el); });
+    if (!url || spans.length === 0) { return; }
+    var order = spans.map(function (el, i) {
+      var kind = el.getAttribute("data-git");
+      var ref = el.getAttribute("data-git-ref") || "";
+      return { el: el, i: i, key: kind + ":" + ref, r: rank(kind, ref) };
+    });
+    order.sort(function (a, b) { return a.r - b.r || a.i - b.i; });
+    var keys = [];
+    var seen = {};
+    var asked = [];
+    order.forEach(function (o) {
+      if (!seen[o.key]) {
+        if (keys.length >= MAX) { return; }
+        seen[o.key] = true;
+        keys.push(o.key);
+      }
+      asked.push(o);
+    });
+    var params = new URLSearchParams();
+    keys.forEach(function (k) { params.append("q", k); });
+    asked.forEach(function (o) { o.el.setAttribute("data-git-asked", ""); });
+    fetch(url + "?" + params.toString(), { credentials: "same-origin" })
+      .then(function (r) {
+        // Anything but a JSON answer (a redirect to a page) is final: the
+        // spans stay marked, so later swaps don't ask again.
+        var json = r.ok && /json/.test(r.headers.get("Content-Type") || "");
+        return json ? r.json() : null;
+      })
+      .then(function (answer) {
+        var links = answer && answer.links;
+        asked.forEach(function (o) {
+          var el = o.el;
+          if (!el.isConnected) { return; }
+          if (held(el)) { el.removeAttribute("data-git-asked"); return; }
+          var hit = links && Object.prototype.hasOwnProperty.call(links, o.key) ? links[o.key] : null;
+          if (hit && safeHref(hit.href)) {
+            var a = document.createElement("a");
+            a.setAttribute("href", hit.href);
+            if (typeof hit.title === "string") { a.setAttribute("title", hit.title); }
+            while (el.firstChild) { a.appendChild(el.firstChild); }
+            el.replaceWith(a);
+          } else {
+            el.setAttribute("data-git-done", "");
+          }
+        });
+      })
+      .catch(function () { // the network failed: ask again at the next swap
+        asked.forEach(function (o) { o.el.removeAttribute("data-git-asked"); });
+      });
+  }
+  document.addEventListener("DOMContentLoaded", resolveGitLinks);
+  if (document.readyState !== "loading") { resolveGitLinks(); }
+  document.addEventListener("htmx:afterSettle", resolveGitLinks);
 })();

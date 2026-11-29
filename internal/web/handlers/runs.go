@@ -16,7 +16,6 @@ import (
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/db/gen"
 	"github.com/stazelabs/vaquero/internal/gitread"
-	"github.com/stazelabs/vaquero/internal/markdown"
 	"github.com/stazelabs/vaquero/internal/runs"
 	"github.com/stazelabs/vaquero/internal/timefmt"
 	"github.com/stazelabs/vaquero/internal/units"
@@ -240,7 +239,7 @@ func runFromURL(w http.ResponseWriter, r *http.Request, d Deps) (gen.Project, ge
 // runHead is the header for run: its state is the database's, or git's
 // when withGit (view is then Load's).
 func runHead(ctx context.Context, d Deps, p gen.Project, run gen.Run, withGit bool) (templates.RunHeadView, runs.View, error) {
-	h := templates.RunHeadView{Project: p, Name: run.Name, Branch: run.Branch}
+	h := templates.RunHeadView{Project: p, Name: run.Name, Branch: run.Branch, BranchHref: branchURL(p.Key, run.Branch)}
 	u, err := d.R.GetActor(ctx, run.CreatedBy)
 	if err != nil {
 		return h, runs.View{}, err
@@ -322,11 +321,16 @@ func RunPage(d Deps) http.HandlerFunc {
 			serverError(w, r, d, err)
 			return
 		}
-		if v.Cards, v.Approvals, err = runApprovals(ctx, d, p, run); err != nil {
+		lk := newLinkSet(d, false)
+		if v.Cards, v.Approvals, err = runApprovals(ctx, d, p, run, lk); err != nil {
 			serverError(w, r, d, err)
 			return
 		}
-		if v.Work, v.WorkMore, err = runWorkLog(ctx, d, run); err != nil {
+		if v.Work, v.WorkMore, err = runWorkLog(ctx, d, p, run, lk); err != nil {
+			serverError(w, r, d, err)
+			return
+		}
+		if _, err = lk.finish(ctx); err != nil {
 			serverError(w, r, d, err)
 			return
 		}
@@ -380,7 +384,7 @@ func runTicketRows(ctx context.Context, d Deps, p gen.Project, run gen.Run, view
 // runApprovals are the merge and release approvals naming the run: open
 // and held ones as decision cards, answered ones as lines with their
 // pinned head or tag.
-func runApprovals(ctx context.Context, d Deps, p gen.Project, run gen.Run) ([]templates.DecisionCardView, []templates.RunApproval, error) {
+func runApprovals(ctx context.Context, d Deps, p gen.Project, run gen.Run, lk *linkSet) ([]templates.DecisionCardView, []templates.RunApproval, error) {
 	decs, err := d.R.ListRunDecisions(ctx, gen.ListRunDecisionsParams{ProjectID: p.ID, Name: run.Name})
 	if err != nil {
 		return nil, nil, err
@@ -417,13 +421,13 @@ func runApprovals(ctx context.Context, d Deps, p gen.Project, run gen.Run) ([]te
 	if len(cards) == 0 {
 		return nil, lines, nil
 	}
-	cs, err := decisionCards(ctx, d, cards, "/p/"+p.Key+"/runs/"+run.Name)
+	cs, err := decisionCardsWith(ctx, d, cards, "/p/"+p.Key+"/runs/"+run.Name, lk)
 	return cs, lines, err
 }
 
 // runWorkLog is every ticket's entries together, newest first, with
 // consecutive entries on one ticket by one author folded into one group.
-func runWorkLog(ctx context.Context, d Deps, run gen.Run) ([]templates.RunWorkGroup, bool, error) {
+func runWorkLog(ctx context.Context, d Deps, p gen.Project, run gen.Run, lk *linkSet) ([]templates.RunWorkGroup, bool, error) {
 	rows, err := d.R.ListRunWorkLog(ctx, gen.ListRunWorkLogParams{RunID: run.ID, Max: maxRunWorkLog + 1})
 	if err != nil {
 		return nil, false, err
@@ -432,19 +436,28 @@ func runWorkLog(ctx context.Context, d Deps, run gen.Run) ([]templates.RunWorkGr
 	rows = rows[:min(len(rows), maxRunWorkLog)]
 	var out []templates.RunWorkGroup
 	now := d.Now()
+	var bodies []string
 	for _, w := range rows {
 		at, _ := timefmt.Parse(w.At)
 		author := maker(w.AuthorName, w.AuthorDisplayName)
 		e := templates.WorkLogRow{
 			ID: w.ID, Author: author, AuthorID: w.ActorID, Ago: timefmt.Ago(at, now, nil),
-			First: board.FirstLine(w.Body, workLogFirst), Body: markdown.Render(w.Body),
+			First: board.FirstLine(w.Body, workLogFirst), AuthorHref: templates.ActorHref(ctx, p.Key, w.ActorID),
 		}
+		bodies = append(bodies, w.Body)
 		key := core.TicketKey{Project: w.ProjectKey, Number: w.TicketNumber}.String()
 		if n := len(out); n > 0 && out[n-1].AuthorID == w.ActorID && out[n-1].Key == key {
 			out[n-1].Entries = append(out[n-1].Entries, e)
 			continue
 		}
 		out = append(out, templates.RunWorkGroup{Key: key, Author: author, AuthorID: w.ActorID, Ago: e.Ago, Entries: []templates.WorkLogRow{e}})
+	}
+	i := 0
+	for g := range out {
+		for e := range out[g].Entries {
+			lk.md(bodies[i], &out[g].Entries[e].Body)
+			i++
+		}
 	}
 	return out, more, nil
 }

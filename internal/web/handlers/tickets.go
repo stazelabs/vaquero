@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -237,7 +238,10 @@ func ticketPage(w http.ResponseWriter, r *http.Request, d Deps, t gen.Ticket, p 
 func ticketView(r *http.Request, d Deps, t gen.Ticket, p gen.Project) (templates.TicketView, error) {
 	ctx := r.Context()
 	now := d.Now()
-	v := templates.TicketView{Project: p, Ticket: t, Key: ticketKey(p, t.Number), Body: markdown.Render(t.Body), LinkKind: "blocks"}
+	v := templates.TicketView{Project: p, Ticket: t, Key: ticketKey(p, t.Number), LinkKind: "blocks"}
+	v.GitLinks = gitSpans(d, p)
+	lk := newLinkSet(d, v.GitLinks)
+	lk.md(t.Body, &v.Body)
 	switch r.URL.Query().Get("edit") {
 	case "title":
 		v.Edit = "title"
@@ -323,11 +327,11 @@ func ticketView(r *http.Request, d Deps, t gen.Ticket, p gen.Project) (templates
 		v.References = append(v.References, refRow(p, x))
 	}
 	v.RefCount = len(v.References)
-	if err := workLogView(ctx, d, t.ID, now, &v); err != nil {
+	if err := workLogView(ctx, d, t.ID, now, &v, lk); err != nil {
 		return v, err
 	}
 	v.Commits = commitsView(d, p, v.Key)
-	if v.Comments, err = commentRows(ctx, d, t.ID, r.URL.Query().Get("edit"), now); err != nil {
+	if v.Comments, err = commentRows(ctx, d, t.ID, r.URL.Query().Get("edit"), now, lk); err != nil {
 		return v, err
 	}
 	atts, err := d.R.ListTicketAttachments(ctx, t.ID)
@@ -342,7 +346,7 @@ func ticketView(r *http.Request, d Deps, t gen.Ticket, p gen.Project) (templates
 			Image: api.IsInlineType(a.ContentType), Thumb: thumbURL(a.ID),
 		})
 	}
-	if v.Plan, err = planView(r, d, t.ID, now); err != nil {
+	if v.Plan, err = planView(r, d, t.ID, now, lk); err != nil {
 		return v, err
 	}
 	var asked *gen.Decision
@@ -365,7 +369,7 @@ func ticketView(r *http.Request, d Deps, t gen.Ticket, p gen.Project) (templates
 		if v.Readiness != nil {
 			goID = v.Readiness.GoID
 		}
-		if v.Decisions, err = ticketDecisionCards(ctx, d, t, asked, goID, v.Key); err != nil {
+		if v.Decisions, err = ticketDecisionCards(ctx, d, t, asked, goID, v.Key, lk); err != nil {
 			return v, err
 		}
 	}
@@ -384,6 +388,29 @@ func ticketView(r *http.Request, d Deps, t gen.Ticket, p gen.Project) (templates
 	}
 	if err := resolveLinkTargets(ctx, d, v.Events); err != nil {
 		return v, err
+	}
+	for i := range v.Events {
+		v.Events[i].ActorHref = templates.ActorHref(ctx, p.Key, v.Events[i].ActorID)
+		for _, s := range templates.EventFound(v.Events[i]) {
+			lk.text(s)
+		}
+	}
+	links, err := lk.finish(ctx)
+	if err != nil {
+		return v, err
+	}
+	// A line on a ticket's own page doesn't link the ticket to itself.
+	// Its old keys resolve to the same page, so every entry whose target is
+	// this ticket goes, not only the key now.
+	evLinks := links
+	own := "/t/" + v.Key
+	evLinks.Tickets = maps.Clone(links.Tickets)
+	maps.DeleteFunc(evLinks.Tickets, func(_ string, t markdown.Target) bool { return t.Href == own })
+	for i := range v.Events {
+		v.Events[i].Links = evLinks
+	}
+	for i := range v.WorkLog {
+		v.WorkLog[i].AuthorHref = templates.ActorHref(ctx, p.Key, v.WorkLog[i].AuthorID)
 	}
 	// History's count is its lines as shown, folded runs counting once.
 	v.Events = templates.FoldWorkLog(templates.FoldReorders(v.Events))
@@ -439,7 +466,7 @@ const workLogFirst = 120
 
 // workLogView reads the ticket's newest work log entries (VAQ-182) and
 // their count into v.
-func workLogView(ctx context.Context, d Deps, ticketID string, now time.Time, v *templates.TicketView) error {
+func workLogView(ctx context.Context, d Deps, ticketID string, now time.Time, v *templates.TicketView, lk *linkSet) error {
 	n, err := d.R.CountWorkLog(ctx, ticketID)
 	if err != nil {
 		return err
@@ -452,12 +479,17 @@ func workLogView(ctx context.Context, d Deps, ticketID string, now time.Time, v 
 	if err != nil {
 		return err
 	}
+	var bodies []string
 	for _, w := range rows {
 		at, _ := timefmt.Parse(w.At)
 		v.WorkLog = append(v.WorkLog, templates.WorkLogRow{
 			ID: w.ID, Author: core.ActorName(gen.Actor{Name: w.AuthorName, DisplayName: w.AuthorDisplayName}), AuthorID: w.ActorID,
-			Ago: timefmt.Ago(at, now, nil), First: board.FirstLine(w.Body, workLogFirst), Body: markdown.Render(w.Body),
+			Ago: timefmt.Ago(at, now, nil), First: board.FirstLine(w.Body, workLogFirst),
 		})
+		bodies = append(bodies, w.Body)
+	}
+	for i := range v.WorkLog {
+		lk.md(bodies[i], &v.WorkLog[i].Body)
 	}
 	if len(v.WorkLog) > 0 {
 		v.LatestWork = &v.WorkLog[0]
@@ -466,7 +498,7 @@ func workLogView(ctx context.Context, d Deps, ticketID string, now time.Time, v 
 }
 
 // planView is the ticket's plan for its page, nil when it has none.
-func planView(r *http.Request, d Deps, ticketID string, now time.Time) (*templates.PlanView, error) {
+func planView(r *http.Request, d Deps, ticketID string, now time.Time, lk *linkSet) (*templates.PlanView, error) {
 	ctx := r.Context()
 	pl, err := d.R.GetTicketPlan(ctx, ticketID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -476,7 +508,8 @@ func planView(r *http.Request, d Deps, ticketID string, now time.Time) (*templat
 		return nil, err
 	}
 	at, _ := timefmt.Parse(pl.UpdatedAt)
-	v := &templates.PlanView{Body: markdown.Render(pl.Body), Revision: pl.Revision, By: pl.UpdatedByName, Ago: timefmt.Ago(at, now, nil)}
+	v := &templates.PlanView{Revision: pl.Revision, By: pl.UpdatedByName, Ago: timefmt.Ago(at, now, nil)}
+	lk.md(pl.Body, &v.Body)
 	if pl.Revision > 1 {
 		prev, err := d.R.GetPlanRevision(ctx, gen.GetPlanRevisionParams{PlanID: pl.ID, Revision: pl.Revision - 1})
 		if err != nil {
@@ -543,7 +576,7 @@ func CommentCreate(d Deps) http.HandlerFunc {
 
 // commentRows are the ticket's comments as the thread shows them; editing
 // names the one whose edit form is open, when it is the person's own.
-func commentRows(ctx context.Context, d Deps, ticketID, editing string, now time.Time) ([]templates.CommentRow, error) {
+func commentRows(ctx context.Context, d Deps, ticketID, editing string, now time.Time, lk *linkSet) ([]templates.CommentRow, error) {
 	comments, err := d.R.ListComments(ctx, ticketID)
 	if err != nil {
 		return nil, err
@@ -552,23 +585,30 @@ func commentRows(ctx context.Context, d Deps, ticketID, editing string, now time
 	for _, c := range comments {
 		at, _ := timefmt.Parse(c.CreatedAt)
 		out = append(out, templates.CommentRow{
-			ID: c.ID, Author: c.AuthorName, AuthorID: c.AuthorID, Raw: c.Body, Body: markdown.Render(c.Body),
+			ID: c.ID, Author: c.AuthorName, AuthorID: c.AuthorID, Raw: c.Body,
 			Ago: timefmt.Ago(at, now, nil), Mine: c.AuthorID == d.Actor.ID,
 			Editing: c.ID == editing && c.AuthorID == d.Actor.ID, Edited: c.UpdatedAt != c.CreatedAt,
 		})
+	}
+	for i := range out {
+		lk.md(comments[i].Body, &out[i].Body)
 	}
 	return out, nil
 }
 
 // commentRow is the one comment id of the ticket's thread, ok false when
 // it isn't there (deleted, or another ticket's).
-func commentRow(ctx context.Context, d Deps, ticketID, id string, editing bool, now time.Time) (templates.CommentRow, bool, error) {
+func commentRow(ctx context.Context, d Deps, git bool, ticketID, id string, editing bool, now time.Time) (templates.CommentRow, bool, error) {
 	edit := ""
 	if editing {
 		edit = id
 	}
-	rows, err := commentRows(ctx, d, ticketID, edit, now)
+	lk := newLinkSet(d, git)
+	rows, err := commentRows(ctx, d, ticketID, edit, now, lk)
 	if err != nil {
+		return templates.CommentRow{}, false, err
+	}
+	if _, err := lk.finish(ctx); err != nil {
 		return templates.CommentRow{}, false, err
 	}
 	for _, c := range rows {
@@ -590,7 +630,7 @@ func CommentEditForm(d Deps) http.HandlerFunc {
 		}
 		key := ticketKey(p, t.Number)
 		hx := r.Header.Get("HX-Request") == "true"
-		c, found, err := commentRow(r.Context(), d, t.ID, chi.URLParam(r, "id"), true, d.Now())
+		c, found, err := commentRow(r.Context(), d, gitSpans(d, p), t.ID, chi.URLParam(r, "id"), true, d.Now())
 		switch {
 		case err != nil:
 			serverError(w, r, d, err)
@@ -632,11 +672,11 @@ func commentAction(d Deps, okMsg string, answer bool, fn func(r *http.Request, c
 		var inv *core.Invalid
 		switch {
 		case err == nil && hx:
-			commentPart(w, r, d, t.ID, key, id, false, "")
+			commentPart(w, r, d, gitSpans(d, p), t.ID, key, id, false, "")
 		case err == nil:
 			redirectWithFlash(w, r, flash.Success, okMsg, to)
 		case errors.As(err, &inv) && hx:
-			commentPart(w, r, d, t.ID, key, id, true, inv.Error())
+			commentPart(w, r, d, gitSpans(d, p), t.ID, key, id, true, inv.Error())
 		case errors.As(err, &inv):
 			redirectWithFlash(w, r, flash.Error, inv.Error(), to+"?edit="+id)
 		default:
@@ -647,8 +687,8 @@ func commentAction(d Deps, okMsg string, answer bool, fn func(r *http.Request, c
 
 // commentPart answers one comment in place: as it is now, or (refused,
 // with msg) its form again holding what was typed.
-func commentPart(w http.ResponseWriter, r *http.Request, d Deps, ticketID, key, id string, editing bool, msg string) {
-	row, found, err := commentRow(r.Context(), d, ticketID, id, editing, d.Now())
+func commentPart(w http.ResponseWriter, r *http.Request, d Deps, git bool, ticketID, key, id string, editing bool, msg string) {
+	row, found, err := commentRow(r.Context(), d, git, ticketID, id, editing, d.Now())
 	if err == nil && !found {
 		err = errors.New("comment " + id + " gone after its edit")
 	}
@@ -876,3 +916,8 @@ func LinkTargets(d Deps) http.HandlerFunc {
 		render(w, r, d, http.StatusOK, templates.LinkTargetOptions(opts))
 	}
 }
+
+// gitSpans is whether the ticket page draws git names as spans for the
+// route after it to resolve (AA-R4): the project has a repo path and git
+// can be used. It runs no git.
+func gitSpans(d Deps, p gen.Project) bool { return p.RepoPath != "" && gitMissing(d) == "" }

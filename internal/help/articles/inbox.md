@@ -18,7 +18,7 @@ With the [agent workflow](/help/agent-workflow) on, an answer that moves somethi
 
 The same cards appear on a ticket's page, under Decisions above the comments, for every open decision that names the ticket; they answer in place the same way, and the ticket's readiness follows the answer.
 
-A link to a decision, `/decisions/ID`, opens the inbox at its card (in Decide, or in On hold once held); `vaquero decision show` prints that link while the decision waits.
+A link to a decision, `/decisions/ID`, opens the inbox at its card (in Decide, or in On hold once held); `vaquero decision show` prints that link while the decision waits. Once the decision is answered or withdrawn, the link opens Activity at its answer instead, filtered to its first ticket. A decision id written in a ticket's text links the same way.
 
 A merge approval's card names its run and the commit the run's branch was at when it was asked, "run-w · at 1a2b3c4", linking the run page.
 

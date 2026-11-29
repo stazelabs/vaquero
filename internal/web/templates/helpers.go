@@ -1,10 +1,41 @@
 // Package templates holds the templ components. Colours come only from the
 // theme tokens in static/css/input.css.
+//
+// The look is held by tests, not review: theme_test.go's TestThemeTokens
+// (contrast), TestNoShadowsOrBigRadii (no shadows but the sidebar's inset
+// current mark, no radius over rounded-md, no type over text-lg, in the
+// templates, their Go files and app.js) and TestWallTokensOnlyInWall (the
+// wall tokens only in Live's wall variant: wallSection, the wall* helpers,
+// WallShell); focus_ring_test.go's TestFocusOutlineHasARing. Only
+// logo.templ (the hat, inline in theme tokens) and icon.templ (Lucide
+// glyphs through internal/web/icons) draw an <svg>.
+//
+// By file: layout.templ (Shell, ShellWith, WallShell, the toast templates,
+// the confirm dialog, the footer), sidebar.templ and nav.go (the sidebar,
+// its place and lazy reads), now.templ and now.go (the Now group; absent
+// with no live session, so every page renders as before), components.templ
+// (fields, selects, the Markdown help link, projectMark), helpers.go
+// (class recipes), labels.go (category and priority labels and icons),
+// avatar.templ and faces.go (actors' faces), projecticon.templ,
+// projects.templ (the projects page), settings.templ (project settings),
+// gitviews.templ (the branch, release and commit views), focus.templ and
+// focus.go, board.templ and board.go (board, list, cards), filters.templ
+// and filters.go (the filter bar), tickets.templ and ticketpage.go (the
+// ticket page: head, field bar, tabs), strip.templ (the lifecycle strip),
+// workthis.templ and workthis.go, inbox.templ and inbox.go (decision
+// cards), mywork.templ, runs.templ, files.templ (the file view, commits),
+// docs.templ, activity.templ, activity.go and activity_view.go (Activity,
+// event sentences, folding), stream.go (Live's folded stream), live.templ
+// and live_view.go (Live and wall mode), diff.go (LineDiff), search.templ,
+// help.templ, profile.templ, admin.templ, about.templ, errors.templ, and
+// eventseq.go (WithEventSeq, the body's data-event-seq).
 package templates
 
 import (
 	"net/url"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/a-h/templ"
@@ -358,4 +389,27 @@ func pageName(title string) string {
 		return "Vaquero"
 	}
 	return title
+}
+
+// tierNames are the tier map form's four tiers, in the order of core.Tiers.
+var tierNames = []string{"design", "light", "standard", "heavy"}
+
+// tierTitle is a tier's name as a label.
+func tierTitle(tier string) string {
+	return strings.ToUpper(tier[:1]) + tier[1:]
+}
+
+// tierFormRows is the form's rows: the given ones, then a blank one to add
+// a harness with.
+func tierFormRows(rows []TierRow) []TierRow {
+	return append(slices.Clone(rows), TierRow{})
+}
+
+// tierRowLabel is a row's harness box label: "Add a harness" for a row with
+// nothing in it, else "Harness".
+func tierRowLabel(r TierRow) string {
+	if r == (TierRow{}) {
+		return "Add a harness"
+	}
+	return "Harness"
 }

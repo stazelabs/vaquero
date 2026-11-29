@@ -120,6 +120,32 @@ func (q *Queries) GetRun(ctx context.Context, id string) (Run, error) {
 	return i, err
 }
 
+const getRunByBranch = `-- name: GetRunByBranch :one
+SELECT id, project_id, name, branch, created_by, created_at, merged_head FROM runs WHERE project_id = ? AND branch = ? ORDER BY created_at DESC, id DESC LIMIT 1
+`
+
+type GetRunByBranchParams struct {
+	ProjectID string
+	Branch    string
+}
+
+// The newest run of a project on a branch (branches are shared only by merged
+// runs: two unmerged runs never share one).
+func (q *Queries) GetRunByBranch(ctx context.Context, arg GetRunByBranchParams) (Run, error) {
+	row := q.db.QueryRowContext(ctx, getRunByBranch, arg.ProjectID, arg.Branch)
+	var i Run
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Name,
+		&i.Branch,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.MergedHead,
+	)
+	return i, err
+}
+
 const getRunByName = `-- name: GetRunByName :one
 SELECT id, project_id, name, branch, created_by, created_at, merged_head FROM runs WHERE project_id = ? AND name = ?
 `

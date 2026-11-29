@@ -527,6 +527,41 @@ func (q *Queries) ListDecisionApprovals(ctx context.Context, ids []string) ([]Li
 	return items, nil
 }
 
+const listDecisionIDs = `-- name: ListDecisionIDs :many
+SELECT id, kind, question FROM decisions WHERE id IN (SELECT value FROM json_each(?1))
+`
+
+type ListDecisionIDsRow struct {
+	ID       string
+	Kind     string
+	Question string
+}
+
+// The decisions of some ids (a JSON array), for the links a page draws
+// (VAQ-226): the id, its kind and its question.
+func (q *Queries) ListDecisionIDs(ctx context.Context, ids interface{}) ([]ListDecisionIDsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDecisionIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDecisionIDsRow{}
+	for rows.Next() {
+		var i ListDecisionIDsRow
+		if err := rows.Scan(&i.ID, &i.Kind, &i.Question); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDecisionTicketIDs = `-- name: ListDecisionTicketIDs :many
 SELECT ticket_id FROM decision_tickets WHERE decision_id = ? ORDER BY ticket_id
 `

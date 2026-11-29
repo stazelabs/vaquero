@@ -34,3 +34,11 @@ func SetDocsLimit(n int) (restore func()) {
 	docsLimit = n
 	return func() { docsLimit = old }
 }
+
+// SetViewLimit shortens FileStats' and Tags' output cap, returning what to
+// restore.
+func SetViewLimit(n int) (restore func()) {
+	old := viewLimit
+	viewLimit = n
+	return func() { viewLimit = old }
+}

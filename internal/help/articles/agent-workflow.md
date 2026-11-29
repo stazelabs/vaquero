@@ -10,7 +10,7 @@ Only you, the owner, turn the workflow on or off and change the [tier map](#the-
 
 ## Turning it on
 
-With the workflow on, the Workflow section of the settings page offers to add two backlog statuses, Needs decision and Needs design, if the project lacks them. The workflow parks tickets there: one waiting on an answer from you, one that needs a spec or a plan first. Each is added at the end of the backlog category, as any new status is.
+With the workflow on, the Workflow page of the project's settings (`/p/{key}/settings/workflow`) offers to add two backlog statuses, Needs decision and Needs design, if the project lacks them. The workflow parks tickets there: one waiting on an answer from you, one that needs a spec or a plan first. Each is added at the end of the backlog category, as any new status is.
 
 ## Execution tiers
 
@@ -25,7 +25,7 @@ With the workflow on, set it from the Tier chip on the ticket's field bar (its m
 
 ## The tier map
 
-The tier map names the model that works each tier, for each harness (the agent program doing the work). It is JSON: harness, then tier, then model.
+The tier map names the model that works each tier, for each harness (the agent program doing the work): harness, then tier, then model. Over the API it is JSON:
 
 ```json
 {
@@ -33,7 +33,7 @@ The tier map names the model that works each tier, for each harness (the agent p
 }
 ```
 
-Vaquero ships a default map, and settings shows the map in use. A map holds at most 20 harnesses. Edit it there and save, or send `"tier_map"` in `PATCH /api/v1/projects/{key}`. Empty the box (or send `null`) to go back to the default. The design tier normally takes the heavy model.
+Vaquero ships a default map, and the project's Workflow settings page shows the map in use as a form: a group for each harness with its name and a model for Design, Light, Standard and Heavy, and a blank group, "Add a harness", to add another. A tier left empty has no model for that harness; each harness needs at least one. Save workflow saves the map with the switch above it, and turning the workflow off keeps the map. Remove, beside a harness, asks first and then drops it. Use the defaults stores the shipped map again. A harness named twice, a model with no harness and a harness with no model are refused under their group, with what you typed kept, and a map holds at most 20 harnesses. Over the API, send `"tier_map"` in `PATCH /api/v1/projects/{key}`, or `null` for the default. The design tier normally takes the heavy model.
 
 ## Plans
 

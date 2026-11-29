@@ -246,6 +246,7 @@ func APITickets(d Deps) http.HandlerFunc {
 		// The API takes milestone and assignee by name; the board filter
 		// wants ids.
 		f := board.ParseFilter(q)
+		f.Status = "" // the web list takes a status id; the API's ?status= is a name, filtered below
 		n := &names{ctx: r.Context(), d: d, p: p, fields: map[string]string{}}
 		if f.Milestone != "" && f.Milestone != "none" {
 			f.Milestone = n.milestone(f.Milestone)

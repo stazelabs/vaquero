@@ -147,11 +147,22 @@ type CommitsView struct {
 	Added, Removed  int
 	Files           []CommitFile
 	Released        string
+	ReleasedHref    string
+	Branches        []BranchLine
+}
+
+// BranchLine is a branch of the ticket with its commits not on main,
+// linking the branch view.
+type BranchLine struct {
+	Name, Href string
+	Count      int
+	More       bool // Count is the cap: there are more
+	Main       string
 }
 
 // CommitRow is one commit in the list.
 type CommitRow struct {
-	Short, Subject, Author, Ago string
+	Short, Hash, Href, Subject, Author, Ago string
 }
 
 // CommitFile is a file the commits touched, linking to the file view.
@@ -175,6 +186,7 @@ templ CommitsSection(v CommitsView) {
 				<p class="mt-2 text-sm text-muted">{ v.Problem }</p>
 			} else if len(v.Commits) == 0 {
 				<p class="mt-2 text-sm text-muted">No commits mention { v.Key } on main.</p>
+				@branchLines(v.Branches)
 			} else {
 				<p data-diffstat class="mt-2 flex flex-wrap items-center gap-x-2 text-sm text-muted">
 					<span class="font-mono text-ink">+{ strconv.Itoa(v.Added) }</span>
@@ -182,18 +194,27 @@ templ CommitsSection(v CommitsView) {
 					<span>in { filesWord(len(v.Files)) }</span>
 					if v.Released != "" {
 						<span aria-hidden="true">·</span>
-						<span>{ "Released in " + v.Released }</span>
+						if v.ReleasedHref != "" {
+							<span>Released in <a href={ templ.SafeURL(v.ReleasedHref) } class="hover:text-accent">{ v.Released }</a></span>
+						} else {
+							<span>{ "Released in " + v.Released }</span>
+						}
 					}
 				</p>
 				<ul class="mt-2 space-y-1">
 					for _, c := range v.Commits {
-						<li class="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm">
-							<span class="font-mono text-xs text-muted">{ c.Short }</span>
+						<li data-commit-row class="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm">
+							if c.Href != "" {
+								<a href={ templ.SafeURL(c.Href) } class="font-mono text-xs text-muted hover:text-accent">{ c.Short }</a>
+							} else {
+								<span class="font-mono text-xs text-muted">{ c.Short }</span>
+							}
 							<span class="min-w-0 wrap-anywhere text-ink">{ c.Subject }</span>
 							<span class="text-xs text-muted">{ c.Author } · { c.Ago }</span>
 						</li>
 					}
 				</ul>
+				@branchLines(v.Branches)
 				<details class="mt-2 text-sm">
 					<summary class="cursor-pointer text-muted hover:text-accent">Files</summary>
 					<ul class="mt-1 space-y-1">
@@ -206,6 +227,19 @@ templ CommitsSection(v CommitsView) {
 				</details>
 			}
 		</section>
+	}
+}
+
+// branchLines are the ticket's branches, each linking its view.
+templ branchLines(bs []BranchLine) {
+	if len(bs) > 0 {
+		<ul data-commit-branches class="mt-2 space-y-1">
+			for _, b := range bs {
+				<li class="min-w-0 text-sm">
+					<a href={ templ.SafeURL(b.Href) } class="hover:text-accent">{ "Branch " + b.Name + " · " + commitsNotOnMore(b.Count, b.More, b.Main) }</a>
+				</li>
+			}
+		</ul>
 	}
 }
 

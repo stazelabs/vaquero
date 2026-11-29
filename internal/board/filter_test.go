@@ -85,3 +85,19 @@ func TestParseFilterCategory(t *testing.T) {
 		}
 	}
 }
+
+// TestFilterStatus: a status id is parsed, kept by With and Query, and
+// cleared like any other key.
+func TestFilterStatus(t *testing.T) {
+	q, _ := url.ParseQuery("status=01ABC")
+	f := board.ParseFilter(q)
+	if f.Status != "01ABC" || f.Query().Get("status") != "01ABC" || !f.Active() {
+		t.Fatalf("%+v %v", f, f.Query())
+	}
+	if g := f.With("tag", "ui"); g.Status != "01ABC" || g.Tag != "ui" {
+		t.Fatalf("With dropped it: %+v", g)
+	}
+	if g := f.With("status", ""); g.Status != "" || g.Active() {
+		t.Fatalf("not cleared: %+v", g)
+	}
+}

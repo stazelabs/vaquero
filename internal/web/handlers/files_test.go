@@ -145,7 +145,7 @@ func TestTicketCommitsHostileTag(t *testing.T) {
 		t.Fatalf("api: %q %s", tc.Released, r.Body)
 	}
 	frag := c.Get("/t/VAQ-1/commits").Body
-	contains(t, frag, "Released in v92J")
+	contains(t, frag, "Released in ", ">v92J</a>")
 	if strings.ContainsRune(frag, '\u009b') {
 		t.Fatalf("page: %s", frag)
 	}
@@ -188,7 +188,7 @@ func TestTicketCommits(t *testing.T) {
 	// The ticket page reads its commits as a fragment of its own.
 	contains(t, c.Get("/t/VAQ-1").Body, `hx-get="/t/VAQ-1/commits"`, `id="commits"`)
 	frag := c.Get("/t/VAQ-1/commits").Body
-	contains(t, frag, "Finish the board (VAQ-1)", "Start the board (VAQ-1)", repo.Rev("main")[:7], "Released in v0.2.0", "+3", "1 file",
+	contains(t, frag, "Finish the board (VAQ-1)", "Start the board (VAQ-1)", repo.Rev("main")[:7], "Released in ", ">v0.2.0</a>", "+3", "1 file",
 		`href="/p/VAQ/files/a.go"`)
 	lacks(t, frag, "Not merged", "Another ticket")
 	contains(t, c.Get("/t/VAQ-2/commits").Body, "No commits mention VAQ-2 on main.")
