@@ -35,7 +35,9 @@ var (
 // head and gitread.RefStamp (tags, remote branches): paths on main, commits
 // that exist and the tags. While those are unchanged a repeat costs the
 // repo's open and one rev-parse. Commits that don't exist and branches are
-// never kept (neither is covered by the stamp). Nil keeps nothing.
+// never kept (neither is covered by the stamp). A loose tag made or deleted
+// in a subdirectory of refs/tags (release/v2) doesn't move the stamp, so it
+// can read stale until main moves. Nil keeps nothing.
 type GitLinksCache struct {
 	mu sync.Mutex
 	m  map[string]*gitLinksEntry

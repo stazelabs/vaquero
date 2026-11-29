@@ -2244,11 +2244,18 @@ document.addEventListener("change", function (ev) {
   function safeHref(h) {
     return typeof h === "string" && /^\/(?!\/)/.test(h) && !/[\\\u0000-\u001f\u007f-\u009f]/.test(h);
   }
+  // held is whether el sits in a part the busy rule holds (a live part the
+  // owner is using, or a panel with unsent text): its names are left for
+  // the next settle, never rewritten under the owner.
+  function held(el) {
+    var part = el.closest("[data-live]") || el.closest("[data-tab-panel]");
+    return !!part && ((window.vqBusy && window.vqBusy(part)) || window.vqEditing(part));
+  }
   function resolveGitLinks() {
     var root = document.querySelector("[data-git-links]");
     if (!root || !window.fetch) { return; }
     var url = root.getAttribute("data-git-links");
-    var spans = Array.prototype.slice.call(root.querySelectorAll("span[data-git]:not([data-git-done]):not([data-git-asked])"));
+    var spans = Array.prototype.slice.call(root.querySelectorAll("span[data-git]:not([data-git-done]):not([data-git-asked])")).filter(function (el) { return !held(el); });
     if (!url || spans.length === 0) { return; }
     var order = spans.map(function (el, i) {
       var kind = el.getAttribute("data-git");
@@ -2271,12 +2278,18 @@ document.addEventListener("change", function (ev) {
     keys.forEach(function (k) { params.append("q", k); });
     asked.forEach(function (o) { o.el.setAttribute("data-git-asked", ""); });
     fetch(url + "?" + params.toString(), { credentials: "same-origin" })
-      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (r) {
+        // Anything but a JSON answer (a redirect to a page) is final: the
+        // spans stay marked, so later swaps don't ask again.
+        var json = r.ok && /json/.test(r.headers.get("Content-Type") || "");
+        return json ? r.json() : null;
+      })
       .then(function (answer) {
         var links = answer && answer.links;
         asked.forEach(function (o) {
           var el = o.el;
           if (!el.isConnected) { return; }
+          if (held(el)) { el.removeAttribute("data-git-asked"); return; }
           var hit = links && Object.prototype.hasOwnProperty.call(links, o.key) ? links[o.key] : null;
           if (hit && safeHref(hit.href)) {
             var a = document.createElement("a");
@@ -2289,7 +2302,7 @@ document.addEventListener("change", function (ev) {
           }
         });
       })
-      .catch(function () {
+      .catch(function () { // the network failed: ask again at the next swap
         asked.forEach(function (o) { o.el.removeAttribute("data-git-asked"); });
       });
   }
