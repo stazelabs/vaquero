@@ -313,11 +313,12 @@ func viewed(rq request, view string) request {
 	return rq
 }
 
-// ticketPath is a ticket key's API path.
+// runPath is a project's run's API path.
 func runPath(project, name string) string {
 	return "/projects/" + url.PathEscape(project) + "/runs/" + url.PathEscape(name)
 }
 
+// ticketPath is a ticket key's API path.
 func ticketPath(key, rest string) string { return "/tickets/" + url.PathEscape(key) + rest }
 
 // addTools adds every tool to s.
