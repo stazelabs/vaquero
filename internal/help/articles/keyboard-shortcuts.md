@@ -22,9 +22,15 @@ order: 5
 | `n` | In the inbox, open the focused card's note |
 | `o` | In the inbox, open the focused card's ticket |
 | `y` | On a ticket's page, copy its Work this line |
+| `s` | On a ticket's page, open the Status menu |
+| `p` | On a ticket's page, open the Priority menu |
+| `a` | On a ticket's page, open the Assignee menu |
+| `m` | On a ticket's page, open the Milestone menu |
+| `l` | On a ticket's page, add tags |
+| `e` | On a ticket's page, edit the description |
 | `?` | Show these shortcuts |
-| `esc` | Close a dialog or a filter menu; on a narrow screen, close an open rail |
+| `esc` | Close a dialog, a filter menu or a ticket's field menu; on a narrow screen, close an open rail |
 
 ## When they work
 
-Shortcuts are ignored while you type in a field, so typing a `c` in a comment never opens a new ticket; `⌘K` (`Ctrl+K` on Linux) is the one exception, and takes you to the search box from anywhere. On a narrow screen it opens the sidebar first. `g f`, `g b` and `g l` go to the Focus view, board and list of the project you are looking at (from any of its views or a ticket); elsewhere they go to the projects list. In a filter menu's search box, Enter picks the first tag still shown. Enter on a focused link or button does what that link or button does. `j` and `k` move the keyboard focus itself, so Tab carries on from the card they reached, and they start from whichever card has focus.
+Shortcuts are ignored while you type in a field, so typing a `c` in a comment never opens a new ticket; `⌘K` (`Ctrl+K` on Linux) is the one exception, and takes you to the search box from anywhere. On a narrow screen it opens the sidebar first. On a ticket's page `s`, `p`, `a`, `m`, `l` and `e` open that field's menu or box, as a click on it does; typed in a box they are only letters, and `l` straight after `g` is still `g l`. `g f`, `g b` and `g l` go to the Focus view, board and list of the project you are looking at (from any of its views or a ticket); elsewhere they go to the projects list. In a filter menu's search box, Enter picks the first tag still shown. Enter on a focused link or button does what that link or button does. `j` and `k` move the keyboard focus itself, so Tab carries on from the card they reached, and they start from whichever card has focus.

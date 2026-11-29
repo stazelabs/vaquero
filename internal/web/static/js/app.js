@@ -104,11 +104,13 @@ document.addEventListener("click", function (ev) {
   }
 });
 
-// vq:toast (an HX-Trigger-After-Settle with {"message": …}) shows a plain
-// notice for an answer an htmx card can't redirect with (VAQ-222).
+// vq:toast (an HX-Trigger or HX-Trigger-After-Settle with {"message": …})
+// shows a plain notice for an answer an htmx part can't redirect with
+// (VAQ-222, a save on a ticket someone else claims), or with "error": true
+// the error toast (a stale save in place, VAQ-173).
 document.body.addEventListener("vq:toast", function (e) {
   if (e.detail && e.detail.message) {
-    window.vqToast(e.detail.message, true);
+    window.vqToast(e.detail.message, !e.detail.error);
   }
 });
 
@@ -749,6 +751,18 @@ window.vqFocusTarget = function (card) {
           return;
         }
         break;
+      // The ticket page's fields (VAQ-173, ruling V-R14): s status,
+      // p priority, a assignee, m milestone, l tags, e the description.
+      case "s":
+      case "p":
+      case "a":
+      case "m":
+      case "l":
+      case "e":
+        if (!window.vqOpenField(k)) {
+          return;
+        }
+        break;
       case "?":
         if (dialog) {
           dialog.showModal();
@@ -932,9 +946,20 @@ window.vqFocusTarget = function (card) {
         o.open = false;
       }
     });
-    var box = d.querySelector("[data-menu-search]");
+    // The search box, else a type-ahead's box (the ticket page's Parent
+    // and Tags), else a field menu's current choice or its first.
+    var box = d.querySelector("[data-menu-search]") || d.querySelector("[data-menu-focus]") ||
+      d.querySelector("[data-menu-choice][aria-current]") || d.querySelector("[data-menu-choice]");
     if (box) {
       box.focus({ preventScroll: true });
+    }
+  }, true);
+  // A menu that closes puts back what its boxes held, so Escape on a
+  // type-ahead restores it.
+  document.addEventListener("toggle", function (ev) {
+    var d = ev.target;
+    if (d.matches && d.matches("details[data-menu]") && !d.open) {
+      d.querySelectorAll("form").forEach(function (f) { f.reset(); });
     }
   }, true);
   document.addEventListener("click", function (ev) {
@@ -1450,6 +1475,139 @@ window.vqFocusTarget = function (card) {
     Promise.resolve().then(function () { return clip.writeText(link); }).then(function () {
       window.vqToast("Link copied.", true);
     }, refused);
+  });
+})();
+
+// The ticket page's edits in place (VAQ-173). The title ([data-title]):
+// a click, or Enter on it, swaps in its box ([data-title-form]); Enter
+// saves, Escape puts the title back. The description's editor is read in
+// by its Edit (htmx) and takes the focus. After a field saved in place the
+// head is swapped: focus goes back to the chip it came from.
+// vqOpenField is the keys s p a m l e (ruling V-R14): it opens that
+// field's menu or editor, and says whether there was one.
+(function () {
+  var fieldMenus = { s: "field-status", p: "field-priority", a: "field-assignee", m: "field-milestone", l: "field-add_tag" };
+  window.vqOpenField = function (k) {
+    if (!document.querySelector("[data-field-bar]")) {
+      return false;
+    }
+    if (k === "e") {
+      var tab = document.querySelector('#ticket-doc [role="tab"][data-tab="description"]');
+      if (tab && tab.getAttribute("aria-selected") !== "true") {
+        tab.click();
+      }
+      var box = document.querySelector("#ticket-desc textarea");
+      if (box) {
+        box.focus();
+        return true;
+      }
+      var edit = document.querySelector("[data-desc-edit]");
+      if (!edit) {
+        return false;
+      }
+      edit.click();
+      return true;
+    }
+    var d = document.querySelector('details[data-menu="' + fieldMenus[k] + '"]');
+    if (!d) {
+      return false;
+    }
+    d.open = true; // the menus' toggle listener focuses its box or choice
+    d.scrollIntoView({ block: "nearest" });
+    return true;
+  };
+  function titleParts(el) {
+    var head = el.closest("#ticket-head");
+    return head ? { h1: head.querySelector("[data-title]"), form: head.querySelector("[data-title-form]") } : null;
+  }
+  function openTitle(h1) {
+    var t = titleParts(h1);
+    if (!t || !t.form) {
+      return;
+    }
+    t.h1.hidden = true;
+    t.form.hidden = false;
+    var box = t.form.querySelector('input[name="title"]');
+    box.focus();
+    box.select();
+  }
+  function closeTitle(form) {
+    var t = titleParts(form);
+    form.reset();
+    form.hidden = true;
+    t.h1.hidden = false;
+    t.h1.focus();
+  }
+  document.addEventListener("click", function (ev) {
+    var h1 = ev.target.closest ? ev.target.closest("[data-title]") : null;
+    var item = ev.target.closest ? ev.target.closest("[data-title-edit]") : null;
+    if (item) {
+      // The "…" menu's Edit title, a link to ?edit=title without JavaScript.
+      ev.preventDefault();
+      var menu = item.closest("details[data-menu]");
+      if (menu) {
+        menu.open = false;
+      }
+      h1 = item.closest("#ticket-head").querySelector("[data-title]");
+    }
+    if (h1) {
+      openTitle(h1);
+    }
+  });
+  document.addEventListener("keydown", function (ev) {
+    var el = ev.target;
+    if (!el.matches || ev.altKey || ev.ctrlKey || ev.metaKey) {
+      return;
+    }
+    if (ev.key === "Enter" && el.matches("[data-title]")) {
+      ev.preventDefault();
+      openTitle(el);
+    } else if (ev.key === "Escape" && el.matches("[data-title-form] input")) {
+      ev.preventDefault();
+      closeTitle(el.form);
+    }
+  });
+  // The chip a save came from, to focus again in the head that answers.
+  var savedFrom = "";
+  document.body.addEventListener("htmx:beforeRequest", function (ev) {
+    var form = ev.detail && ev.detail.elt;
+    if (!form || !form.closest || !form.closest("#ticket-head")) {
+      return;
+    }
+    var field = form.closest("[data-field], details[data-menu]");
+    savedFrom = form.matches("[data-title-form]") ? "title" : field ? field.getAttribute("data-menu") || field.getAttribute("data-field") : "";
+  });
+  document.body.addEventListener("htmx:afterSettle", function (ev) {
+    var target = ev.detail && ev.detail.target;
+    if (!target) {
+      return;
+    }
+    // An outerHTML swap's target is the element it replaced: read the
+    // part that is in the page now.
+    if (target.id === "ticket-desc") {
+      var box = document.querySelector("#ticket-desc textarea");
+      if (box) {
+        box.focus();
+        box.setSelectionRange(box.value.length, box.value.length);
+      }
+      return;
+    }
+    if (target.id !== "ticket-head" || !savedFrom) {
+      return;
+    }
+    var head = document.getElementById("ticket-head");
+    var again = null;
+    if (savedFrom === "title") {
+      var form = head.querySelector("[data-title-form]");
+      again = form && !form.hidden ? form.querySelector("input") : head.querySelector("[data-title]");
+    } else {
+      var d = head.querySelector('details[data-menu="' + savedFrom + '"]') || head.querySelector('[data-field="' + savedFrom + '"] summary');
+      again = d && d.matches("details") ? (d.open ? d.querySelector("input") : d.querySelector("summary")) : d;
+    }
+    savedFrom = "";
+    if (again && (!document.activeElement || document.activeElement === document.body)) {
+      again.focus({ preventScroll: true });
+    }
   });
 })();
 

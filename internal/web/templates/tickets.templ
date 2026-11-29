@@ -7,16 +7,13 @@ import (
 	"github.com/stazelabs/vaquero/internal/db/gen"
 )
 
-// TicketForm is the new-ticket and edit-ticket form.
+// TicketForm is the new-ticket form. A ticket is edited in place on its
+// page (VAQ-173), never through a form.
 type TicketForm struct {
 	Project                                     gen.Project
-	TicketKey                                   string // "" when creating
 	Title, Body, StatusID, Priority, AssigneeID string
 	Parent, MilestoneID, Tags                   string
 	Tier, Model                                 string
-	Version                                     string // the version the form was opened at
-	Conflict                                    string // set when a save was refused as stale
-	ClaimNote                                   string // someone else's claim (ClaimNote), "" for none
 	Statuses, Assignees, Milestones             []Option
 	Errors                                      map[string]string
 }
@@ -47,6 +44,7 @@ type CommentRow struct {
 	Body                 template.HTML
 	Mine, Editing        bool
 	Edited               bool
+	Err                  string // a refused edit's message
 }
 
 // AttachmentRow is one file on the ticket page. An Image shows in the
@@ -110,6 +108,22 @@ type TicketView struct {
 	// RefCount, LinkCount and EventCount are the References and Links tabs'
 	// and History's counts (History's lines as shown, folded).
 	RefCount, LinkCount, EventCount int
+	// Choices are the field bar's menus: statuses, assignees and milestones.
+	Choices FieldChoices
+	// ClaimedBy and ClaimUntil are someone else's live claim, shown in the
+	// Assignee chip ("bot · until 12:15 UTC"); "" for none (ruling V-R12).
+	ClaimedBy, ClaimUntil string
+	// Edit opens an editor in place: "title" or "body"; "" for none. A
+	// refused save opens its editor again.
+	Edit string
+	// FieldErr is a refused field save's message by field, Typed what was
+	// typed in a box, kept across the refusal.
+	FieldErr, Typed map[string]string
+}
+
+// FieldChoices are the field bar's menu choices.
+type FieldChoices struct {
+	Statuses, Assignees, Milestones []Option
 }
 
 // WorkLogShown is how many work log entries the ticket page lists.
@@ -135,47 +149,23 @@ type ReadinessView struct {
 	GoID   string // the held approval to press Go on, "" for none
 }
 
-// TicketFormPage is the form for a new ticket or an edit.
+// TicketFormPage is the form for a new ticket.
 templ TicketFormPage(f TicketForm) {
 	{{ setPlaceProject(ctx, f.Project.Key) }}
-	@Shell(formTitle(f)) {
+	@Shell("New ticket") {
 		<p data-breadcrumb class="flex items-center gap-2 font-mono text-sm text-muted">
 			@ProjectIcon(IconOf(f.Project), "sm")
 			<a href={ templ.SafeURL("/p/" + f.Project.Key) } class="hover:text-accent">{ f.Project.Key }</a>
 		</p>
-		<h1 class={ h1Class }>{ formTitle(f) }</h1>
+		<h1 class={ h1Class }>New ticket</h1>
 		if msg := f.Errors["project"]; msg != "" {
 			<p class="mt-4 text-sm text-danger" role="alert">{ msg }</p>
 		}
-		if f.Conflict != "" {
-			<div class="mt-4 rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-ink" role="alert">
-				{ f.Conflict } Saving again will overwrite those changes.
-				<a href={ templ.SafeURL("/t/" + f.TicketKey) } class={ btnLink }>See the ticket now</a>
-				<span class="text-muted">·</span>
-				@helpLink("editing-and-conflicts", "About conflicts")
-			</div>
-		}
-		if f.ClaimNote != "" {
-			<div class="mt-4 flex flex-wrap items-center gap-x-1.5 rounded-md border border-line bg-paper-alt px-3 py-2 text-sm text-ink" data-claim-note>
-				<span class="text-muted">
-					@Icon("claim")
-				</span>
-				{ f.ClaimNote }. Claims are advisory: your save goes through, but they may be working on it.
-				@helpLink("agents-and-claims", "About claims")
-			</div>
-		}
-		<form method="post" action={ templ.SafeURL(formAction(f)) } class="mt-6 grid gap-6 lg:grid-cols-3">
-			if f.Version != "" {
-				<input type="hidden" name="version" value={ f.Version }/>
-			}
+		<form method="post" action={ templ.SafeURL("/p/" + f.Project.Key + "/tickets") } class="mt-6 grid gap-6 lg:grid-cols-3">
 			<div class="space-y-4 lg:col-span-2">
 				@TextInput(InputProps{Name: "title", Label: "Title", Value: f.Title, Required: true, Error: f.Errors["title"]})
-				@TextArea(InputProps{Name: "body", Label: "Description", Value: f.Body, Rows: 12, Placeholder: "Markdown works here.", Error: f.Errors["body"], Attrs: attachAttrs(f.TicketKey), Markdown: true})
-				if f.TicketKey == "" {
-					<p class="text-sm text-muted">Attach files after creating the ticket.</p>
-				} else {
-					<p class="text-sm text-muted">Paste or drop files into the description to attach them.</p>
-				}
+				@TextArea(InputProps{Name: "body", Label: "Description", Value: f.Body, Rows: 12, Placeholder: "Markdown works here.", Error: f.Errors["body"], Markdown: true})
+				<p class="text-sm text-muted">Attach files after creating the ticket.</p>
 			</div>
 			<div class="space-y-4">
 				@Select(SelectProps{Name: "status", Label: "Status", Selected: f.StatusID, Options: f.Statuses, Error: f.Errors["status"]})
@@ -190,14 +180,8 @@ templ TicketFormPage(f TicketForm) {
 				}
 			</div>
 			<div class="flex items-center gap-4 lg:col-span-3">
-				<button type="submit" class={ btnPrimary }>
-					if f.TicketKey == "" {
-						Create ticket
-					} else {
-						Save ticket
-					}
-				</button>
-				<a href={ templ.SafeURL(formCancel(f)) } class={ btnLink }>Cancel</a>
+				<button type="submit" class={ btnPrimary }>Create ticket</button>
+				<a href={ templ.SafeURL("/p/" + f.Project.Key) } class={ btnLink }>Cancel</a>
 			</div>
 		</form>
 	}
@@ -211,7 +195,7 @@ templ TicketPage(v TicketView) {
 	{{ setPlaceProject(ctx, v.Project.Key) }}
 	@Shell(v.Key + " " + v.Ticket.Title) {
 		<span hidden data-project={ v.Project.Key }></span>
-		@ticketHead(v)
+		@TicketHead(v, false)
 		@ticketDoc(v)
 		if v.Project.Workflow == 1 {
 			<div class="mt-8">
@@ -222,22 +206,53 @@ templ TicketPage(v TicketView) {
 	}
 }
 
-// ticketHead is the page's head, one live part (ruling V-R13): the parts
+// TicketHead is the page's head, one live part (ruling V-R13): the parts
 // inside it (readiness, Work this) have no data-live of their own, so one
 // change is one request. It follows session changes too, for Work this.
-templ ticketHead(v TicketView) {
-	<div id="ticket-head" hx-get={ "/t/" + v.Key } hx-trigger="vq:change" hx-select="#ticket-head" hx-swap="outerHTML" hx-disinherit="*" data-live data-live-sessions>
+// A field saved in place answers it (POST /t/{ticket}/fields); oob draws it
+// as an out-of-band swap, beside the description's answer.
+templ TicketHead(v TicketView, oob bool) {
+	<div
+		id="ticket-head"
+		if oob {
+			hx-swap-oob="true"
+		}
+		hx-get={ "/t/" + v.Key }
+		hx-trigger="vq:change"
+		hx-select="#ticket-head"
+		hx-swap="outerHTML"
+		hx-disinherit="*"
+		data-live
+		data-live-sessions
+	>
 		<p data-breadcrumb class="flex items-center gap-2 font-mono text-sm text-muted">
 			@ProjectIcon(IconOf(v.Project), "sm")
 			<span><a href={ templ.SafeURL("/p/" + v.Project.Key) } class="hover:text-accent">{ v.Project.Key }</a> / { v.Key }</span>
 		</p>
 		<div class="mt-1 flex items-start justify-between gap-3">
-			<h1 class={ h1Class + " min-w-0 wrap-anywhere" }>{ v.Ticket.Title }</h1>
+			<div class="min-w-0 flex-1">
+				// The title: a click, or Enter on it, swaps in the box
+				// (app.js); Enter saves, Escape puts the title back.
+				<h1 data-title tabindex="0" title="Click to edit the title" hidden?={ v.Edit == "title" } class={ h1Class + " min-w-0 cursor-text wrap-anywhere rounded-sm hover:bg-paper-alt focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50" }>{ v.Ticket.Title }</h1>
+				@fieldForm(v, "data-title-form", v.Edit != "title") {
+					<label for="f-title" class="sr-only">Title</label>
+					<input
+						id="f-title"
+						name="title"
+						type="text"
+						value={ typed(v, "title", v.Ticket.Title) }
+						required
+						autocomplete="off"
+						if v.FieldErr["title"] != "" {
+							aria-invalid="true"
+							aria-describedby="f-title-error"
+						}
+						class={ fieldClass + " text-base font-semibold" }
+					/>
+					@fieldError("title", v.FieldErr["title"])
+				}
+			</div>
 			<div class="flex shrink-0 items-center gap-2">
-				<a href={ templ.SafeURL("/t/" + v.Key + "/edit") } class={ btnSecondary + " gap-1.5" }>
-					@Icon("edit")
-					Edit ticket
-				</a>
 				@ticketMenu(v)
 			</div>
 		</div>
@@ -253,6 +268,32 @@ templ ticketHead(v TicketView) {
 	</div>
 }
 
+// fieldForm is one save in place: the fields inside it, with the page's
+// version, posted to the field route. htmx swaps the head it answers;
+// without JavaScript the post answers 303 back to the ticket. hook names
+// the form for app.js ("" for none); hidden hides it until app.js shows it.
+templ fieldForm(v TicketView, hook string, hidden bool) {
+	<form
+		method="post"
+		action={ templ.SafeURL("/t/" + v.Key + "/fields") }
+		hx-post={ "/t/" + v.Key + "/fields" }
+		hx-target="#ticket-head"
+		hx-swap="outerHTML"
+		{ hookAttrs(hook)... }
+		hidden?={ hidden }
+	>
+		<input type="hidden" name="version" value={ strconv.FormatInt(v.Ticket.Version, 10) }/>
+		{ children... }
+	</form>
+}
+
+// fieldError is a refused field's message under its chip or box.
+templ fieldError(name, msg string) {
+	if msg != "" {
+		<p id={ "f-" + name + "-error" } role="alert" class="mt-1 max-w-xs text-xs text-danger">{ msg }</p>
+	}
+}
+
 // ticketMenu is the "…" menu right of the title: Copy link (app.js copies
 // the address without its hash) and Move to project.
 templ ticketMenu(v TicketView) {
@@ -265,6 +306,12 @@ templ ticketMenu(v TicketView) {
 				@Icon("link")
 				Copy link
 			</button>
+			// The title's box without JavaScript (with it, a click on the
+			// title opens the box in place).
+			<a href={ templ.SafeURL("/t/" + v.Key + "?edit=title") } data-title-edit class={ menuItemClass(false) + " flex w-full items-center gap-1.5" }>
+				@Icon("edit")
+				Edit title
+			</a>
 			@moveToProject(v)
 		</div>
 	</details>
@@ -292,81 +339,116 @@ templ moveToProject(v TicketView) {
 
 // fieldBar is the ticket's fields under the title (VAQ-173), each a small
 // label above a chip, in order: Status, Priority, Assignee, Parent,
-// Milestone, Tags, then Tier with the workflow on. Read-only for now; an
-// unset field is a dashed "+ {Field}" chip. It wraps, labels kept.
+// Milestone, Tags, then Tier with the workflow on. Each chip opens a menu
+// (one button per choice) or a type-ahead (Parent, Tags), and choosing
+// saves at once with the page's version. An unset field is a dashed
+// "+ {Field}" chip. It wraps, labels kept; below md an open menu spans the
+// bar (its positioned parent), so it never runs off a phone's screen.
 templ fieldBar(v TicketView) {
-	<dl data-field-bar class="mt-3 flex flex-wrap items-start gap-x-4 gap-y-2">
-		@barField("status", "Status") {
-			<span class={ fieldChip + " border-accent font-semibold text-accent" }>
-				@IconClass(CategoryIcon(v.Status.Category), "h-3.5 w-3.5 shrink-0")
-				{ v.Status.Name }
-			</span>
-		}
-		@barField("priority", "Priority") {
-			if v.Ticket.Priority == 0 {
-				@unsetChip("Priority")
-			} else {
-				<span class={ fieldChip + " border-line text-ink" }>
-					<span class="text-muted">
-						@IconClass(PriorityIcon(v.Ticket.Priority), "h-3.5 w-3.5 shrink-0")
-					</span>
-					{ PriorityLabel(v.Ticket.Priority) }
+	<dl data-field-bar class="relative mt-3 flex flex-wrap items-start gap-x-4 gap-y-2">
+		@barField("Status") {
+			@fieldMenu(v, "status", "Status", v.Choices.Statuses, v.Ticket.StatusID) {
+				<span class={ fieldChip + " border-accent font-semibold text-accent" }>
+					@IconClass(CategoryIcon(v.Status.Category), "h-3.5 w-3.5 shrink-0")
+					{ v.Status.Name }
 				</span>
 			}
 		}
-		@barField("assignee", "Assignee") {
-			if v.AssigneeID != "" {
-				<span data-assignee={ v.Assignee } class={ fieldChip + " border-line text-ink" }>
-					@Avatar(ActorOf(ctx, v.AssigneeID, v.Assignee), "sm")
-					{ v.Assignee }
-					if v.AssigneeIsAgent {
-						<span class="text-accent" title="Agent">
-							@IconClass("agent", "h-3.5 w-3.5")
+		@barField("Priority") {
+			@fieldMenu(v, "priority", "Priority", PriorityOptions(), strconv.FormatInt(v.Ticket.Priority, 10)) {
+				if v.Ticket.Priority == 0 {
+					@unsetChip("Priority")
+				} else {
+					<span class={ fieldChip + " border-line text-ink" }>
+						<span class="text-muted">
+							@IconClass(PriorityIcon(v.Ticket.Priority), "h-3.5 w-3.5 shrink-0")
 						</span>
-					}
-				</span>
-			} else {
-				@unsetChip("Assignee")
-			}
-		}
-		@barField("parent", "Parent") {
-			if v.Parent != nil {
-				<a href={ templ.SafeURL("/t/" + v.Parent.Key) } title={ v.Parent.Title } class={ fieldChip + " border-line font-mono text-ink hover:border-accent hover:text-accent" }>{ v.Parent.Key }</a>
-			} else {
-				@unsetChip("Parent")
-			}
-		}
-		@barField("milestone", "Milestone") {
-			if v.Milestone != "" {
-				<span class={ fieldChip + " border-line text-ink" }>
-					<span class="text-muted">
-						@IconClass("milestone", "h-3.5 w-3.5 shrink-0")
+						{ PriorityLabel(v.Ticket.Priority) }
 					</span>
-					{ v.Milestone }
-				</span>
-			} else {
-				@unsetChip("Milestone")
+				}
 			}
 		}
-		@barField("tags", "Tags") {
-			if len(v.Tags) == 0 {
-				@unsetChip("Tags")
-			} else {
-				<span class="flex flex-wrap gap-1">
-					for _, t := range v.Tags {
-						<span class={ fieldChip + " border-line text-ink/80" }>{ t }</span>
+		@barField("Assignee") {
+			@fieldMenu(v, "assignee", "Assignee", v.Choices.Assignees, v.AssigneeID) {
+				if v.AssigneeID != "" {
+					<span data-assignee={ v.Assignee } class={ fieldChip + " border-line text-ink" }>
+						@Avatar(ActorOf(ctx, v.AssigneeID, v.Assignee), "sm")
+						{ v.Assignee }
+						if v.AssigneeIsAgent {
+							<span class="text-accent" title="Agent">
+								@IconClass("agent", "h-3.5 w-3.5")
+							</span>
+						}
+						if v.ClaimedBy != "" && v.ClaimedBy == v.Assignee {
+							<span data-claim class="text-muted">· { claimUntil(v.ClaimUntil) }</span>
+						}
+					</span>
+				} else {
+					@unsetChip("Assignee")
+				}
+				if v.ClaimedBy != "" && v.ClaimedBy != v.Assignee {
+					<span data-claim class={ fieldChip + " ml-1 border-line text-muted" }>
+						@IconClass("claim", "h-3.5 w-3.5 shrink-0")
+						{ v.ClaimedBy } · { claimUntil(v.ClaimUntil) }
+					</span>
+				}
+			}
+		}
+		@barField("Parent") {
+			@typeAhead(v, "parent", "Parent ticket", "parent-targets", v.Project.Key+"-12") {
+				if v.Parent != nil {
+					<span title={ v.Parent.Title } class={ fieldChip + " border-line font-mono text-ink" }>{ v.Parent.Key }</span>
+				} else {
+					@unsetChip("Parent")
+				}
+			}
+		}
+		@barField("Milestone") {
+			@fieldMenu(v, "milestone", "Milestone", v.Choices.Milestones, v.Ticket.MilestoneID.String) {
+				if v.Milestone != "" {
+					<span class={ fieldChip + " border-line text-ink" }>
+						<span class="text-muted">
+							@IconClass("milestone", "h-3.5 w-3.5 shrink-0")
+						</span>
+						{ v.Milestone }
+					</span>
+				} else {
+					@unsetChip("Milestone")
+				}
+			}
+		}
+		<div data-field="tags" class="min-w-0">
+			<dt class={ fieldLabel }>Tags</dt>
+			<dd class="flex flex-wrap items-center gap-1">
+				for _, t := range v.Tags {
+					<span class={ fieldChip + " border-line pr-0.5 text-ink/80" }>
+						{ t }
+						@fieldForm(v, "", false) {
+							<button type="submit" name="remove_tag" value={ t } aria-label={ "Remove tag " + t } class="inline-flex h-4 w-4 items-center justify-center rounded-sm text-muted hover:text-danger focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50">
+								@IconClass("close", "h-3 w-3")
+							</button>
+						}
+					</span>
+				}
+				@typeAhead(v, "add_tag", "Tags to add", "tag-targets", "ui, bug") {
+					if len(v.Tags) == 0 {
+						@unsetChip("Tags")
+					} else {
+						<span class={ fieldChip + " border-dashed border-line text-muted" }>+<span class="sr-only">Add tags</span></span>
 					}
-				</span>
-			}
-		}
+				}
+			</dd>
+		</div>
 		if v.Project.Workflow == 1 {
-			<div data-field="tier" data-tier class="min-w-0">
+			<div data-tier class="min-w-0">
 				<dt class={ fieldLabel }>Tier</dt>
 				<dd>
-					if v.Ticket.Tier == "" {
-						@unsetChip("Tier")
-					} else {
-						<span class={ fieldChip + " border-line text-ink" }>{ TierLabel(v.Ticket.Tier) }</span>
+					@fieldMenu(v, "tier", "Tier", TierOptions(), v.Ticket.Tier) {
+						if v.Ticket.Tier == "" {
+							@unsetChip("Tier")
+						} else {
+							<span class={ fieldChip + " border-line text-ink" }>{ TierLabel(v.Ticket.Tier) }</span>
+						}
 					}
 					if v.Ticket.Model != "" {
 						<p class="mt-0.5 font-mono text-xs text-muted">{ v.Ticket.Model }</p>
@@ -375,12 +457,14 @@ templ fieldBar(v TicketView) {
 			</div>
 		}
 	</dl>
+	<datalist id="parent-targets"></datalist>
+	<datalist id="tag-targets"></datalist>
 	<span hidden data-field-bar-end></span>
 }
 
 // barField is one field of the bar: its label above its chip.
-templ barField(name, label string) {
-	<div data-field={ name } class="min-w-0">
+templ barField(label string) {
+	<div class="min-w-0">
 		<dt class={ fieldLabel }>{ label }</dt>
 		<dd>
 			{ children... }
@@ -388,9 +472,139 @@ templ barField(name, label string) {
 	</div>
 }
 
+// fieldMenu is a chip that opens a menu of choices (the filter menus'
+// behaviour: one open at a time, Escape or a click outside closes it).
+// Each choice is a submit button; the current one is marked. The tier's
+// menu also holds the model, with the workflow on.
+templ fieldMenu(v TicketView, name, label string, opts []Option, current string) {
+	<details data-menu={ "field-" + name } data-field={ name } class="md:relative">
+		<summary
+			class="inline-flex max-w-full min-w-0 cursor-pointer list-none rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 [&::-webkit-details-marker]:hidden"
+		>
+			{ children... }
+		</summary>
+		<div class="absolute left-0 z-30 mt-1 w-full rounded-md border border-line bg-paper p-1 shadow-lg md:w-56">
+			@fieldForm(v, "", false) {
+				<ul class="max-h-64 overflow-y-auto">
+					for _, o := range opts {
+						<li>
+							<button
+								type="submit"
+								name={ name }
+								value={ o.Value }
+								if o.Value == current {
+									aria-current="true"
+								}
+								data-menu-choice
+								class={ menuItemClass(o.Value == current) + " w-full text-left" }
+							>{ o.Label }</button>
+						</li>
+					}
+				</ul>
+			}
+			if name == "tier" {
+				@fieldForm(v, "", false) {
+					<div class="mt-1 border-t border-line px-2 pt-2 pb-1">
+						<label for="f-model" class={ labelClass }>Model</label>
+						<div class="mt-1 flex gap-2">
+							<input
+								id="f-model"
+								name="model"
+								type="text"
+								value={ typed(v, "model", v.Ticket.Model) }
+								placeholder="From the tier map"
+								autocomplete="off"
+								if v.FieldErr["model"] != "" {
+									aria-invalid="true"
+								}
+								class={ fieldClass + " min-w-0 flex-1" }
+							/>
+							<button type="submit" class={ btnSecondary }>Save</button>
+						</div>
+					</div>
+				}
+			}
+		</div>
+		@fieldError(name, v.FieldErr[name])
+		if name == "tier" {
+			@fieldError("model", v.FieldErr["model"])
+		}
+	</details>
+}
+
+// typeAhead is a chip that opens a text box (V-R7): a <datalist> that
+// htmx fills as you type (GET /t/{ticket}/{list}), Enter saves, Escape
+// closes the box and puts back what it held. A refused value opens it
+// again with the message under it.
+templ typeAhead(v TicketView, name, label, list, placeholder string) {
+	<details
+		data-menu={ "field-" + name }
+		if name == "parent" {
+			data-field="parent"
+		}
+		open?={ v.FieldErr[name] != "" }
+		class="md:relative"
+	>
+		<summary
+			class="inline-flex max-w-full min-w-0 cursor-pointer list-none rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 [&::-webkit-details-marker]:hidden"
+		>
+			{ children... }
+		</summary>
+		<div class="absolute left-0 z-30 mt-1 w-full rounded-md border border-line bg-paper p-2 shadow-lg md:w-64">
+			@fieldForm(v, "", false) {
+				<label for={ "f-" + name } class={ labelClass }>{ label }</label>
+				<div class="mt-1 flex gap-2">
+					<input
+						id={ "f-" + name }
+						name={ name }
+						type="text"
+						value={ typedOr(v, name) }
+						placeholder={ placeholder }
+						autocomplete="off"
+						list={ list }
+						data-menu-focus
+						hx-get={ "/t/" + v.Key + "/" + list }
+						hx-trigger="input changed delay:200ms"
+						hx-target={ "#" + list }
+						hx-swap="innerHTML"
+						hx-sync="this:replace"
+						if v.FieldErr[name] != "" {
+							aria-invalid="true"
+							aria-describedby={ "f-" + name + "-error" }
+						}
+						class={ fieldClass + " min-w-0 flex-1" }
+					/>
+					<button type="submit" class={ btnSecondary }>Save</button>
+				</div>
+				@fieldError(name, v.FieldErr[name])
+			}
+			if name == "parent" && v.Parent != nil {
+				<div class="mt-2 flex items-center justify-between gap-2 text-xs">
+					<a href={ templ.SafeURL("/t/" + v.Parent.Key) } class="text-muted hover:text-accent">Open { v.Parent.Key }</a>
+					@fieldForm(v, "", false) {
+						<button type="submit" name="parent" value="" class="text-muted hover:text-danger">Remove parent</button>
+					}
+				</div>
+			}
+		</div>
+	</details>
+}
+
 // unsetChip is an unset field: "+ Milestone", dashed.
 templ unsetChip(label string) {
 	<span class={ fieldChip + " border-dashed border-line text-muted" }>{ "+ " + label }</span>
+}
+
+// TargetOptions are a type-ahead's suggestions: each value, with its
+// label when it has one.
+templ TargetOptions(opts []Option) {
+	for _, o := range opts {
+		if o.Label != "" {
+			<option value={ o.Value } label={ o.Label }></option>
+		} else {
+			<option value={ o.Value }></option>
+		}
+	}
 }
 
 // ticketDoc is the document tabs (VAQ-173): Description (the text, the
@@ -407,13 +621,7 @@ templ ticketDoc(v TicketView) {
 		</div>
 		<section id="description" data-tab-panel="description" role="tabpanel" aria-labelledby="tab-description" class={ tabPanelClass }>
 			@panelHeading("Description")
-			if v.Body == "" {
-				<p class="text-sm text-muted">No description.</p>
-			} else {
-				<div class={ proseClass }>
-					@templ.Raw(string(v.Body))
-				</div>
-			}
+			@TicketDesc(v)
 			<div data-sub-tickets class="mt-6">
 				<div class="flex items-center justify-between">
 					<h3 class="flex items-center gap-1.5 text-sm font-semibold text-ink">
@@ -480,7 +688,7 @@ templ ticketDoc(v TicketView) {
 					for _, l := range g.Items {
 						<li class="flex items-center gap-3 text-sm">
 							@refLink(l)
-							<form method="post" action={ templ.SafeURL("/t/" + v.Key + "/links/" + l.ID + "/delete") }>
+							<form method="post" action={ templ.SafeURL("/t/" + v.Key + "/links/" + l.ID + "/delete") } data-confirm="Remove this link?">
 								<button type="submit" class="text-xs text-muted hover:text-danger" aria-label={ "Remove link to " + l.Key }>Remove</button>
 							</form>
 						</li>
@@ -535,7 +743,7 @@ templ ticketTalk(v TicketView) {
 			}
 			<ul class="space-y-4">
 				for _, c := range v.Comments {
-					@commentItem(v.Key, c)
+					@CommentItem(v.Key, c)
 				}
 			</ul>
 			<form method="post" action={ templ.SafeURL("/t/" + v.Key + "/comments") } class="mt-4 space-y-3">
@@ -792,7 +1000,11 @@ templ refLink(t TicketRef) {
 	}
 }
 
-templ commentItem(key string, c CommentRow) {
+// CommentItem is one comment. Edit reads its form in place (GET
+// /t/{ticket}/comments/{id}/edit); Save answers the comment again and
+// Cancel reads it back from the page. Without JavaScript Edit opens the
+// page with ?edit=, and Save and Cancel go back to it.
+templ CommentItem(key string, c CommentRow) {
 	<li id={ "c-" + c.ID } class={ panelClass }>
 		<p class="flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
 			@Avatar(ActorOf(ctx, c.AuthorID, c.Author), "sm")
@@ -802,11 +1014,11 @@ templ commentItem(key string, c CommentRow) {
 			}
 		</p>
 		if c.Editing {
-			<form method="post" action={ templ.SafeURL("/t/" + key + "/comments/" + c.ID) } class="mt-2 space-y-2">
-				@TextArea(InputProps{Name: "body", ID: "c-body-" + c.ID, Label: "Edit comment", Value: c.Raw, Rows: 4, Attrs: attachAttrs(key), Markdown: true})
+			<form method="post" action={ templ.SafeURL("/t/" + key + "/comments/" + c.ID) } hx-post={ "/t/" + key + "/comments/" + c.ID } hx-target={ "#c-" + c.ID } hx-swap="outerHTML" class="mt-2 space-y-2">
+				@TextArea(InputProps{Name: "body", ID: "c-body-" + c.ID, Label: "Edit comment", Value: c.Raw, Rows: 4, Error: c.Err, Attrs: attachAttrs(key), Markdown: true})
 				<div class="flex items-center gap-4">
 					<button type="submit" class={ btnPrimary }>Save comment</button>
-					<a href={ templ.SafeURL("/t/" + key + "#c-" + c.ID) } class={ btnLink }>Cancel</a>
+					<a href={ templ.SafeURL("/t/" + key + "#c-" + c.ID) } hx-get={ "/t/" + key } hx-select={ "#c-" + c.ID } hx-target={ "#c-" + c.ID } hx-swap="outerHTML" class={ btnLink }>Cancel</a>
 				</div>
 			</form>
 		} else {
@@ -815,7 +1027,7 @@ templ commentItem(key string, c CommentRow) {
 			</div>
 			if c.Mine {
 				<div class="mt-2 flex items-center gap-4">
-					<a href={ templ.SafeURL("/t/" + key + "?edit=" + c.ID + "#c-" + c.ID) } class="text-xs text-muted hover:text-accent">Edit</a>
+					<a href={ templ.SafeURL("/t/" + key + "?edit=" + c.ID + "#c-" + c.ID) } hx-get={ "/t/" + key + "/comments/" + c.ID + "/edit" } hx-target={ "#c-" + c.ID } hx-swap="outerHTML" data-comment-edit class="text-xs text-muted hover:text-accent">Edit</a>
 					<form method="post" action={ templ.SafeURL("/t/" + key + "/comments/" + c.ID + "/delete") } data-confirm="Delete this comment?">
 						<button type="submit" class="text-xs text-muted hover:text-danger">Delete</button>
 					</form>
@@ -823,6 +1035,41 @@ templ commentItem(key string, c CommentRow) {
 			}
 		}
 	</li>
+}
+
+// TicketDesc is the description, edited in place: Edit (or e) reads the
+// editor into it from the page (?edit=description), with the text and
+// version as they are now; Save posts the field route, which answers this
+// part (and the head, out of band, at the new version); Cancel reads the
+// text back. Paste and drop upload into the box as before.
+templ TicketDesc(v TicketView) {
+	<div id="ticket-desc">
+		if v.Edit == "body" {
+			<form method="post" action={ templ.SafeURL("/t/" + v.Key + "/fields") } hx-post={ "/t/" + v.Key + "/fields" } hx-target="#ticket-desc" hx-swap="outerHTML" data-desc-form class="space-y-2">
+				<input type="hidden" name="version" value={ strconv.FormatInt(v.Ticket.Version, 10) }/>
+				@TextArea(InputProps{Name: "body", Label: "Description", Value: typed(v, "body", v.Ticket.Body), Rows: 12, Placeholder: "Markdown works here.", Error: v.FieldErr["body"], Attrs: attachAttrs(v.Key), Markdown: true})
+				<p class="text-sm text-muted">Paste or drop files into the description to attach them.</p>
+				<div class="flex items-center gap-4">
+					<button type="submit" class={ btnPrimary }>Save description</button>
+					<a href={ templ.SafeURL("/t/" + v.Key + "#description") } hx-get={ "/t/" + v.Key } hx-select="#ticket-desc" hx-target="#ticket-desc" hx-swap="outerHTML" data-desc-cancel class={ btnLink }>Cancel</a>
+				</div>
+			</form>
+		} else {
+			<div class="mb-2 flex justify-end">
+				<a href={ templ.SafeURL("/t/" + v.Key + "?edit=description#description") } hx-get={ "/t/" + v.Key + "?edit=description" } hx-select="#ticket-desc" hx-target="#ticket-desc" hx-swap="outerHTML" data-desc-edit class={ btnSecondary + " gap-1.5" }>
+					@Icon("edit")
+					Edit
+				</a>
+			</div>
+			if v.Body == "" {
+				<p class="text-sm text-muted">No description.</p>
+			} else {
+				<div class={ proseClass }>
+					@templ.Raw(string(v.Body))
+				</div>
+			}
+		}
+	</div>
 }
 
 // EventLine is one activity line: actor, what happened, when.

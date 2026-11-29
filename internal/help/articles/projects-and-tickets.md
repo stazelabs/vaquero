@@ -47,12 +47,25 @@ Every change is recorded in the ticket's history and on the Activity page, with 
 
 A ticket's page is one document, the full width of the window.
 
-- **The head:** the project and key, the title, and a "…" menu beside it with Copy link (the ticket's address, without the part after `#`) and [Move to project](#moving-a-ticket-to-another-project). Under the title is the field bar: Status, Priority, Assignee, Parent, Milestone and Tags, each a small label above its value, then Tier with the model under it when the agent workflow is on. A field with nothing set reads "+ Milestone", dashed. Edit ticket changes them. With the workflow on, the head also says whether the ticket is ready, and Work this gives the line to paste into a terminal.
+- **The head:** the project and key, the title, and a "…" menu beside it with Copy link (the ticket's address, without the part after `#`) and [Move to project](#moving-a-ticket-to-another-project). Under the title is the field bar: Status, Priority, Assignee, Parent, Milestone and Tags, each a small label above its value, then Tier with the model under it when the agent workflow is on. A field with nothing set reads "+ Milestone", dashed. With the workflow on, the head also says whether the ticket is ready, and Work this gives the line to paste into a terminal.
 - **The document tabs:** Description (the text, then the sub-tickets with New sub-ticket, then the attachments), Plan (with its revision, "Plan · rev 2"), References (with the commits that mention the ticket) and Links. A tab counts what it holds; one with nothing has no count and says so, such as "No links yet."
 - **Decisions** open on the ticket show between the document and the conversation, with the workflow on.
 - **The conversation tabs:** Comments (the default, with the comment box at the bottom), Work log (an agent's progress, the newest 50 entries, newest first; see [the work log](/help/agents-and-claims#the-work-log)) and History, each with its count. Above the comments, the newest work log entry is one line, its author, age and first line, linking the Work log tab.
 
 A tab is in the page's address: `/t/VAQ-12#plan` opens the Plan tab, and choosing a tab writes its name there, so a copied address opens the same tab. The left and right arrow keys move between the tabs of a row. Without JavaScript every tab's content shows, one after another.
+
+## Editing a ticket
+
+Every field is changed in place on the ticket's page; there is no edit form.
+
+- **Status, Priority, Assignee, Milestone** and, with the workflow on, **Tier**: click the chip to open its menu and choose. The choice saves at once. The tier's menu also holds the model.
+- **Parent:** click the chip and type a key, or a number for a ticket of the same project; Vaquero suggests this project's tickets as you type. Enter saves, Escape closes the box and puts back what it held. Remove parent clears it.
+- **Tags:** type one or more names, separated by commas, and press Enter to add them; a name the project already has keeps its spelling, so `UI` adds `ui`. The × on a tag removes it.
+- **Title:** click it, or press Enter on it, to change it. Enter saves, Escape puts it back.
+- **Description:** Edit, in the Description tab, opens the text with Save description and Cancel. Paste or drop files into it to attach them.
+- **Comments:** Edit under your own comment opens it in place.
+
+From the keyboard, `s`, `p`, `a`, `m` and `l` open the Status, Priority, Assignee, Milestone and Tags menus, and `e` opens the description (see [Keyboard shortcuts](/help/keyboard-shortcuts)). Each save carries the version the page read, so a change someone else made meanwhile is never overwritten: see [Editing and conflicts](/help/editing-and-conflicts). When someone else has claimed the ticket, the Assignee chip says until when, and a save still goes through with a note saying who holds it.
 
 ## Tags
 
@@ -62,7 +75,7 @@ Tags match whatever their case: `UI`, `ui` and `Ui` are one tag, which keeps the
 - **Merge** by renaming a tag to a name the project already has. Vaquero asks first, then tags those tickets with the other tag; a ticket that had both keeps one.
 - **Delete** a tag to take it off every ticket in the project, after a confirmation. Its tickets stay as they are otherwise.
 
-The same changes can be made with `vaquero tag` or [the API](/help/api#writing). Each of these is one line on the Activity page and one in each changed ticket's history, and it raises the version of every ticket it changes, so an edit form opened before it asks you to look again rather than putting the old tag back.
+The same changes can be made with `vaquero tag` or [the API](/help/api#writing). Each of these is one line on the Activity page and one in each changed ticket's history, and it raises the version of every ticket it changes, so a ticket page opened before it asks you to look again rather than putting the old tag back.
 
 ## History
 

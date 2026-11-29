@@ -124,7 +124,7 @@ func TestMCPUpdateTicketTier(t *testing.T) {
 	}
 }
 
-// The ticket form's tier select saves, and an unset tier stays unset.
+// The field bar's tier menu saves, and so does the model.
 func TestTicketFormTier(t *testing.T) {
 	e := webtest.New(t)
 	p := project(t, e)
@@ -133,9 +133,9 @@ func TestTicketFormTier(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := e.Client()
-	contains(t, c.Get("/t/VAQ-1/edit").Body, `name="tier"`, `value="standard"`, `name="model"`)
-	form := url.Values{"title": {"Work"}, "status": {tk.StatusID}, "priority": {"0"}, "tier": {"standard"}, "model": {"m-1"}, "version": {"1"}}
-	if r := c.Post("/t/VAQ-1", form); r.Status != 303 {
+	contains(t, c.Get("/t/VAQ-1").Body, `name="tier" value="standard"`, `name="model"`)
+	form := url.Values{"tier": {"standard"}, "model": {"m-1"}, "version": {"1"}}
+	if r := c.Post("/t/VAQ-1/fields", form); r.Status != 303 {
 		t.Fatalf("%d %s", r.Status, r.Body)
 	}
 	got, _ := e.Deps.R.GetTicket(bg, tk.ID)
@@ -143,9 +143,8 @@ func TestTicketFormTier(t *testing.T) {
 		t.Fatalf("%q %q", got.Tier, got.Model)
 	}
 	contains(t, c.Get("/t/VAQ-1").Body, "Standard", "m-1")
-	form.Set("tier", "huge")
-	form.Set("version", "2")
-	r := c.Post("/t/VAQ-1", form)
+	form = url.Values{"tier": {"huge"}, "version": {"2"}}
+	r := c.Post("/t/VAQ-1/fields", form)
 	if r.Status != 422 {
 		t.Fatalf("%d", r.Status)
 	}
@@ -241,7 +240,7 @@ func TestNoTierUIWithWorkflowOff(t *testing.T) {
 	p := project(t, e)
 	tk := ticket(t, e, p, core.TicketInput{Title: "Work", Tier: "heavy", Model: "m-1"})
 	c := e.Client()
-	for _, path := range []string{"/p/VAQ/new", "/t/VAQ-1/edit", "/t/VAQ-1"} {
+	for _, path := range []string{"/p/VAQ/new", "/t/VAQ-1"} {
 		body := c.Get(path).Body
 		for _, bad := range []string{`name="tier"`, `name="model"`, "data-tier", "m-1", ">Tier<", "You answer as the owner."} {
 			if strings.Contains(body, bad) {
@@ -249,8 +248,8 @@ func TestNoTierUIWithWorkflowOff(t *testing.T) {
 			}
 		}
 	}
-	form := url.Values{"title": {"Work again"}, "status": {tk.StatusID}, "priority": {"0"}, "version": {"1"}}
-	if r := c.Post("/t/VAQ-1", form); r.Status != 303 {
+	form := url.Values{"title": {"Work again"}, "tier": {"light"}, "model": {"m-2"}, "version": {"1"}}
+	if r := c.Post("/t/VAQ-1/fields", form); r.Status != 303 {
 		t.Fatalf("%d %s", r.Status, r.Body)
 	}
 	if got, _ := e.Deps.R.GetTicket(bg, tk.ID); got.Tier != "heavy" || got.Model != "m-1" || got.Title != "Work again" {

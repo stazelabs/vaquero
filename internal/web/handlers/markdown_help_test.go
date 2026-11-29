@@ -22,11 +22,11 @@ func TestMarkdownLinkUnderEveryMarkdownBox(t *testing.T) {
 	c := e.Client()
 	link := `<a href="/help/markdown" data-markdown-help`
 	for path, want := range map[string]int{
-		"/p/VAQ/new":             1, // description
-		"/t/VAQ-1/edit":          1, // description
-		"/t/VAQ-1":               1, // new comment
-		"/t/VAQ-1?edit=" + cm.ID: 2, // new comment, comment being edited
-		"/p/VAQ/settings":        0, // project and milestone descriptions are plain text
+		"/p/VAQ/new":                1, // description
+		"/t/VAQ-1?edit=description": 2, // the description being edited, new comment
+		"/t/VAQ-1":                  1, // new comment
+		"/t/VAQ-1?edit=" + cm.ID:    2, // new comment, comment being edited
+		"/p/VAQ/settings":           0, // project and milestone descriptions are plain text
 	} {
 		if r := c.Get(path); r.Status != 200 {
 			t.Fatalf("%s: %d", path, r.Status)

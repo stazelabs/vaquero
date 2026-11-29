@@ -153,8 +153,8 @@ func TestWebMoveTicketToProject(t *testing.T) {
 			t.Errorf("%s: %d %s", raw, r.Status, r.Location)
 		}
 	}
-	if r := c.Get("/t/VAQ-1/edit"); r.Status != 302 || r.Location != "/t/OTH-2/edit" {
-		t.Errorf("edit: %d %s", r.Status, r.Location)
+	if r := c.Get("/t/VAQ-1/commits"); r.Status != 302 || r.Location != "/t/OTH-2/commits" {
+		t.Errorf("commits: %d %s", r.Status, r.Location)
 	}
 	// A sub-ticket's page has no move form; a post is refused with a toast.
 	oth, _ := e.Deps.R.GetProjectByKey(bg, "OTH")

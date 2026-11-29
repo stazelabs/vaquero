@@ -1,6 +1,10 @@
 package templates
 
-import "strconv"
+import (
+	"strconv"
+
+	"github.com/a-h/templ"
+)
 
 // The ticket page's parts (VAQ-173): the field bar's labels and chips, and
 // the tabs.
@@ -37,4 +41,30 @@ func planTitle(p *PlanView) string {
 		return "Plan"
 	}
 	return "Plan · rev " + strconv.FormatInt(p.Revision, 10)
+}
+
+// typed is what was typed in the box name before a refusal, else def.
+func typed(v TicketView, name, def string) string {
+	if s, ok := v.Typed[name]; ok {
+		return s
+	}
+	return def
+}
+
+// typedOr is a type-ahead box's value: what was typed, else the parent's
+// key for the parent box; the tag box starts empty.
+func typedOr(v TicketView, name string) string {
+	def := ""
+	if name == "parent" && v.Parent != nil {
+		def = v.Parent.Key
+	}
+	return typed(v, name, def)
+}
+
+// hookAttrs is the bare attribute that names a form for app.js.
+func hookAttrs(hook string) templ.Attributes {
+	if hook == "" {
+		return nil
+	}
+	return templ.Attributes{hook: true}
 }

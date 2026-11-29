@@ -10,7 +10,7 @@ import (
 	"github.com/stazelabs/vaquero/internal/web/webtest"
 )
 
-// The ticket form's tier select saves, and the ticket page shows the tier.
+// The field bar's Tier menu saves, and the chip shows the tier.
 func TestTierSelectSaves(t *testing.T) {
 	env := webtest.New(t)
 	f := newProject(t, env, "TIE")
@@ -19,10 +19,10 @@ func TestTierSelectSaves(t *testing.T) {
 	}
 	tk := f.ticket("Tiered work", "")
 	p := open(t, env, 1280, 900)
-	p.goTo("/t/TIE-1/edit")
-	eval[bool](p, `(function () { var s = document.querySelector('select[name="tier"]'); s.value = "standard"; return s.value === "standard"; })()`)
-	p.reloaded(func() { p.click(`form[action="/t/TIE-1"] button[type="submit"]`) },
-		`location.pathname === "/t/TIE-1" && document.body.textContent.includes("Standard")`)
+	p.goTo("/t/TIE-1")
+	p.openDetails(`details[data-menu="field-tier"]`)
+	p.click(`details[data-menu="field-tier"] button[value="standard"]`)
+	p.until(chip("tier") + ` === "Standard"`)
 	got, err := env.Deps.R.GetTicket(context.Background(), tk.ID)
 	if err != nil || got.Tier != "standard" {
 		t.Fatalf("%v tier %q", err, got.Tier)

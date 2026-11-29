@@ -101,18 +101,18 @@ func TestMCPWriteWarnsAboutAnotherClaim(t *testing.T) {
 	}
 }
 
-// VAQ-68: the web edit form notes someone else's claim, and saving still
-// works.
-func TestEditFormNotesAnotherClaim(t *testing.T) {
+// VAQ-68, ruling V-R12: the field bar shows someone else's claim, and a
+// save still works (TestFieldsClaimNotice has the toast).
+func TestFieldBarNotesAnotherClaim(t *testing.T) {
 	_, c, _ := warnEnv(t)
-	contains(t, c.Get("/t/VAQ-1/edit").Body, "Claimed by bot until 12:15 UTC", "Claims are advisory")
-	if r := c.Post("/t/VAQ-1", map[string][]string{"title": {"Saved"}}); r.Status != 303 {
+	contains(t, c.Get("/t/VAQ-1").Body, "data-claim", "until 12:15 UTC")
+	if r := c.Post("/t/VAQ-1/fields", map[string][]string{"title": {"Saved"}}); r.Status != 303 {
 		t.Fatalf("%d", r.Status)
 	}
 	contains(t, c.Get("/t/VAQ-1").Body, "Saved")
 }
 
-func TestEditFormNoNoteWhenUnclaimed(t *testing.T) {
+func TestFieldBarNoClaimWhenUnclaimed(t *testing.T) {
 	e, _ := agentEnv(t)
-	lacks(t, e.Client().Get("/t/VAQ-1/edit").Body, "Claimed by")
+	lacks(t, e.Client().Get("/t/VAQ-1").Body, "data-claim")
 }

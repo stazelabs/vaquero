@@ -21,7 +21,7 @@ Tickets carry an execution tier when the agent workflow is on; the [tier map](#t
 - **standard** is ordinary work;
 - **heavy** is large or tricky.
 
-With the workflow on, set it on the ticket's edit form, and see it on the ticket's page and its card on the board. In any project, the command line (`vaquero ticket edit TICKET --tier standard`), the API (`"tier"` on a ticket) and the `create_ticket` and `update_ticket` tools set it too. A ticket may also name an exact model (`--model`, `"model"`), which overrides the tier map for that ticket.
+With the workflow on, set it from the Tier chip on the ticket's field bar (its menu holds the model too), and see it there and on the ticket's card on the board. In any project, the command line (`vaquero ticket edit TICKET --tier standard`), the API (`"tier"` on a ticket) and the `create_ticket` and `update_ticket` tools set it too. A ticket may also name an exact model (`--model`, `"model"`), which overrides the tier map for that ticket.
 
 ## The tier map
 

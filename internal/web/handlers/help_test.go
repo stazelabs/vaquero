@@ -81,9 +81,11 @@ func TestContextualHelpLinks(t *testing.T) {
 	if _, err := e.Deps.Core.UpdateTicket(bg, e.Deps.Actor.ID, tk.ID, core.TicketInput{Title: "Theirs"}); err != nil {
 		t.Fatal(err)
 	}
-	r := c.Post("/t/VAQ-1", url.Values{"title": {"Mine"}, "version": {"1"}})
-	if r.Status != 409 || !strings.Contains(r.Body, `href="/help/editing-and-conflicts"`) {
-		t.Fatalf("conflict banner: %d", r.Status)
+	// A stale save in place says so in a toast (the edit form's banner,
+	// with its help link, is gone).
+	r := c.Post("/t/VAQ-1/fields", url.Values{"title": {"Mine"}, "version": {"1"}})
+	if r.Status != 303 || !strings.Contains(c.Follow(r).Body, "This ticket changed since you opened it.") {
+		t.Fatalf("stale save: %d", r.Status)
 	}
 }
 

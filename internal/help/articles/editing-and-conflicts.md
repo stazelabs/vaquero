@@ -6,11 +6,13 @@ order: 3
 ---
 ## Versions
 
-Every ticket has a version number that rises each time the ticket changes. When you open a ticket's edit form, the form remembers the version you started from.
+Every ticket has a version number that rises each time the ticket changes. A ticket's page remembers the version it was opened at, and every change made on it (a field chosen from the field bar, the title, the description) is sent with that version. There is no edit form: each field is changed where it shows.
 
 ## When someone else saved first
 
-If the ticket changed while your form was open (someone saved it, or a tag change in project settings), saving shows a warning naming the ticket: it changed since you opened the form. Nothing is saved yet. Open the ticket in another tab to see what changed, then either save again to replace those changes with yours, or cancel.
+If the ticket changed after your page read it (someone saved it, or a tag change in project settings), your change is refused and nothing is saved. A toast says "This ticket changed since you opened it.", and the field bar shows the ticket as it is now, so you see their change rather than overwrite it. Choose again if you still want yours. The page follows changes as they happen, so this mostly comes up when two changes land at once.
+
+A description you are writing stays open with your text when its save is refused; it then carries the current version, so saving again replaces the other change knowingly. Open the ticket in another tab first to see what changed.
 
 Comments don't change a ticket's version, so a new comment never blocks your edit.
 

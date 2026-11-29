@@ -169,6 +169,12 @@ var shortcuts = [][2]string{
 	{"n", "In the inbox, add a note"},
 	{"o", "In the inbox, open the ticket"},
 	{"y", "On a ticket, copy its Work this line"},
+	{"s", "On a ticket, change its status"},
+	{"p", "On a ticket, change its priority"},
+	{"a", "On a ticket, change its assignee"},
+	{"m", "On a ticket, change its milestone"},
+	{"l", "On a ticket, add tags"},
+	{"e", "On a ticket, edit its description"},
 	{"?", "This list"},
 	{"esc", "Close"},
 }

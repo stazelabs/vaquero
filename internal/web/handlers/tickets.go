@@ -81,35 +81,43 @@ func ticketKey(p gen.Project, number int64) string {
 func splitTags(s string) []string { return strings.Split(s, ",") }
 
 // formChoices fills the form's status, assignee and milestone options.
-// keepMilestone is listed even when closed, so editing doesn't drop it.
 func formChoices(ctx context.Context, d Deps, p gen.Project, f *templates.TicketForm, keepMilestone string) error {
+	c, err := fieldChoices(ctx, d, p, keepMilestone)
+	f.Statuses, f.Assignees, f.Milestones = c.Statuses, c.Assignees, c.Milestones
+	return err
+}
+
+// fieldChoices are the status, assignee and milestone choices, for the
+// new-ticket form and the field bar's menus. keepMilestone is listed even
+// when closed, so a ticket's own milestone is always a choice.
+func fieldChoices(ctx context.Context, d Deps, p gen.Project, keepMilestone string) (templates.FieldChoices, error) {
+	var c templates.FieldChoices
 	statuses, err := d.R.ListStatuses(ctx, p.ID)
 	if err != nil {
-		return err
+		return c, err
 	}
-	f.Statuses = nil
 	for _, s := range statuses {
-		f.Statuses = append(f.Statuses, templates.Option{Value: s.ID, Label: s.Name})
+		c.Statuses = append(c.Statuses, templates.Option{Value: s.ID, Label: s.Name})
 	}
 	actors, err := d.R.ListActors(ctx)
 	if err != nil {
-		return err
+		return c, err
 	}
-	f.Assignees = []templates.Option{{Value: "", Label: "Unassigned"}}
+	c.Assignees = []templates.Option{{Value: "", Label: "Unassigned"}}
 	for _, a := range actors {
-		f.Assignees = append(f.Assignees, templates.Option{Value: a.ID, Label: core.ActorName(a)})
+		c.Assignees = append(c.Assignees, templates.Option{Value: a.ID, Label: core.ActorName(a)})
 	}
 	milestones, err := d.R.ListMilestones(ctx, p.ID)
 	if err != nil {
-		return err
+		return c, err
 	}
-	f.Milestones = []templates.Option{{Value: "", Label: "None"}}
+	c.Milestones = []templates.Option{{Value: "", Label: "None"}}
 	for _, m := range milestones {
 		if !m.ClosedAt.Valid || m.ID == keepMilestone {
-			f.Milestones = append(f.Milestones, templates.Option{Value: m.ID, Label: m.Name})
+			c.Milestones = append(c.Milestones, templates.Option{Value: m.ID, Label: m.Name})
 		}
 	}
-	return nil
+	return c, nil
 }
 
 // readTicketForm reads the posted form. The parent is typed as a ticket
@@ -199,107 +207,10 @@ func TicketCreate(d Deps) http.HandlerFunc {
 	}
 }
 
-// TicketEdit is the edit form, filled from the ticket.
-func TicketEdit(d Deps) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		t, p, ok := ticketFromURL(w, r, d)
-		if !ok {
-			return
-		}
-		ctx := r.Context()
-		f := templates.TicketForm{
-			Project: p, TicketKey: ticketKey(p, t.Number), Title: t.Title, Body: t.Body,
-			StatusID: t.StatusID, Priority: strconv.FormatInt(t.Priority, 10),
-			AssigneeID: t.AssigneeID.String, MilestoneID: t.MilestoneID.String,
-			Tier: t.Tier, Model: t.Model, Version: strconv.FormatInt(t.Version, 10),
-		}
-		if t.ParentID.Valid {
-			parent, err := d.R.GetTicket(ctx, t.ParentID.String)
-			if err != nil {
-				serverError(w, r, d, err)
-				return
-			}
-			f.Parent = ticketKey(p, parent.Number)
-		}
-		tags, err := d.R.ListTicketTags(ctx, t.ID)
-		if err != nil {
-			serverError(w, r, d, err)
-			return
-		}
-		names := make([]string, len(tags))
-		for i, tag := range tags {
-			names[i] = tag.Name
-		}
-		f.Tags = strings.Join(names, ", ")
-		if f.ClaimNote, err = claimNote(r, d, t); err != nil {
-			serverError(w, r, d, err)
-			return
-		}
-		formPage(w, r, d, p, f, f.MilestoneID, http.StatusOK)
-	}
-}
-
-// claimNote is the edit form's note about someone else's live claim on t.
-func claimNote(r *http.Request, d Deps, t gen.Ticket) (string, error) {
-	if !t.ClaimedBy.Valid || t.ClaimedBy.String == d.Actor.ID {
-		return "", nil
-	}
-	a, err := d.R.GetActor(r.Context(), t.ClaimedBy.String)
-	if err != nil {
-		return "", err
-	}
-	return templates.ClaimNote(a.ID, core.ActorName(a), t.ClaimExpiresAt.String, d.Actor.ID, d.Now(), ""), nil
-}
-
-// TicketUpdate saves the edit form.
-func TicketUpdate(d Deps) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		t, p, ok := ticketFromURL(w, r, d)
-		if !ok {
-			return
-		}
-		key := ticketKey(p, t.Number)
-		// The version rides through every re-render, field errors included,
-		// so the next save is still checked.
-		f := templates.TicketForm{Project: p, TicketKey: key, Version: r.PostFormValue("version")}
-		var err error
-		if f.ClaimNote, err = claimNote(r, d, t); err != nil {
-			serverError(w, r, d, err)
-			return
-		}
-		in, errs := readTicketForm(r, d, p, &f)
-		if len(errs) > 0 {
-			f.Errors = errs
-			formPage(w, r, d, p, f, t.MilestoneID.String, http.StatusUnprocessableEntity)
-			return
-		}
-		version, _ := strconv.ParseInt(f.Version, 10, 64)
-		patch := in.Patch()
-		if p.Workflow != 1 {
-			// The form shows no tier or model then; keep what the API set.
-			patch.Tier, patch.Model = nil, nil
-		}
-		if _, err := d.Core.PatchTicket(r.Context(), d.Actor.ID, t.ID, patch, version); err != nil {
-			if conflict, ok := errors.AsType[*core.Conflict](err); ok {
-				// Keep what was typed; the form now carries the current
-				// version, so saving again overwrites knowingly.
-				f.Version = strconv.FormatInt(conflict.Current.Version, 10)
-				f.Conflict = strings.Replace(conflict.Error(), "since you read it", "since you opened this form", 1)
-				formPage(w, r, d, p, f, t.MilestoneID.String, http.StatusConflict)
-				return
-			}
-			invalidOrError(w, r, d, err, func(fields map[string]string) {
-				f.Errors = fields
-				formPage(w, r, d, p, f, t.MilestoneID.String, http.StatusUnprocessableEntity)
-			})
-			return
-		}
-		redirectWithFlash(w, r, flash.Success, "Ticket saved.", "/t/"+key)
-	}
-}
-
 // TicketShow is the ticket page; ?edit={comment id} opens that comment's
-// edit form in place.
+// edit form in place, ?edit=title and ?edit=description the title's and
+// the description's editors (the page without JavaScript, and what the
+// description's Edit reads in).
 func TicketShow(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		t, p, ok := ticketFromURL(w, r, d)
@@ -327,7 +238,25 @@ func ticketView(r *http.Request, d Deps, t gen.Ticket, p gen.Project) (templates
 	ctx := r.Context()
 	now := d.Now()
 	v := templates.TicketView{Project: p, Ticket: t, Key: ticketKey(p, t.Number), Body: markdown.Render(t.Body), LinkKind: "blocks"}
+	switch r.URL.Query().Get("edit") {
+	case "title":
+		v.Edit = "title"
+	case "description":
+		v.Edit = "body"
+	}
 	var err error
+	if v.Choices, err = fieldChoices(ctx, d, p, t.MilestoneID.String); err != nil {
+		return v, err
+	}
+	if t.ClaimedBy.Valid && t.ClaimedBy.String != d.Actor.ID {
+		a, err := d.R.GetActor(ctx, t.ClaimedBy.String)
+		if err != nil {
+			return v, err
+		}
+		if templates.ClaimNote(a.ID, core.ActorName(a), t.ClaimExpiresAt.String, d.Actor.ID, now, "") != "" {
+			v.ClaimedBy, v.ClaimUntil = core.ActorName(a), t.ClaimExpiresAt.String
+		}
+	}
 	if v.Status, err = d.R.GetStatus(ctx, t.StatusID); err != nil {
 		return v, err
 	}
@@ -396,18 +325,8 @@ func ticketView(r *http.Request, d Deps, t gen.Ticket, p gen.Project) (templates
 		return v, err
 	}
 	v.Commits = commitsView(d, p, v.Key)
-	comments, err := d.R.ListComments(ctx, t.ID)
-	if err != nil {
+	if v.Comments, err = commentRows(ctx, d, t.ID, r.URL.Query().Get("edit"), now); err != nil {
 		return v, err
-	}
-	editing := r.URL.Query().Get("edit")
-	for _, c := range comments {
-		at, _ := timefmt.Parse(c.CreatedAt)
-		v.Comments = append(v.Comments, templates.CommentRow{
-			ID: c.ID, Author: c.AuthorName, AuthorID: c.AuthorID, Raw: c.Body, Body: markdown.Render(c.Body),
-			Ago: timefmt.Ago(at, now, nil), Mine: c.AuthorID == d.Actor.ID,
-			Editing: c.ID == editing && c.AuthorID == d.Actor.ID, Edited: c.UpdatedAt != c.CreatedAt,
-		})
 	}
 	atts, err := d.R.ListTicketAttachments(ctx, t.ID)
 	if err != nil {
@@ -613,25 +532,102 @@ func CommentCreate(d Deps) http.HandlerFunc {
 	}
 }
 
-// commentAction changes the {id} comment on this ticket and returns to it.
-func commentAction(d Deps, okMsg string, fn func(r *http.Request, commentID string) error) http.HandlerFunc {
+// commentRows are the ticket's comments as the thread shows them; editing
+// names the one whose edit form is open, when it is the person's own.
+func commentRows(ctx context.Context, d Deps, ticketID, editing string, now time.Time) ([]templates.CommentRow, error) {
+	comments, err := d.R.ListComments(ctx, ticketID)
+	if err != nil {
+		return nil, err
+	}
+	var out []templates.CommentRow
+	for _, c := range comments {
+		at, _ := timefmt.Parse(c.CreatedAt)
+		out = append(out, templates.CommentRow{
+			ID: c.ID, Author: c.AuthorName, AuthorID: c.AuthorID, Raw: c.Body, Body: markdown.Render(c.Body),
+			Ago: timefmt.Ago(at, now, nil), Mine: c.AuthorID == d.Actor.ID,
+			Editing: c.ID == editing && c.AuthorID == d.Actor.ID, Edited: c.UpdatedAt != c.CreatedAt,
+		})
+	}
+	return out, nil
+}
+
+// commentRow is the one comment id of the ticket's thread, ok false when
+// it isn't there (deleted, or another ticket's).
+func commentRow(ctx context.Context, d Deps, ticketID, id string, editing bool, now time.Time) (templates.CommentRow, bool, error) {
+	edit := ""
+	if editing {
+		edit = id
+	}
+	rows, err := commentRows(ctx, d, ticketID, edit, now)
+	if err != nil {
+		return templates.CommentRow{}, false, err
+	}
+	for _, c := range rows {
+		if c.ID == id {
+			return c, true, nil
+		}
+	}
+	return templates.CommentRow{}, false, nil
+}
+
+// CommentEditForm is GET /t/{ticket}/comments/{id}/edit: the comment with
+// its edit form open, read into the thread in place. Someone else's
+// comment comes back as it is. Without htmx it opens the page with ?edit=.
+func CommentEditForm(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		t, p, ok := ticketFromURL(w, r, d)
 		if !ok {
 			return
 		}
-		to := "/t/" + ticketKey(p, t.Number)
+		key := ticketKey(p, t.Number)
+		hx := r.Header.Get("HX-Request") == "true"
+		c, found, err := commentRow(r.Context(), d, t.ID, chi.URLParam(r, "id"), true, d.Now())
+		switch {
+		case err != nil:
+			serverError(w, r, d, err)
+		case !found && hx:
+			refreshWith(w, "That comment no longer exists.")
+		case !found:
+			redirectWithFlash(w, r, flash.Error, "That comment no longer exists.", "/t/"+key)
+		case !hx:
+			http.Redirect(w, r, "/t/"+key+"?edit="+c.ID+"#c-"+c.ID, http.StatusSeeOther)
+		default:
+			renderPart(w, r, d, http.StatusOK, templates.CommentItem(key, c))
+		}
+	}
+}
+
+// commentAction changes the {id} comment on this ticket and returns to it.
+// With answer set, an htmx post (a save in place) is answered with the
+// comment as it is now, or its form again with a refusal's message.
+func commentAction(d Deps, okMsg string, answer bool, fn func(r *http.Request, commentID string) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		t, p, ok := ticketFromURL(w, r, d)
+		if !ok {
+			return
+		}
+		key := ticketKey(p, t.Number)
+		to := "/t/" + key
+		hx := answer && r.Header.Get("HX-Request") == "true"
 		id := chi.URLParam(r, "id")
 		c, err := d.R.GetComment(r.Context(), id)
 		if err != nil || c.TicketID != t.ID {
+			if hx {
+				refreshWith(w, "That comment no longer exists.")
+				return
+			}
 			redirectWithFlash(w, r, flash.Error, "That comment no longer exists.", to)
 			return
 		}
 		err = fn(r, id)
 		var inv *core.Invalid
 		switch {
+		case err == nil && hx:
+			commentPart(w, r, d, t.ID, key, id, false, "")
 		case err == nil:
 			redirectWithFlash(w, r, flash.Success, okMsg, to)
+		case errors.As(err, &inv) && hx:
+			commentPart(w, r, d, t.ID, key, id, true, inv.Error())
 		case errors.As(err, &inv):
 			redirectWithFlash(w, r, flash.Error, inv.Error(), to+"?edit="+id)
 		default:
@@ -640,15 +636,32 @@ func commentAction(d Deps, okMsg string, fn func(r *http.Request, commentID stri
 	}
 }
 
+// commentPart answers one comment in place: as it is now, or (refused,
+// with msg) its form again holding what was typed.
+func commentPart(w http.ResponseWriter, r *http.Request, d Deps, ticketID, key, id string, editing bool, msg string) {
+	row, found, err := commentRow(r.Context(), d, ticketID, id, editing, d.Now())
+	if err == nil && !found {
+		err = errors.New("comment " + id + " gone after its edit")
+	}
+	if err != nil {
+		serverError(w, r, d, err)
+		return
+	}
+	if editing {
+		row.Raw, row.Err = r.PostFormValue("body"), msg
+	}
+	renderPart(w, r, d, http.StatusOK, templates.CommentItem(key, row))
+}
+
 // CommentUpdate and CommentDelete change one of the person's own comments.
 func CommentUpdate(d Deps) http.HandlerFunc {
-	return commentAction(d, "Comment saved.", func(r *http.Request, id string) error {
+	return commentAction(d, "Comment saved.", true, func(r *http.Request, id string) error {
 		return d.Core.EditComment(r.Context(), d.Actor.ID, id, r.PostFormValue("body"))
 	})
 }
 
 func CommentDelete(d Deps) http.HandlerFunc {
-	return commentAction(d, "Comment deleted.", func(r *http.Request, id string) error {
+	return commentAction(d, "Comment deleted.", false, func(r *http.Request, id string) error {
 		return d.Core.DeleteComment(r.Context(), d.Actor.ID, id)
 	})
 }

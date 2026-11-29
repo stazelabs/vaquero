@@ -108,6 +108,9 @@ func TestReadinessKeepsUnsentNote(t *testing.T) {
 	p.until(`document.querySelector("[data-readiness]").textContent.includes("Ask for plan approval.")`)
 	p.reloaded(func() { p.click(`[data-readiness] button[type=submit]`) }, `!!document.querySelector("[data-ticket-decisions] [data-decision]")`)
 	card := `[data-ticket-decisions] [data-decision]`
+	// The ask's toast sits over the bottom of the window, where the card
+	// can land; it is not what this test is about.
+	eval[bool](p, `(document.getElementById("vq-toast") && document.getElementById("vq-toast").remove(), true)`)
 	p.openDetails(card + " details[data-note]")
 	note := card + ` textarea[name="note"]`
 	p.typeInto(note, "keep me")

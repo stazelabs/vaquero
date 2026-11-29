@@ -14,7 +14,7 @@ func TestActivityShowsRecentEvents(t *testing.T) {
 	c.Post("/projects", url.Values{"key": {"VAQ"}, "name": {"Vaquero"}})
 	c.Post("/p/VAQ/tickets", url.Values{"title": {"Fix login"}})
 	ss := statuses(t, e, mustProject(t, e))
-	c.Post("/t/VAQ-1", url.Values{"title": {"Fix login"}, "status": {ss[2].ID}})
+	c.Post("/t/VAQ-1/fields", url.Values{"status": {ss[2].ID}})
 	c.Post("/t/VAQ-1/comments", url.Values{"body": {"On it."}})
 	page := c.Get("/activity").Body
 	lines := []string{"commented on VAQ-1", "moved VAQ-1 from Todo to In progress", "created VAQ-1 Fix login", "created project VAQ"}
@@ -47,6 +47,6 @@ func TestActivityLineNamesTicketOnce(t *testing.T) {
 	if n := strings.Count(page, "VAQ-1"); n != 2 { // the href and the sentence
 		t.Fatalf("VAQ-1 appears %d times, want 2", n)
 	}
-	c.Post("/t/VAQ-1", url.Values{"title": {"New title"}})
+	c.Post("/t/VAQ-1/fields", url.Values{"title": {"New title"}})
 	contains(t, c.Get("/activity").Body, "created VAQ-1 Old title", "changed the title of VAQ-1")
 }

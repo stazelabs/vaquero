@@ -71,7 +71,7 @@ func TestTicketKeyCanonicalRedirect(t *testing.T) {
 	e := webtest.New(t)
 	ticket(t, e, project(t, e), core.TicketInput{Title: "x"})
 	c := e.Client()
-	for in, want := range map[string]string{"/t/vaq-1": "/t/VAQ-1", "/t/VAQ-001": "/t/VAQ-1", "/t/vaq-01/edit": "/t/VAQ-1/edit"} {
+	for in, want := range map[string]string{"/t/vaq-1": "/t/VAQ-1", "/t/VAQ-001": "/t/VAQ-1", "/t/vaq-01/edit": "/t/VAQ-1"} {
 		if r := c.Get(in); r.Status != 301 || r.Location != want {
 			t.Errorf("%s → %d %q", in, r.Status, r.Location)
 		}
@@ -96,40 +96,21 @@ func TestUnknownTicketRedirects(t *testing.T) {
 	}
 }
 
-func TestParentErrorsShownOnForm(t *testing.T) {
-	e := webtest.New(t)
-	p := project(t, e)
-	one := ticket(t, e, p, core.TicketInput{Title: "One"})
-	ticket(t, e, p, core.TicketInput{Title: "Two", ParentID: one.ID})
-	c := e.Client()
-	for parent, msg := range map[string]string{
-		"VAQ-2":   "That ticket is a sub-ticket of this one.",
-		"VAQ-50":  "No ticket VAQ-50.",
-		"garbage": "That isn&#39;t a ticket key.",
-	} {
-		r := c.Post("/t/VAQ-1", url.Values{"title": {"One"}, "parent": {parent}})
-		if r.Status != 422 {
-			t.Fatalf("%s: %d", parent, r.Status)
-		}
-		contains(t, r.Body, msg, `value="`+parent+`"`)
-	}
-}
-
 func TestEditTicket(t *testing.T) {
 	e := webtest.New(t)
 	p := project(t, e)
 	ticket(t, e, p, core.TicketInput{Title: "Old title", Tags: []string{"ui"}})
 	ss := statuses(t, e, p)
 	c := e.Client()
-	contains(t, c.Get("/t/VAQ-1/edit").Body, `value="Old title"`, `value="ui"`)
-	r := c.Post("/t/VAQ-1", url.Values{"title": {"New title"}, "status": {ss[2].ID}, "tags": {"ui"}})
+	contains(t, c.Get("/t/VAQ-1").Body, ">Old title</h1>", `value="Old title"`, `aria-label="Remove tag ui"`)
+	r := c.Post("/t/VAQ-1/fields", url.Values{"title": {"New title"}, "status": {ss[2].ID}, "version": {"1"}})
 	if r.Status != 303 || r.Location != "/t/VAQ-1" {
 		t.Fatalf("%d %q", r.Status, r.Location)
 	}
 	page := c.Follow(r).Body
-	contains(t, page, "Ticket saved.", "New title", "In progress", "changed the title and status of VAQ-1")
+	contains(t, page, "Ticket saved.", "New title", "In progress", "changed the title and status of VAQ-1", `aria-label="Remove tag ui"`)
 	// A status-only change reads as a move.
-	r = c.Post("/t/VAQ-1", url.Values{"title": {"New title"}, "status": {ss[4].ID}, "tags": {"ui"}})
+	r = c.Post("/t/VAQ-1/fields", url.Values{"status": {ss[4].ID}, "version": {"2"}})
 	contains(t, c.Follow(r).Body, "moved VAQ-1 from In progress to Done")
 }
 
@@ -193,34 +174,14 @@ func TestTicketBodyRenderedSafely(t *testing.T) {
 	contains(t, page, "&lt;script&gt;")
 }
 
-// Review Focus 1 in the browser: a save from a form opened before someone
-// else's change is refused and keeps what was typed.
-func TestEditFormConflict(t *testing.T) {
+// A refused field keeps the version the page was opened at, so the next
+// save is still checked.
+func TestFieldErrorKeepsVersion(t *testing.T) {
 	e := webtest.New(t)
 	ticket(t, e, project(t, e), core.TicketInput{Title: "Original"})
 	c := e.Client()
-	contains(t, c.Get("/t/VAQ-1/edit").Body, `name="version" value="1"`)
-	if r := c.Post("/t/VAQ-1", url.Values{"title": {"Agent's title"}, "version": {"1"}}); r.Status != 303 {
-		t.Fatalf("first save: %d", r.Status)
-	}
-	r := c.Post("/t/VAQ-1", url.Values{"title": {"My title"}, "version": {"1"}})
-	if r.Status != 409 {
-		t.Fatalf("stale save: %d", r.Status)
-	}
-	contains(t, r.Body, "VAQ-1 changed since you opened this form.", `value="My title"`, `name="version" value="2"`)
-	if r := c.Post("/t/VAQ-1", url.Values{"title": {"My title"}, "version": {"2"}}); r.Status != 303 {
-		t.Fatalf("deliberate overwrite: %d", r.Status)
-	}
-}
-
-// A field error keeps the version the form was opened at, so the next save
-// is still checked.
-func TestEditFormKeepsVersionOnFieldError(t *testing.T) {
-	e := webtest.New(t)
-	ticket(t, e, project(t, e), core.TicketInput{Title: "Original"})
-	c := e.Client()
-	r := c.Post("/t/VAQ-1", url.Values{"title": {"Mine"}, "parent": {"garbage"}, "version": {"1"}})
-	if r.Status != 422 || !strings.Contains(r.Body, `name="version" value="1"`) {
+	r := c.PostHX("/t/VAQ-1/fields", url.Values{"parent": {"garbage"}, "version": {"1"}})
+	if r.Status != 200 || !strings.Contains(r.Body, `name="version" value="1"`) {
 		t.Fatalf("%d: version lost", r.Status)
 	}
 }
@@ -259,7 +220,7 @@ func TestCrossSitePostWritesNothing(t *testing.T) {
 	events := dbCount(t, e, `SELECT count(*) FROM events`)
 	for path, form := range map[string]url.Values{
 		"/t/VAQ-1/comments": {"body": {"planted"}},
-		"/t/VAQ-1":          {"title": {"Hijacked"}},
+		"/t/VAQ-1/fields":   {"title": {"Hijacked"}},
 		"/p/VAQ/tickets":    {"title": {"Planted ticket"}},
 		"/p/VAQ/delete":     {"confirm": {"VAQ"}},
 	} {
@@ -393,7 +354,7 @@ func TestTicketPageLayout(t *testing.T) {
 	if got := strings.Join(fields, " "); got != "status priority assignee parent milestone tags tier" {
 		t.Fatalf("fields with the workflow on %q", got)
 	}
-	contains(t, text(page[strings.Index(page, "data-field-bar"):strings.Index(page, `data-field-bar-end`)]), "Tier Light m-1")
+	contains(t, text(page[strings.Index(page, "data-field-bar"):strings.Index(page, `data-field-bar-end`)]), "Tier Light", "m-1")
 }
 
 func ticketByKey(t *testing.T, e *webtest.Env, key string) gen.Ticket {
@@ -522,7 +483,7 @@ func TestCrossProjectParentRefusedByForms(t *testing.T) {
 	}
 	ticket(t, e, other, core.TicketInput{Title: "Theirs"})
 	c := e.Client()
-	for _, path := range []string{"/t/VAQ-1", "/p/VAQ/tickets"} {
+	for _, path := range []string{"/t/VAQ-1/fields", "/p/VAQ/tickets"} {
 		r := c.Post(path, url.Values{"title": {"Mine"}, "parent": {"OTH-1"}})
 		if r.Status != 422 {
 			t.Fatalf("%s: %d", path, r.Status)

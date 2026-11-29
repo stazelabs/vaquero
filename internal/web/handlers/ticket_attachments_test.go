@@ -55,8 +55,8 @@ func TestNewTicketFormHasNoAttach(t *testing.T) {
 	body := c.Get("/p/VAQ/new").Body
 	contains(t, body, "Attach files after creating the ticket.")
 	lacks(t, body, "data-attach-url")
-	// The edit form can attach.
-	contains(t, c.Get("/t/VAQ-1/edit").Body, `data-attach-url="/t/VAQ-1/attachments"`)
+	// The description edited in place can attach.
+	contains(t, c.Get("/t/VAQ-1?edit=description").Body, `id="f-body"`, `data-attach-url="/t/VAQ-1/attachments"`)
 }
 
 func TestTicketPageListsImageOnce(t *testing.T) {

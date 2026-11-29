@@ -153,8 +153,12 @@ func NewRouter(d handlers.Deps) http.Handler {
 		})
 		r.Route("/t/{ticket}", func(r chi.Router) {
 			r.Get("/", handlers.TicketShow(d))
-			r.With(fs).Post("/", handlers.TicketUpdate(d))
-			r.Get("/edit", handlers.TicketEdit(d))
+			// The edit page is gone (ruling V-R5): fields are edited in place.
+			r.Get("/edit", handlers.TicketEditGone(d))
+			r.With(fs).Post("/fields", handlers.TicketFields(d))
+			r.Get("/tag-targets", handlers.TagTargets(d))
+			r.Get("/parent-targets", handlers.ParentTargets(d))
+			r.Get("/comments/{id}/edit", handlers.CommentEditForm(d))
 			r.Post("/move", handlers.TicketMove(d))
 			r.Post("/move-to", handlers.TicketMoveTo(d))
 			r.With(fs).Post("/comments", handlers.CommentCreate(d))
