@@ -311,12 +311,35 @@ func TestWorkPromptSafety(t *testing.T) {
 	// claim someone else took stops it; a worktree is reused only under
 	// this session's own unbroken claim.
 	for _, want := range []string{
-		"lease_minutes 120", "`vaquero wait ID --timeout 90m --agent NAME`", "On exit 4", "`heartbeat` every claim you hold and run the same wait again",
-		"Whenever a wait ends, on any exit, `heartbeat` every claim before anything else", "If someone else holds it now, stop at once",
+		"lease_minutes 120", "`vaquero wait ID --timeout 90m --agent NAME`", "On exit 4", "renew them the same way and run the same wait again",
+		"Whenever a wait ends, on any exit, `heartbeat` with lease_minutes 120 every claim before anything else", "If someone else holds it now, stop at once",
 		"`git worktree list`", "Reuse a worktree only when this session made it and its own claim on VAQ-12 held throughout",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the work prompt lacks %q", want)
+		}
+	}
+	// Fix round 2: a heartbeat left without a lease resets it to the
+	// 15-minute default, so every heartbeat the prompt asks for names the
+	// full lease, and one comes right before each wait that holds claims.
+	if n := strings.Count(out, "`heartbeat`"); n < 5 || n != strings.Count(out, "`heartbeat` with lease_minutes 120") {
+		t.Errorf("%d heartbeats, %d of them with lease_minutes 120", n, strings.Count(out, "`heartbeat` with lease_minutes 120"))
+	}
+	if !strings.Contains(out, "Right before every wait, `heartbeat` with lease_minutes 120") {
+		t.Error("no heartbeat before a wait")
+	}
+	for _, h := range []string{"## 7. Decide", "## 8. Ask to merge", "## 9. Merge"} {
+		sec := out[strings.Index(out, h):]
+		if next := strings.Index(sec[3:], "\n## "); next >= 0 {
+			sec = sec[:next+3]
+		}
+		for _, wait := range []string{"`vaquero wait ID --timeout 90m --agent NAME`", "`vaquero wait --for-me --timeout 30m --agent NAME`"} {
+			if i := strings.Index(sec, wait); i >= 0 {
+				line := sec[strings.LastIndex(sec[:i], "\n")+1 : i]
+				if !strings.Contains(line, "`heartbeat` with lease_minutes 120") {
+					t.Errorf("%s: %s with no heartbeat before it", h, wait)
+				}
+			}
 		}
 	}
 	if strings.Contains(out, "if one is still there") {
