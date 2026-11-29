@@ -27,6 +27,19 @@ type RunsView struct {
 	// Lazy shows each state as "…"; Fetch asks the fragment for them.
 	Lazy, Fetch bool
 	Problem     string
+	// Audits is the Audits section's four rows, shown when ShowAudits
+	// (VAQ-105, AC-R8).
+	Audits     []AuditRow
+	ShowAudits bool
+}
+
+// AuditRow is one kind's last audit: the label, when and by whom, the
+// commit's first 7 characters, how many tickets it filed; Never says it
+// hasn't run.
+type AuditRow struct {
+	Kind, Label, Ago, By, ByID, Commit string
+	Tickets                            int
+	Never                              bool
 }
 
 // RunsPage is the runs list.
@@ -67,10 +80,56 @@ templ RunsPart(v RunsView) {
 				</details>
 			}
 		}
+		if v.ShowAudits {
+			@auditsSection(v.Project.Key, v.Audits)
+		}
 		if v.Fetch {
 			<span hidden hx-get={ "/p/" + v.Project.Key + "/runs-state" } hx-trigger="load" hx-swap="none" hx-sync="this:replace"></span>
 		}
 	</div>
+}
+
+// auditsSection is each audit's last run, a row per kind, below the runs.
+templ auditsSection(project string, rows []AuditRow) {
+	<section data-audits class="mt-6">
+		<div class="flex items-baseline justify-between gap-3">
+			<h2 class="text-sm font-semibold text-ink">Audits</h2>
+			<a href={ templ.SafeURL("/p/" + project + "/activity?kind=runs") } class="text-xs text-muted hover:text-accent">History →</a>
+		</div>
+		<ul class="mt-2 border-t border-line">
+			for _, r := range rows {
+				<li data-audit={ r.Kind } class="flex min-h-row min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-line px-1.5 py-1 text-sm">
+					@IconClass("audit", "h-3.5 w-3.5 shrink-0 text-muted")
+					<span class="w-24 shrink-0 font-medium text-ink">{ r.Label }</span>
+					if r.Never {
+						<span class="text-xs text-muted">Never run.</span>
+					} else {
+						<span class="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted">
+							<span>Last ran { r.Ago } by</span>
+							@Avatar(ActorOf(ctx, r.ByID, r.By), "sm")
+							<span class="text-ink/80">{ r.By }</span>
+							if r.Commit != "" {
+								<span>·</span>
+								<span class="font-mono">{ r.Commit }</span>
+							}
+							<span>·</span>
+							<span>{ auditTickets(r.Tickets) }</span>
+						</span>
+					}
+				</li>
+			}
+		</ul>
+	</section>
+}
+
+func auditTickets(n int) string {
+	switch n {
+	case 0:
+		return "no tickets"
+	case 1:
+		return "1 ticket"
+	}
+	return strconv.Itoa(n) + " tickets"
 }
 
 // runsProblem is the git trouble line, "Can't check the branch: why.",

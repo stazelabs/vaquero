@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
 	"slices"
@@ -34,7 +35,7 @@ func shownName(name, display string) string {
 
 // auditDTOs answers rows under their project's key, each with the keys now
 // of the tickets it filed, read in one query for all of them.
-func auditDTOs(r *http.Request, d Deps, p gen.Project, rows []auditRow) ([]api.Audit, error) {
+func auditDTOs(ctx context.Context, d Deps, p gen.Project, rows []auditRow) ([]api.Audit, error) {
 	out := make([]api.Audit, len(rows))
 	if len(rows) == 0 {
 		return out, nil
@@ -46,7 +47,7 @@ func auditDTOs(r *http.Request, d Deps, p gen.Project, rows []auditRow) ([]api.A
 		at[a.ID] = i
 		out[i] = api.Audit{ID: a.ID, Project: p.Key, Kind: a.Kind, At: a.At, By: a.by, Commit: a.CommitSha, Note: a.Note, Tickets: []string{}}
 	}
-	keys, err := d.R.ListAuditTicketKeys(r.Context(), ids)
+	keys, err := d.R.ListAuditTicketKeys(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -93,68 +94,82 @@ func APIAudits(d Deps) http.HandlerFunc {
 			api.WriteFailure(w, f)
 			return
 		}
-		ctx := r.Context()
-		latest, err := d.R.ListLatestAudits(ctx, p.ID)
+		out, _, err := auditKinds(r.Context(), d, p, kind, limit)
 		if err != nil {
 			apiFail(w, r, d, api.Internal(), err)
 			return
-		}
-		var rows []auditRow
-		for _, a := range latest {
-			rows = append(rows, auditRow{gen.Audit{ID: a.ID, ProjectID: a.ProjectID, Kind: a.Kind, At: a.At, ActorID: a.ActorID, CommitSha: a.CommitSha, Note: a.Note}, shownName(a.ActorName, a.ActorDisplayName)})
-		}
-		nLatest := len(rows)
-		if kind != "" {
-			hist, err := d.R.ListAuditHistory(ctx, gen.ListAuditHistoryParams{ProjectID: p.ID, Kind: kind, Max: limit})
-			if err != nil {
-				apiFail(w, r, d, api.Internal(), err)
-				return
-			}
-			for _, a := range hist {
-				rows = append(rows, auditRow{gen.Audit{ID: a.ID, ProjectID: a.ProjectID, Kind: a.Kind, At: a.At, ActorID: a.ActorID, CommitSha: a.CommitSha, Note: a.Note}, shownName(a.ActorName, a.ActorDisplayName)})
-			}
-		}
-		dtos, err := auditDTOs(r, d, p, rows)
-		if err != nil {
-			apiFail(w, r, d, api.Internal(), err)
-			return
-		}
-		out := api.Audits{Kinds: make([]api.AuditKind, 0, len(core.AuditKinds))}
-		for _, k := range core.AuditKinds {
-			ak := api.AuditKind{Kind: k}
-			for i := range nLatest {
-				if dtos[i].Kind != k {
-					continue
-				}
-				a := dtos[i]
-				ak.Last = &a
-				at, perr := timefmt.Parse(a.At)
-				if perr != nil {
-					apiFail(w, r, d, api.Internal(), perr)
-					return
-				}
-				days := int(startOfDay(d.Now()).Sub(startOfDay(at)) / (24 * time.Hour))
-				n, cerr := d.R.CountRunMergesSince(ctx, gen.CountRunMergesSinceParams{ProjectID: sql.NullString{String: p.ID, Valid: true}, At: a.At})
-				if cerr != nil {
-					apiFail(w, r, d, api.Internal(), cerr)
-					return
-				}
-				merged := int(n)
-				ak.DaysSince, ak.RunsMergedSince = &days, &merged
-			}
-			out.Kinds = append(out.Kinds, ak)
-		}
-		if kind != "" {
-			out.History = dtos[nLatest:]
 		}
 		api.WriteJSON(w, http.StatusOK, out)
 	}
 }
 
-// startOfDay is t's UTC date at midnight.
-func startOfDay(t time.Time) time.Time {
-	y, m, d := t.UTC().Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+// auditKinds is the one read of a project's audits, for the API's GET and the
+// Runs page, so they never differ: the four kinds in order, each with its
+// latest record, whole UTC days since it and the runs merged since; a
+// non-empty kind adds its history (at most limit), newest first. The map
+// gives each audit's recorder's actor id, for a page's avatar. Reads: the
+// latest per kind, the history, one read of every audit's tickets, and a
+// count per kind that has a record.
+func auditKinds(ctx context.Context, d Deps, p gen.Project, kind string, limit int64) (api.Audits, map[string]string, error) {
+	latest, err := d.R.ListLatestAudits(ctx, p.ID)
+	if err != nil {
+		return api.Audits{}, nil, err
+	}
+	var rows []auditRow
+	for _, a := range latest {
+		rows = append(rows, auditRow{gen.Audit{ID: a.ID, ProjectID: a.ProjectID, Kind: a.Kind, At: a.At, ActorID: a.ActorID, CommitSha: a.CommitSha, Note: a.Note}, shownName(a.ActorName, a.ActorDisplayName)})
+	}
+	nLatest := len(rows)
+	if kind != "" {
+		hist, err := d.R.ListAuditHistory(ctx, gen.ListAuditHistoryParams{ProjectID: p.ID, Kind: kind, Max: limit})
+		if err != nil {
+			return api.Audits{}, nil, err
+		}
+		for _, a := range hist {
+			rows = append(rows, auditRow{gen.Audit{ID: a.ID, ProjectID: a.ProjectID, Kind: a.Kind, At: a.At, ActorID: a.ActorID, CommitSha: a.CommitSha, Note: a.Note}, shownName(a.ActorName, a.ActorDisplayName)})
+		}
+	}
+	dtos, err := auditDTOs(ctx, d, p, rows)
+	if err != nil {
+		return api.Audits{}, nil, err
+	}
+	byID := make(map[string]string, len(rows))
+	for _, a := range rows {
+		byID[a.ID] = a.ActorID
+	}
+	out := api.Audits{Kinds: make([]api.AuditKind, 0, len(core.AuditKinds))}
+	for _, k := range core.AuditKinds {
+		ak := api.AuditKind{Kind: k}
+		for i := range nLatest {
+			if dtos[i].Kind != k {
+				continue
+			}
+			a := dtos[i]
+			ak.Last = &a
+			at, perr := timefmt.Parse(a.At)
+			if perr != nil {
+				return api.Audits{}, nil, perr
+			}
+			days := auditDaysSince(d.Now(), at)
+			n, cerr := d.R.CountRunMergesSince(ctx, gen.CountRunMergesSinceParams{ProjectID: sql.NullString{String: p.ID, Valid: true}, At: a.At})
+			if cerr != nil {
+				return api.Audits{}, nil, cerr
+			}
+			merged := int(n)
+			ak.DaysSince, ak.RunsMergedSince = &days, &merged
+		}
+		out.Kinds = append(out.Kinds, ak)
+	}
+	if kind != "" {
+		out.History = dtos[nLatest:]
+	}
+	return out, byID, nil
+}
+
+// auditDaysSince is whole 24-hour spans from at to now, never below 0: the
+// API's days_since and the Runs page's "2 days ago" read it alike (AC-R5).
+func auditDaysSince(now, at time.Time) int {
+	return max(0, int(now.Sub(at)/(24*time.Hour)))
 }
 
 // APIAuditCreate is POST /api/v1/projects/{key}/audits {kind, commit?,
@@ -181,7 +196,7 @@ func APIAuditCreate(d Deps) http.HandlerFunc {
 			apiCoreFail(w, r, d, p, err)
 			return
 		}
-		out, err := auditDTOs(r, d, p, []auditRow{{rec, core.ActorName(a)}})
+		out, err := auditDTOs(r.Context(), d, p, []auditRow{{rec, core.ActorName(a)}})
 		if err != nil {
 			apiFail(w, r, d, api.Internal(), err)
 			return

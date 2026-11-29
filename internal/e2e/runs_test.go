@@ -150,3 +150,56 @@ func TestE2ERunsLiveRefresh(t *testing.T) {
 		t.Error("the work log fold closed")
 	}
 }
+
+// VAQ-105: the Runs page's Audits section is visible with the workflow on,
+// fits at every width in both colour schemes, shows a record made while the
+// page is open without a reload, and History → opens Activity with the Runs
+// and audits group chosen.
+func TestE2ERunsAudits(t *testing.T) {
+	for _, w := range []int64{375, 640, 768, 1280} {
+		for _, scheme := range []string{"light", "dark"} {
+			t.Run(fmt.Sprintf("%d-%s", w, scheme), func(t *testing.T) {
+				env := webtest.New(t)
+				f := newProject(t, env, "RUN")
+				ctx := context.Background()
+				on := true
+				if _, err := env.Deps.Core.UpdateProject(ctx, env.Deps.Actor.ID, f.project.ID, core.ProjectPatch{Workflow: &on}); err != nil {
+					t.Fatal(err)
+				}
+				f.ticket("A ticket with a rather long title that has to be cut somewhere on a phone", "")
+				p := open(t, env, w, 900)
+				p.scheme(scheme)
+				p.goTo("/p/RUN/runs")
+				p.until(`document.querySelector("[data-audits]") !== null && document.querySelectorAll("[data-audit]").length === 4`)
+				fits := func(when string) {
+					t.Helper()
+					if !eval[bool](p, `(function () { var a = document.querySelector("[data-audits]"); return a.scrollWidth <= a.clientWidth; })()`) {
+						t.Errorf("%s: an audit row overflows at %d px", when, w)
+					}
+					if sw := eval[int64](p, `document.documentElement.scrollWidth`); sw > w {
+						t.Errorf("%s: the page is %d px wide at %d px", when, sw, w)
+					}
+				}
+				fits("never run")
+				if n := eval[int64](p, `document.querySelectorAll("[data-audit]").length`); n != 4 {
+					t.Errorf("%d rows", n)
+				}
+
+				// A record made while the page is open appears on its own.
+				if _, err := env.Deps.Core.RecordAudit(ctx, env.Deps.Actor.ID, f.project.ID, core.AuditInput{Kind: "hygiene", Commit: "a1b2c3d4e5f6", Tickets: []string{"RUN-1"}}); err != nil {
+					t.Fatal(err)
+				}
+				p.until(`document.querySelector('[data-audit="hygiene"]').textContent.includes("Last ran")`)
+				if !eval[bool](p, `document.querySelector('[data-audit="hygiene"]').textContent.includes("a1b2c3d") && document.querySelector('[data-audit="hygiene"]').textContent.includes("1 ticket")`) {
+					t.Error("the row lacks its commit or ticket count")
+				}
+				fits("recorded")
+
+				p.reloaded(func() { p.click(`[data-audits] a[href$="activity?kind=runs"]`) }, `location.pathname === "/p/RUN/activity" && location.search.indexOf("kind=runs") >= 0`)
+				if !eval[bool](p, `document.body.textContent.includes("Runs and audits")`) {
+					t.Error("Activity doesn't show the Runs and audits group chosen")
+				}
+			})
+		}
+	}
+}

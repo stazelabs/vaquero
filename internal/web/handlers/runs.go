@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -121,6 +122,10 @@ func RunsList(d Deps) http.HandlerFunc {
 			return
 		}
 		v := templates.RunsView{Project: p, Open: open, Merged: merged, MergedMore: more}
+		if v.Audits, v.ShowAudits, err = auditRows(r.Context(), d, p); err != nil {
+			serverError(w, r, d, err)
+			return
+		}
 		if v.Problem = runsGitProblem(d, p); v.Problem == "" {
 			// A full page starts at "…"; a live refresh keeps each chip at
 			// the database's state until the fragment answers.
@@ -129,6 +134,52 @@ func RunsList(d Deps) http.HandlerFunc {
 		}
 		render(w, r, d, http.StatusOK, templates.RunsPage(v))
 	}
+}
+
+// auditRows is the Audits section: the same read as the API's GET
+// (auditKinds), four rows in kind order. It shows when the workflow is on or
+// the project has any record (AC-R8), so a workflow-off project with none
+// renders as it always did.
+func auditRows(ctx context.Context, d Deps, p gen.Project) ([]templates.AuditRow, bool, error) {
+	kinds, byID, err := auditKinds(ctx, d, p, "", 0)
+	if err != nil {
+		return nil, false, err
+	}
+	rows := make([]templates.AuditRow, 0, len(kinds.Kinds))
+	any := false
+	for _, k := range kinds.Kinds {
+		row := templates.AuditRow{Kind: k.Kind, Label: core.AuditKindLabel(k.Kind), Never: k.Last == nil}
+		if a := k.Last; a != nil {
+			any = true
+			row.By, row.ByID, row.Tickets = a.By, byID[a.ID], len(a.Tickets)
+			row.Ago = auditAgo(*k.DaysSince, a.At, d.Now())
+			if len(a.Commit) >= 7 {
+				row.Commit = a.Commit[:7]
+			}
+		}
+		rows = append(rows, row)
+	}
+	return rows, p.Workflow != 0 || any, nil
+}
+
+// auditAgo words days_since for a row: "2 days ago", "yesterday", or within
+// the day the feed's words in lower case ("just now", "3 hours ago").
+func auditAgo(days int, at string, now time.Time) string {
+	switch {
+	case days == 1:
+		return "yesterday"
+	case days > 1:
+		return strconv.Itoa(days) + " days ago"
+	}
+	t, err := timefmt.Parse(at)
+	if err != nil {
+		return "today"
+	}
+	s := timefmt.Ago(t, now, nil)
+	if s == "Yesterday" { // a calendar day back, under 24 hours
+		return "yesterday"
+	}
+	return strings.ToLower(s[:1]) + s[1:]
 }
 
 // RunsGit is GET /p/{key}/runs-state: every listed run's state out of band,
