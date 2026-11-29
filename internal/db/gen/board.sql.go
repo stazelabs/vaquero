@@ -139,6 +139,9 @@ SELECT t.id, t.number, t.title, t.priority, t.status_id, t.position, t.status_ch
        coalesce(t.claim_expires_at, '') AS claim_expires_at,
        coalesce(t.claimed_by, '') AS claimant_id,
        coalesce(t.assignee_id, '') AS assignee_id,
+       coalesce(t.milestone_id, '') AS milestone_id,
+       coalesce(ms.name, '') AS milestone_name,
+       coalesce(ms.due_on, '') AS milestone_due,
        -- W-R21: the ticket's unmerged run (at most one) and its maker.
        CAST(coalesce((SELECT r.name FROM run_tickets rt JOIN runs r ON r.id = rt.run_id
                       WHERE rt.ticket_id = t.id AND r.merged_head = ''), '') AS TEXT) AS run_name,
@@ -183,6 +186,7 @@ FROM tickets t
 JOIN statuses s ON s.id = t.status_id
 LEFT JOIN actors a ON a.id = t.assignee_id
 LEFT JOIN actors ca ON ca.id = t.claimed_by
+LEFT JOIN milestones ms ON ms.id = t.milestone_id
 WHERE t.project_id = ?1
   AND (?2 IS NULL OR t.id = ?2)
   AND (?3 IS NULL OR t.parent_id = ?3)
@@ -228,6 +232,9 @@ type ListBoardTicketsRow struct {
 	ClaimExpiresAt  string
 	ClaimantID      string
 	AssigneeID      string
+	MilestoneID     string
+	MilestoneName   string
+	MilestoneDue    string
 	RunName         string
 	RunMaker        string
 	Ready           bool
@@ -280,6 +287,9 @@ func (q *Queries) ListBoardTickets(ctx context.Context, arg ListBoardTicketsPara
 			&i.ClaimExpiresAt,
 			&i.ClaimantID,
 			&i.AssigneeID,
+			&i.MilestoneID,
+			&i.MilestoneName,
+			&i.MilestoneDue,
 			&i.RunName,
 			&i.RunMaker,
 			&i.Ready,

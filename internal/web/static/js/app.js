@@ -1282,7 +1282,9 @@ document.addEventListener("change", function (ev) {
 // remembered per project in this browser (a click on a group's header
 // records it; a group the list is filtered to stays open). Done and
 // cancelled groups show 50 tickets and load 50 more at a time; a live
-// refresh of #list says how many each shows (shown=STATUS:N), so the
+// refresh of #list says how many each shows (shown=ID:N, the group's id: a
+// status id, `priority:2`, `assignee:ID`, `milestone:ID`, `category:todo`, or
+// `done` and `cancelled` for the closed groups of any grouping, AB-R11), so the
 // server renders as many again.
 (function () {
   function list() {

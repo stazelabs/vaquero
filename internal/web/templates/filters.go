@@ -25,6 +25,8 @@ type FilterBar struct {
 	// StatusName names the status filter (the list only): the status's
 	// name, "Unknown" for an id the project lacks.
 	StatusName string
+	// Arrange adds the Group and Sort menus: the list's (AB-R5).
+	Arrange bool
 }
 
 // MenuOption is one choice in a filter menu: the filter value and its words.
@@ -182,3 +184,38 @@ func menuItemClass(on bool) string {
 	}
 	return base + "text-ink"
 }
+
+// Group and sort fields as the menus word them (AB-R5); the first of each
+// is the default.
+var groupFields = []MenuOption{
+	{"", "Status"}, {board.ByPriority, "Priority"}, {board.ByAssignee, "Assignee"}, {board.ByMilestone, "Milestone"},
+}
+
+var sortFields = []MenuOption{
+	{"", "Board order"}, {board.ByPriority, "Priority"}, {board.ByStatus, "Status"}, {board.ByAssignee, "Assignee"}, {board.ByMilestone, "Milestone"},
+}
+
+func fieldName(fields []MenuOption, v string) string {
+	for _, o := range fields {
+		if o.Value == v {
+			return o.Label
+		}
+	}
+	return fields[0].Label
+}
+
+func (b FilterBar) groupName() string { return fieldName(groupFields, b.Filter.By) }
+func (b FilterBar) sortName() string  { return fieldName(sortFields, b.Filter.Sort) }
+
+func (b FilterBar) fieldItems(fields []MenuOption, key, current string) []MenuItem {
+	out := make([]MenuItem, len(fields))
+	for i, o := range fields {
+		out[i] = MenuItem{Label: o.Label, Href: b.href(b.Filter.With(key, o.Value)), On: o.Value == current}
+	}
+	return out
+}
+
+// groupItems and sortItems are the Group and Sort menus' choices; the
+// current one is marked, and the default clears its key.
+func (b FilterBar) groupItems() []MenuItem { return b.fieldItems(groupFields, "by", b.Filter.By) }
+func (b FilterBar) sortItems() []MenuItem  { return b.fieldItems(sortFields, "sort", b.Filter.Sort) }

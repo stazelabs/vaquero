@@ -25,12 +25,13 @@ type ListView struct {
 	Bar     FilterBar
 }
 
-// ListGroup is one status in the list: a disclosure, open unless it is
+// ListGroup is one group of the list (a status, a priority, an assignee, a
+// milestone: AB-R5): a disclosure, open unless it is
 // paged (done and cancelled), which shows Shown and offers the next page
 // from Next (0 when nothing is left). Forced is a group the list is
 // filtered to: always open, whatever the browser remembers.
 type ListGroup struct {
-	Column       board.Column
+	Group        board.Group
 	Shown        []board.Card
 	Paged        bool
 	Next         int
@@ -48,8 +49,8 @@ templ projectBar(p gen.Project, view string, f board.Filter) {
 		<h1 class="min-w-0 truncate text-sm font-semibold text-ink" title={ p.Name }><span class="sr-only">{ p.Key } </span>{ p.Name }</h1>
 	</div>
 	<nav aria-label="Project" class="ml-auto flex shrink-0 items-center gap-1">
-		@viewTab(FilterHref("/p/"+p.Key, f.With("category", "")), "focus", "Focus", view == "focus")
-		@viewTab(FilterHref("/p/"+p.Key+"/board", f.With("category", "")), "board", "Board", view == "board")
+		@viewTab(FilterHref("/p/"+p.Key, f.ForBoard().With("category", "")), "focus", "Focus", view == "focus")
+		@viewTab(FilterHref("/p/"+p.Key+"/board", f.ForBoard().With("category", "")), "board", "Board", view == "board")
 		@viewTab(FilterHref("/p/"+p.Key+"/list", f), "list", "List", view == "list")
 		@viewTab("/p/"+p.Key+"/runs", "run", "Runs", view == "runs")
 		@viewTab("/p/"+p.Key+"/docs", "docs", "Docs", view == "docs")
@@ -457,19 +458,17 @@ templ listSection(v ListView) {
 				@emptyState("no-results", "No tickets match.")
 			}
 			for _, g := range v.Groups {
-				if len(g.Column.Cards) > 0 {
+				if len(g.Group.Cards) > 0 {
 					<details
-						data-list-group={ g.Column.Status.ID }
+						data-list-group={ g.Group.ID }
 						data-paged?={ g.Paged }
 						data-force-open?={ g.Forced }
 						open?={ g.Open }
 						class="group/list"
 					>
 						<summary class={ h2IconClass + " cursor-pointer list-none hover:text-accent [&::-webkit-details-marker]:hidden" }>
-							<span class={ categoryTint(g.Column.Status.Category) }>
-								@Icon(CategoryIcon(g.Column.Status.Category))
-							</span>
-							{ g.Column.Status.Name } <span class="font-normal">· { itoa(int64(len(g.Column.Cards))) }</span>
+							@groupIcon(g.Group, v.Filter.By)
+							{ g.Group.Label } <span class="font-normal">· { itoa(int64(len(g.Group.Cards))) }</span>
 							<span class="transition-transform group-open/list:rotate-180">
 								@Icon("expand")
 							</span>
@@ -481,6 +480,28 @@ templ listSection(v ListView) {
 				}
 			}
 		</div>
+}
+
+// groupIcon is a list group's glyph: its category's for a status group (and
+// the closed groups), its priority's, else the field's own.
+templ groupIcon(g board.Group, by string) {
+	if g.Category != "" {
+		<span class={ categoryTint(g.Category) }>
+			@Icon(CategoryIcon(g.Category))
+		</span>
+	} else if PriorityIcon(g.Priority) != "" {
+		<span class={ priorityMarkClass(g.Priority) }>
+			@Icon(PriorityIcon(g.Priority))
+		</span>
+	} else if by == board.ByAssignee {
+		<span class="text-muted">
+			@Icon("person")
+		</span>
+	} else if by == board.ByMilestone {
+		<span class="text-muted">
+			@Icon("milestone")
+		</span>
+	}
 }
 
 // ListRows is a list group's rows and, when more are left, its "Show 50

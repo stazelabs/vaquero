@@ -20,6 +20,11 @@ type Filter struct {
 	Assignee     string // "" any; an actor id
 	Category     string // "" any; one of core.Categories
 	Status       string // "" any; a status id (the list only: Focus and the board drop it)
+	// By and Sort arrange the list (AB-R5; the list only): By groups by
+	// "priority", "assignee" or "milestone" ("" is status), Sort orders the
+	// rows by "priority", "status", "assignee" or "milestone" ("" is board
+	// order). Neither narrows anything.
+	By, Sort string
 }
 
 // maxValue bounds a filter value read from a URL, in characters.
@@ -39,6 +44,12 @@ func ParseFilter(q url.Values) Filter {
 		f.Priority = n
 	}
 	f.Status = clip(q.Get("status"))
+	if v := q.Get("by"); validBy(v) {
+		f.By = v
+	}
+	if v := q.Get("sort"); validSort(v) {
+		f.Sort = v
+	}
 	if c := q.Get("category"); slices.Contains(core.Categories, c) {
 		f.Category = c
 	}
@@ -79,6 +90,12 @@ func (f Filter) Query() url.Values {
 	if f.Status != "" {
 		q.Set("status", f.Status)
 	}
+	if f.By != "" {
+		q.Set("by", f.By)
+	}
+	if f.Sort != "" {
+		q.Set("sort", f.Sort)
+	}
 	return q
 }
 
@@ -94,5 +111,17 @@ func (f Filter) With(key, value string) Filter {
 	return ParseFilter(q)
 }
 
+// ForBoard is the filter as Focus and the board read it: without the
+// list's By and Sort (and, with lists across projects, their projects).
+func (f Filter) ForBoard() Filter {
+	f.By, f.Sort = "", ""
+	return f
+}
+
+// Arrangement is how the list groups and orders its cards under f.
+func (f Filter) Arrangement(spanning bool) Arrangement {
+	return Arrangement{By: f.By, Sort: f.Sort, Spanning: spanning}
+}
+
 // Active says whether anything is being filtered.
-func (f Filter) Active() bool { return len(f.Query()) > 0 }
+func (f Filter) Active() bool { return len(f.ForBoard().Query()) > 0 }

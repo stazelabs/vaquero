@@ -62,7 +62,7 @@ func ProjectFocus(d Deps) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		f := board.ParseFilter(r.URL.Query())
+		f := board.ParseFilter(r.URL.Query()).ForBoard()
 		fo, err := board.LoadFocus(r.Context(), d.R, d.files(), p, d.Actor, f, d.Now())
 		if err != nil {
 			serverError(w, r, d, err)
@@ -93,7 +93,7 @@ func FocusFragment(d Deps) http.HandlerFunc {
 			return
 		}
 		now := d.Now()
-		fo, err := board.LoadFocus(r.Context(), d.R, d.files(), p, d.Actor, board.ParseFilter(r.URL.Query()), now)
+		fo, err := board.LoadFocus(r.Context(), d.R, d.files(), p, d.Actor, board.ParseFilter(r.URL.Query()).ForBoard(), now)
 		if err != nil {
 			serverError(w, r, d, err)
 			return
@@ -173,7 +173,7 @@ func ProjectBoard(d Deps) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		f := board.ParseFilter(r.URL.Query())
+		f := board.ParseFilter(r.URL.Query()).ForBoard()
 		if r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Target") == "board" {
 			boardFragment(w, r, d, p, f)
 			return
@@ -199,7 +199,7 @@ func BoardFragment(d Deps) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		boardFragment(w, r, d, p, board.ParseFilter(r.URL.Query()))
+		boardFragment(w, r, d, p, board.ParseFilter(r.URL.Query()).ForBoard())
 	}
 }
 
@@ -215,42 +215,50 @@ func boardFragment(w http.ResponseWriter, r *http.Request, d Deps, p gen.Project
 // ListPageSize is how many tickets a done or cancelled group shows at a time.
 const ListPageSize = 50
 
-// listPaged says whether a status category's list group is paged.
-func listPaged(category string) bool { return category == "done" || category == "cancelled" }
-
 // listShown reads how many rows the browser shows of each paged group
-// (shown=STATUS:N, comma-separated or repeated), so a live refresh renders
-// as many. Malformed entries are ignored.
+// (shown=ID:N, comma-separated or repeated; the id is the group's, which
+// may hold a colon: the number follows the last one), so a live refresh
+// renders as many. Malformed entries are ignored.
 func listShown(q url.Values) map[string]int {
 	out := map[string]int{}
 	for _, v := range q["shown"] {
 		for part := range strings.SplitSeq(v, ",") {
-			id, n, ok := strings.Cut(part, ":")
-			if !ok {
+			i := strings.LastIndexByte(part, ':')
+			if i < 0 {
 				continue
 			}
-			if k, err := strconv.Atoi(n); err == nil && k > 0 {
-				out[id] = k
+			if k, err := strconv.Atoi(part[i+1:]); err == nil && k > 0 {
+				out[part[:i]] = k
 			}
 		}
 	}
 	return out
 }
 
+// flatten is LoadList's columns as one run of cards in board order, the
+// input of board.Arrange.
+func flatten(cols []board.Column) []board.Card {
+	var out []board.Card
+	for _, c := range cols {
+		out = append(out, c.Cards...)
+	}
+	return out
+}
+
 // listPage answers one page of a paged group's rows, with its "Show 50
 // more" row. Bad input answers no rows: an offset that isn't a number from
-// 0 to the group's size, or a group that isn't one of cols' paged ones (an
-// unknown status, an active one, or one the filter leaves out).
-func listPage(w http.ResponseWriter, r *http.Request, d Deps, p gen.Project, f board.Filter, cols []board.Column, group, offsetText string) {
-	i := slices.IndexFunc(cols, func(c board.Column) bool { return c.Status.ID == group && listPaged(c.Status.Category) })
+// 0 to the group's size, or a group that isn't one of groups' paged ones
+// (an unknown id, an open one, or one the filter leaves out).
+func listPage(w http.ResponseWriter, r *http.Request, d Deps, p gen.Project, f board.Filter, groups []board.Group, group, offsetText string) {
+	i := slices.IndexFunc(groups, func(g board.Group) bool { return g.ID == group && g.Closed })
 	offset, err := strconv.Atoi(offsetText)
-	if i < 0 || err != nil || offset < 0 || offset > len(cols[i].Cards) {
+	if i < 0 || err != nil || offset < 0 || offset > len(groups[i].Cards) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	c := cols[i]
+	c := groups[i]
 	end := min(offset+ListPageSize, len(c.Cards))
-	g := templates.ListGroup{Column: c, Shown: c.Cards[offset:end], Paged: true}
+	g := templates.ListGroup{Group: c, Shown: c.Cards[offset:end], Paged: true}
 	if end < len(c.Cards) {
 		g.Next = end
 		g.More = min(ListPageSize, len(c.Cards)-end)
@@ -258,10 +266,12 @@ func listPage(w http.ResponseWriter, r *http.Request, d Deps, p gen.Project, f b
 	render(w, r, d, http.StatusOK, templates.ListRows(p, f, g))
 }
 
-// ProjectListView lists every status with every matching ticket. Done and
-// cancelled groups show ListPageSize at a time (more when the page says it
-// shows more: shown=STATUS:N); ?group=STATUS&offset=N answers the rows of
-// that group's next page alone (listPage).
+// ProjectListView lists every status (or, by `by=`, every priority,
+// assignee or milestone) with every matching ticket, ordered by `sort=`
+// (board.Arrange, AB-R5). Done and cancelled groups show ListPageSize at a
+// time (more when the page says it shows more: shown=ID:N);
+// ?group=ID&offset=N answers the rows of that group's next page alone
+// (listPage).
 func ProjectListView(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := projectFromURL(w, r, d)
@@ -275,25 +285,26 @@ func ProjectListView(d Deps) http.HandlerFunc {
 			serverError(w, r, d, err)
 			return
 		}
+		arranged := board.Arrange(flatten(cols), f.Arrangement(false))
 		if q.Has("group") {
-			listPage(w, r, d, p, f, cols, q.Get("group"), q.Get("offset"))
+			listPage(w, r, d, p, f, arranged, q.Get("group"), q.Get("offset"))
 			return
 		}
 		shown := listShown(q)
-		groups := make([]templates.ListGroup, 0, len(cols))
-		for _, c := range cols {
-			g := templates.ListGroup{Column: c, Shown: c.Cards, Open: true}
-			if listPaged(c.Status.Category) {
+		groups := make([]templates.ListGroup, 0, len(arranged))
+		for _, a := range arranged {
+			g := templates.ListGroup{Group: a, Shown: a.Cards, Open: true}
+			if a.Closed {
 				g.Paged = true
 				g.Forced = f.Category != "" || f.Status != ""
 				g.Open = g.Forced
 				n := ListPageSize
-				if want := shown[c.Status.ID]; want > n {
+				if want := shown[a.ID]; want > n {
 					n = (want + ListPageSize - 1) / ListPageSize * ListPageSize
 				}
-				if n < len(c.Cards) {
-					g.Shown, g.Next = c.Cards[:n], n
-					g.More = min(ListPageSize, len(c.Cards)-n)
+				if n < len(a.Cards) {
+					g.Shown, g.Next = a.Cards[:n], n
+					g.More = min(ListPageSize, len(a.Cards)-n)
 				}
 			}
 			groups = append(groups, g)
@@ -303,6 +314,7 @@ func ProjectListView(d Deps) http.HandlerFunc {
 			serverError(w, r, d, err)
 			return
 		}
+		bar.Arrange = true
 		render(w, r, d, http.StatusOK, templates.ListPage(templates.ListView{Project: p, Filter: f, Groups: groups, Bar: bar}))
 	}
 }
@@ -372,6 +384,6 @@ func TicketMove(d Deps) http.HandlerFunc {
 			return
 		}
 		q, _ := url.ParseQuery(r.PostFormValue("filter"))
-		boardFragment(w, r, d, p, board.ParseFilter(q))
+		boardFragment(w, r, d, p, board.ParseFilter(q).ForBoard())
 	}
 }

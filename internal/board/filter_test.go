@@ -101,3 +101,30 @@ func TestFilterStatus(t *testing.T) {
 		t.Fatalf("not cleared: %+v", g)
 	}
 }
+
+func TestFilterByAndSort(t *testing.T) {
+	q, _ := url.ParseQuery("by=assignee&sort=priority&tag=ui")
+	f := board.ParseFilter(q)
+	if f.By != "assignee" || f.Sort != "priority" {
+		t.Fatalf("parsed %+v", f)
+	}
+	if got := f.Query().Encode(); got != "by=assignee&sort=priority&tag=ui" {
+		t.Errorf("query %q", got)
+	}
+	if g := f.With("tag", ""); g.By != "assignee" || g.Sort != "priority" || g.Tag != "" {
+		t.Errorf("With dropped them: %+v", g)
+	}
+	if g := f.With("by", ""); g.By != "" || g.Sort != "priority" {
+		t.Errorf("clearing by: %+v", g)
+	}
+	b := f.ForBoard()
+	if b.By != "" || b.Sort != "" || b.Tag != "ui" {
+		t.Errorf("ForBoard %+v", b)
+	}
+	for _, raw := range []string{"by=bogus&sort=bogus", "by=status&sort=board", "by=&sort="} {
+		q, _ := url.ParseQuery(raw)
+		if g := board.ParseFilter(q); g.By != "" || g.Sort != "" {
+			t.Errorf("%s: %+v", raw, g)
+		}
+	}
+}

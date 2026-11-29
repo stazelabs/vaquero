@@ -61,6 +61,14 @@ type Card struct {
 	// Run is the name of the ticket's unmerged run, "" for none (W-R21);
 	// RunMaker its maker, for Focus's group header.
 	Run, RunMaker string
+	// For the list's grouping and sorting (AB-R5): the ticket's milestone
+	// (id, name, due day as stored; "" for none), its status (id, name,
+	// category and position), its board position and its project's key.
+	MilestoneID, Milestone, MilestoneDue string
+	StatusID, Status, StatusCategory     string
+	StatusPosition                       int64
+	Position                             float64
+	ProjectKey                           string
 }
 
 // Column is one status and its cards, top to bottom.
@@ -195,6 +203,7 @@ func columns(ctx context.Context, q *gen.Queries, files readiness.Files, p gen.P
 			continue // another category
 		}
 		c := &cols[i]
+		s := c.Status
 		if !now.IsZero() && r.StatusCategory == "done" {
 			if at, err := timefmt.Parse(r.StatusChangedAt); err == nil && at.Before(cutoff) {
 				c.Older++
@@ -219,6 +228,15 @@ func columns(ctx context.Context, q *gen.Queries, files readiness.Files, p gen.P
 			ClaimantIsAgent: r.ClaimantKind == "agent",
 			Run:             r.RunName,
 			RunMaker:        r.RunMaker,
+			MilestoneID:     r.MilestoneID,
+			Milestone:       r.MilestoneName,
+			MilestoneDue:    r.MilestoneDue,
+			StatusID:        s.ID,
+			Status:          s.Name,
+			StatusCategory:  s.Category,
+			StatusPosition:  s.Position,
+			Position:        r.Position,
+			ProjectKey:      p.Key,
 		})
 		if workflow {
 			c.Cards[len(c.Cards)-1].Tier = r.Tier

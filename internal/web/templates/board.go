@@ -84,7 +84,7 @@ func milestoneFilterName(b board.Board) string {
 
 func listEmpty(groups []ListGroup) bool {
 	for _, g := range groups {
-		if len(g.Column.Cards) > 0 {
+		if len(g.Group.Cards) > 0 {
 			return false
 		}
 	}
@@ -136,7 +136,7 @@ func ClaimNote(claimantID, claimant, expires, viewerID string, now time.Time, en
 // listPageHref is the address of a list group's next page.
 func listPageHref(p gen.Project, f board.Filter, g ListGroup) string {
 	q := f.Query()
-	q.Set("group", g.Column.Status.ID)
+	q.Set("group", g.Group.ID)
 	q.Set("offset", strconv.Itoa(g.Next))
 	return "/p/" + p.Key + "/list?" + q.Encode()
 }
