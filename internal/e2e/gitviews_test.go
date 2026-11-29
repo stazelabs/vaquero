@@ -26,7 +26,7 @@ func TestE2EGitViews(t *testing.T) {
 	r.Checkout("git-1-slug-" + strings.Repeat("long-", 12))
 	r.WriteCommit("side.txt", "s\n", "side work (GIT-1)")
 	r.Checkout("main")
-	for _, w := range []int64{375, 1280} {
+	for _, w := range []int64{375, 640, 768, 1280} {
 		for _, scheme := range []string{"light", "dark"} {
 			t.Run(fmt.Sprintf("%d-%s", w, scheme), func(t *testing.T) {
 				env := webtest.New(t)
@@ -51,7 +51,7 @@ func TestE2EGitViews(t *testing.T) {
 				p.goTo("/t/GIT-1#references")
 				p.until(`document.querySelector("#commits [data-commit-branches] a") !== null`)
 				wide("the ticket page")
-				p.reloaded(func() { p.click(`#commits ul.space-y-1 a[href^="/p/GIT/commits/"]`) }, `document.querySelector("[data-commit]") !== null`)
+				p.reloaded(func() { p.click(`#commits [data-commit-row] a[href^="/p/GIT/commits/"]`) }, `document.querySelector("[data-commit]") !== null`)
 				wide("the commit view")
 				if !eval[bool](p, `document.querySelector("[data-commit-release] a[href='/p/GIT/releases/v0.1.0']") !== null`) {
 					t.Error("the commit doesn't link its release")

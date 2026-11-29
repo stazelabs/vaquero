@@ -32,7 +32,8 @@ type CommitView struct {
 	Author, When   string
 	Added, Removed int
 	Files          []CommitViewFile
-	FilesMore      bool
+	FilesTotal     int  // every file the commit touched
+	FilesMore      bool // the list is shorter than FilesTotal
 	Release        string // "" when in no release
 	ReleaseHref    string
 	Main           string
@@ -121,7 +122,7 @@ templ CommitPage(v CommitView) {
 			</p>
 			<h2 class={ h2IconClass + " mt-6" }>
 				@Icon("file")
-				{ changedWord(len(v.Files), v.FilesMore) }
+				{ changedWord(v.FilesTotal) }
 				<span class="ml-2 font-mono text-sm font-normal text-muted">+{ strconv.Itoa(v.Added) } −{ strconv.Itoa(v.Removed) }</span>
 			</h2>
 			<ul data-commit-files class="mt-2 space-y-1">
@@ -150,12 +151,9 @@ templ CommitPage(v CommitView) {
 }
 
 // changedWord is "1 file changed", "3 files changed".
-func changedWord(n int, more bool) string {
-	switch {
-	case n == 1 && !more:
+func changedWord(n int) string {
+	if n == 1 {
 		return "1 file changed"
-	case more:
-		return "Many files changed"
 	}
 	return strconv.Itoa(n) + " files changed"
 }
@@ -184,7 +182,7 @@ templ BranchPage(v BranchView) {
 					if len(v.Rows) == 0 {
 						No commits that { v.Main } hasn't got.
 					} else {
-						{ commitsNotOn(len(v.Rows), v.Main) }
+						{ commitsNotOnMore(len(v.Rows), v.More, v.Main) }
 					}
 				</span>
 				if v.Merged {
@@ -204,9 +202,13 @@ templ BranchPage(v BranchView) {
 	}
 }
 
-// commitsNotOn is "1 commit not on main", "3 commits not on main".
-func commitsNotOn(n int, main string) string {
-	if n == 1 {
+// commitsNotOnMore is "1 commit not on main", "3 commits not on main", and
+// with more, "200+ commits not on main".
+func commitsNotOnMore(n int, more bool, main string) string {
+	switch {
+	case more:
+		return strconv.Itoa(n) + "+ commits not on " + main
+	case n == 1:
 		return "1 commit not on " + main
 	}
 	return strconv.Itoa(n) + " commits not on " + main

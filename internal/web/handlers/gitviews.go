@@ -127,19 +127,29 @@ func CommitView(d Deps) http.HandlerFunc {
 			http.Redirect(w, r, commitURL(p.Key, c.Hash), http.StatusFound)
 			return
 		}
-		stats, err := repo.FileStats(ctx, c.Hash)
+		stats, cut, err := repo.FileStats(ctx, c.Hash)
 		if err != nil {
 			fail(err)
 			return
 		}
 		var paths []string
+		v.FilesTotal = len(stats)
 		for _, s := range stats {
 			v.Added += s.Added
 			v.Removed += s.Removed
 		}
-		if len(stats) > maxViewFiles {
-			stats, v.FilesMore = stats[:maxViewFiles], true
+		if cut || len(stats) > maxViewFiles {
+			// The list is cut (by us or by git's output cap): the totals
+			// come from git's own summary.
+			if v.FilesTotal, v.Added, v.Removed, err = repo.FileTotals(ctx, c.Hash); err != nil {
+				fail(err)
+				return
+			}
 		}
+		if len(stats) > maxViewFiles {
+			stats = stats[:maxViewFiles]
+		}
+		v.FilesMore = len(stats) < v.FilesTotal
 		for _, s := range stats {
 			if gitread.ValidPath(s.Path) {
 				paths = append(paths, s.Path)
@@ -233,7 +243,7 @@ func BranchView(d Deps) http.HandlerFunc {
 			show(http.StatusOK)
 			return
 		}
-		cs, err := repo.BranchCommits(ctx, name, maxViewCommits+1)
+		cs, err := repo.BranchCommits(ctx, "refs/heads/"+name, maxViewCommits+1)
 		if err != nil {
 			fail(err)
 			return
@@ -241,7 +251,7 @@ func BranchView(d Deps) http.HandlerFunc {
 		if v.More = len(cs) > maxViewCommits; v.More {
 			cs = cs[:maxViewCommits]
 		}
-		if v.Merged, err = repo.Merged(ctx, name); err != nil {
+		if v.Merged, err = repo.Merged(ctx, "refs/heads/"+name); err != nil {
 			fail(err)
 			return
 		}
@@ -302,12 +312,23 @@ func ReleaseView(d Deps) http.HandlerFunc {
 		}
 		i := slices.Index(tags, tag)
 		if i < 0 {
-			v.Problem = "No tag " + tag + " in the repository."
-			show(http.StatusNotFound)
+			// Older than the newest 1,000 tags, or not a tag at all.
+			exists, err := repo.TagExists(ctx, tag)
+			if err != nil {
+				fail(err)
+				return
+			}
+			if !exists {
+				v.Problem = "No tag " + tag + " in the repository."
+				show(http.StatusNotFound)
+				return
+			}
+			v.Problem = "Can't tell which release came before " + tag + "."
+			show(http.StatusOK)
 			return
 		}
-		if i > 0 {
-			v.Previous = tags[i-1]
+		if i+1 < len(tags) {
+			v.Previous = tags[i+1]
 			v.PreviousHref = releaseURL(p.Key, v.Previous)
 		}
 		cs, err := repo.Range(ctx, v.Previous, tag, maxViewCommits+1)

@@ -149,7 +149,7 @@ func TestFileStats(t *testing.T) {
 	c := r.Commit("change")
 	_, g := open(t, r)
 
-	got, err := g.FileStats(t.Context(), c)
+	got, _, err := g.FileStats(t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,11 +176,11 @@ func TestFileStats(t *testing.T) {
 		t.Errorf("binary: %+v", f)
 	}
 	// The root commit lists its files.
-	first, err := g.FileStats(t.Context(), r.Rev("HEAD~1"))
+	first, _, err := g.FileStats(t.Context(), r.Rev("HEAD~1"))
 	if err != nil || len(first) != 3 {
 		t.Errorf("root: %v %v", first, err)
 	}
-	if _, err := g.FileStats(t.Context(), "main"); !errors.Is(err, gitread.ErrInvalid) {
+	if _, _, err := g.FileStats(t.Context(), "main"); !errors.Is(err, gitread.ErrInvalid) {
 		t.Errorf("a name isn't a hash: %v", err)
 	}
 }
@@ -198,7 +198,7 @@ func TestRangeAndTags(t *testing.T) {
 	ctx := t.Context()
 
 	tags, err := g.Tags(ctx)
-	if err != nil || !slices.Equal(tags, []string{"v0.1.9", "v0.1.10", "v0.2.0"}) {
+	if err != nil || !slices.Equal(tags, []string{"v0.2.0", "v0.1.10", "v0.1.9"}) {
 		t.Fatalf("tags %v %v", tags, err)
 	}
 	subjects := func(cs []gitread.Commit) []string {
@@ -229,7 +229,8 @@ func TestRangeAndTags(t *testing.T) {
 	}
 }
 
-// A tag's name is untrusted text: a C1 control comes out cleaned.
+// A tag's name is untrusted text: one a control character would change is
+// left out, not listed cleaned.
 func TestTagsHostileName(t *testing.T) {
 	r := gittest.Repo(t)
 	r.WriteCommit("a", "1\n", "one")
@@ -240,10 +241,65 @@ func TestTagsHostileName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !slices.Equal(tags, []string{"v1"}) {
+		t.Errorf("tags %q, want only v1", tags)
+	}
+}
+
+// Past the output cap Tags keeps the newest whole names, not the oldest.
+func TestTagsNewestSurviveTheCap(t *testing.T) {
+	r := gittest.Repo(t)
+	r.WriteCommit("a", "1\n", "one")
+	for i := range 40 {
+		r.Tag(fmt.Sprintf("v0.%d.0", i))
+	}
+	_, g := open(t, r)
+	defer gitread.SetViewLimit(100)()
+	tags, err := g.Tags(t.Context())
+	if err != nil {
+		t.Fatalf("a cut list failed: %v", err)
+	}
+	if len(tags) < 5 || len(tags) >= 40 || tags[0] != "v0.39.0" {
+		t.Fatalf("tags %q", tags)
+	}
 	for _, tag := range tags {
-		if strings.ContainsRune(tag, '\u009b') {
-			t.Errorf("tag %q kept a control character", tag)
+		if !strings.HasPrefix(tag, "v0.") || !strings.HasSuffix(tag, ".0") {
+			t.Errorf("a cut name: %q", tag)
 		}
+	}
+}
+
+// A commit past the output cap lists the files read, marked cut, and
+// FileTotals still counts them all.
+func TestFileStatsCutAndTotals(t *testing.T) {
+	r := gittest.Repo(t)
+	r.WriteCommit("seed", "s\n", "seed")
+	for i := range 40 {
+		r.Write(fmt.Sprintf("dir/file-%02d.txt", i), "x\ny\n")
+	}
+	c := r.Commit("many")
+	_, g := open(t, r)
+	ctx := t.Context()
+
+	files, added, removed, err := g.FileTotals(ctx, c)
+	if err != nil || files != 40 || added != 80 || removed != 0 {
+		t.Fatalf("totals %d %d %d %v", files, added, removed, err)
+	}
+	if list, cut, err := g.FileStats(ctx, c); err != nil || cut || len(list) != 40 {
+		t.Fatalf("uncut: %d %v %v", len(list), cut, err)
+	}
+	defer gitread.SetViewLimit(200)()
+	list, cut, err := g.FileStats(ctx, c)
+	if err != nil || !cut || len(list) == 0 || len(list) >= 40 {
+		t.Fatalf("cut: %d %v %v", len(list), cut, err)
+	}
+	for _, f := range list {
+		if !strings.HasPrefix(f.Path, "dir/file-") || !strings.HasSuffix(f.Path, ".txt") || f.Added != 2 {
+			t.Errorf("a cut record: %+v", f)
+		}
+	}
+	if _, _, _, err := g.FileTotals(ctx, "main"); !errors.Is(err, gitread.ErrInvalid) {
+		t.Errorf("a name isn't a hash: %v", err)
 	}
 }
 

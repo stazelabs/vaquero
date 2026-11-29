@@ -184,8 +184,12 @@ func loadCommits(ctx context.Context, d Deps, t gen.Ticket, p gen.Project) (temp
 	if err != nil {
 		return v, nil, err
 	}
+	// Branch lines are extra: a failure to read them leaves them out.
 	if v.Branches, err = ticketBranches(ctx, d, repo, t, p, run); err != nil {
-		return v, nil, err
+		if ctx.Err() == nil {
+			d.Logger.WarnContext(ctx, "ticket branches", "project", p.Key, "err", err)
+		}
+		v.Branches = nil
 	}
 	if run.lazy {
 		g.Run = runCommitsCell(ctx, d, repo, run)
@@ -270,8 +274,10 @@ func ticketBranches(ctx context.Context, d Deps, repo *gitread.Repo, t gen.Ticke
 		}
 	}
 	slices.Sort(names)
-	if _, ok := tips[run.branch]; run.branch != "" && !run.merged && ok && run.branch != repo.Main && !slices.Contains(names, run.branch) {
-		names = append(names, run.branch)
+	// The unmerged run's branch comes first, so the cap never drops it.
+	if _, ok := tips[run.branch]; run.branch != "" && !run.merged && ok && run.branch != repo.Main {
+		names = slices.DeleteFunc(names, func(n string) bool { return n == run.branch })
+		names = append([]string{run.branch}, names...)
 	}
 	names = names[:min(len(names), maxTicketBranches)]
 	var out []templates.BranchLine
@@ -280,7 +286,7 @@ func ticketBranches(ctx context.Context, d Deps, repo *gitread.Repo, t gen.Ticke
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, templates.BranchLine{Name: name, Href: branchURL(p.Key, name), Count: n, Main: repo.Main})
+		out = append(out, templates.BranchLine{Name: name, Href: branchURL(p.Key, name), Count: min(n, maxViewCommits), More: n > maxViewCommits, Main: repo.Main})
 	}
 	return out, nil
 }
@@ -297,7 +303,7 @@ func branchCount(ctx context.Context, d Deps, repo *gitread.Repo, branch, tip, h
 			return n, nil
 		}
 	}
-	cs, err := repo.BranchCommits(ctx, branch, maxViewCommits)
+	cs, err := repo.BranchCommits(ctx, "refs/heads/"+branch, maxViewCommits+1)
 	if err != nil {
 		return 0, err
 	}

@@ -781,18 +781,65 @@ func parseNumstat(out []byte) []FileStat {
 	return list
 }
 
+// viewLimit is the output cap of the view reads that can be large, FileStats
+// and Tags (a variable for tests).
+var viewLimit = MaxOutput
+
 // FileStats is the files one commit touched against its first parent
-// (everything, for a root commit), in git's order, renames detected.
-func (g *Repo) FileStats(ctx context.Context, commit string) ([]FileStat, error) {
+// (everything, for a root commit), in git's order, renames detected. Past
+// the output cap the whole records read are kept and cut is set; use
+// FileTotals for the real counts.
+func (g *Repo) FileStats(ctx context.Context, commit string) (list []FileStat, cut bool, err error) {
 	if !isHash(commit) {
-		return nil, ErrInvalid
+		return nil, false, ErrInvalid
 	}
-	out, err := g.git(ctx, "show", "-z", "--numstat", "--format=", "-M", "--diff-merges=first-parent",
+	out, err := g.repos.call(ctx, g.Path, "show", []string{"-z", "--numstat", "--format=", "-M", "--diff-merges=first-parent",
+		"--no-textconv", "--no-ext-diff", "--no-show-signature", "--end-of-options", commit}, viewLimit)
+	if err != nil {
+		if !errors.Is(err, ErrOutputLimit) {
+			return nil, false, err
+		}
+		cut = true
+	}
+	list = parseNumstat(out)
+	if cut && len(list) > 0 {
+		list = list[:len(list)-1] // the last record may be cut short
+	}
+	return list, cut, nil
+}
+
+// FileTotals is the number of files one commit touched and the lines added
+// and removed, from git's own summary, so it is exact however large the
+// commit is.
+func (g *Repo) FileTotals(ctx context.Context, commit string) (files, added, removed int, err error) {
+	if !isHash(commit) {
+		return 0, 0, 0, ErrInvalid
+	}
+	out, err := g.git(ctx, "show", "--shortstat", "--format=", "-M", "--diff-merges=first-parent",
 		"--no-textconv", "--no-ext-diff", "--no-show-signature", "--end-of-options", commit)
 	if err != nil {
-		return nil, err
+		return 0, 0, 0, err
 	}
-	return parseNumstat(out), nil
+	// " 3 files changed, 5 insertions(+), 1 deletion(-)"
+	for part := range strings.SplitSeq(strings.TrimSpace(string(out)), ",") {
+		f := strings.Fields(part)
+		if len(f) < 2 {
+			continue
+		}
+		n, err := strconv.Atoi(f[0])
+		if err != nil {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(f[1], "file"):
+			files = n
+		case strings.HasPrefix(f[1], "insertion"):
+			added = n
+		case strings.HasPrefix(f[1], "deletion"):
+			removed = n
+		}
+	}
+	return files, added, removed, nil
 }
 
 // MaxResolve is how many hashes Commits resolves at once.
@@ -884,19 +931,25 @@ func (g *Repo) Range(ctx context.Context, from, to string, max int) ([]Commit, e
 // maxTags bounds Tags.
 const maxTags = 1000
 
-// Tags is the repo's local tags in git's version order (v0.1.9 before
-// v0.1.10), at most 1,000. A name is untrusted text: control characters
-// are removed as in commit subjects, and one ValidRev then refuses is left
-// out, so every name can be passed back to the other reads.
+// Tags is the repo's local tags newest first in git's version order
+// (v0.2.0, v0.1.10, v0.1.9), at most 1,000, so a repo with more keeps its
+// latest releases. Past the output cap the whole names read are kept. A name
+// is untrusted text: one with a control character, or that ValidRev refuses,
+// is left out (as RefTips does), so every name can be passed back to the
+// other reads.
 func (g *Repo) Tags(ctx context.Context) ([]string, error) {
-	out, err := g.git(ctx, "tag", "--list", "--sort=v:refname")
+	out, err := g.repos.call(ctx, g.Path, "tag", []string{"--list", "--sort=-v:refname"}, viewLimit)
 	if err != nil {
-		return nil, err
+		if !errors.Is(err, ErrOutputLimit) {
+			return nil, err
+		}
+		// Keep whole lines only: drop what follows the last newline.
+		out = out[:bytes.LastIndexByte(out, '\n')+1]
 	}
 	var tags []string
 	for line := range strings.SplitSeq(string(out), "\n") {
-		name := oneLine(strings.TrimSpace(line))
-		if ValidRev(name) {
+		name := strings.TrimSpace(line)
+		if name != "" && oneLine(name) == name && ValidRev(name) {
 			tags = append(tags, name)
 			if len(tags) == maxTags {
 				break
