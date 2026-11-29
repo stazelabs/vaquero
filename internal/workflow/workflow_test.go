@@ -785,7 +785,7 @@ func TestTriageFixRound1(t *testing.T) {
 		"named by an open plan approval or by one answered Approve",
 		"a descendant of a ticket with such an approval or with a plan",
 		"(project VAQ, kind question, state answered)", "`answered_at`", "less than the kind's Days ago",
-		"(project VAQ, kind approval)", "limit 200",
+		"(project VAQ, kind approval, limit 500)", "(`get_plan` on each ancestor", "limit 200",
 		"If you stop before step 4, record the rulings for the changes already made first",
 		"carry out only the numbers they plainly name",
 		"`--priority N`",
@@ -809,12 +809,19 @@ func TestTriageNeverMovesToTodoUnasked(t *testing.T) {
 	if !strings.Contains(stepOf(out, "## 5. Ask the proposals"), "Todo") {
 		t.Error("step 5 doesn't offer the move to Todo")
 	}
-	for _, bad := range []string{"- Move it to Todo when it looks ready.", "Set the status to Todo with `move_ticket`."} {
+	for _, bad := range []string{"- Move it to Todo when it looks ready.", "Set the status to Todo with `move_ticket`.",
+		"- move it to todo when it looks ready.", "Never skip a step; move it to Todo.", "Never mind the order: set the status to Todo."} {
 		if len(todoMoves(out+"\n"+bad+"\n")) == 0 {
 			t.Errorf("todoMoves passes %q", bad)
 		}
 	}
 }
+
+// negatesMove is a negation of the move itself: "never move", "never ask to
+// move", "do not set the status", not a stray "never" elsewhere in a clause.
+var negatesMove = regexp.MustCompile(`\b(never|not|don't|doesn't)\s+(\w+\s+){0,2}(move|moves|set|put|change)\b`)
+
+var setsStatus = regexp.MustCompile(`\b(set|put|change)\b[^.]*\bstatus\b`)
 
 // todoMoves is every sentence outside step 5 that names Todo and a move,
 // but a sentence that forbids it.
@@ -830,8 +837,8 @@ func todoMoves(text string) []string {
 		}
 		for s := range strings.SplitSeq(line, ". ") {
 			l := strings.ToLower(s)
-			if strings.Contains(s, "Todo") && (moveWord.MatchString(s) || strings.Contains(s, "`move_ticket`") || strings.Contains(l, "status")) &&
-				!strings.Contains(l, "never") && !strings.Contains(l, "would move") {
+			if strings.Contains(l, "todo") && (moveWord.MatchString(s) || strings.Contains(l, "`move_ticket`") || setsStatus.MatchString(l)) &&
+				!negatesMove.MatchString(l) && !strings.Contains(l, "would move") {
 				bad = append(bad, strings.TrimSpace(s))
 			}
 		}

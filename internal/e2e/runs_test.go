@@ -196,7 +196,7 @@ func TestE2ERunsAudits(t *testing.T) {
 				fits("recorded")
 
 				p.reloaded(func() { p.click(`[data-audits] a[href$="activity?kind=runs"]`) }, `location.pathname === "/p/RUN/activity" && location.search.indexOf("kind=runs") >= 0`)
-				if !eval[bool](p, `document.body.textContent.includes("Runs and audits")`) {
+				if !eval[bool](p, `!!document.querySelector('a[aria-label="Remove filter Runs and audits"]')`) {
 					t.Error("Activity doesn't show the Runs and audits group chosen")
 				}
 			})
