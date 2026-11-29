@@ -16,6 +16,37 @@ templ Shell(title string) {
 	}
 }
 
+// WallShell is the page of wall mode (X-R11): the head and body of Shell
+// with no sidebar and no top bar, the height of the window and never a
+// scroll bar, and the footer every page carries.
+templ WallShell(title string) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="color-scheme" content="light dark"/>
+			<meta name="htmx-config" content={ htmxConfig }/>
+			<title>{ pageTitle(title) }</title>
+			<link rel="icon" href={ static.URL("favicon.svg") } type="image/svg+xml"/>
+			<link rel="stylesheet" href={ static.URL("css/tailwind.css") }/>
+			<script src={ static.URL("vendor/htmx.min.js") } nonce={ templ.GetNonce(ctx) } defer></script>
+			<script src={ static.URL("js/app.js") } nonce={ templ.GetNonce(ctx) } defer></script>
+		</head>
+		<body
+			class="flex h-dvh flex-col overflow-hidden bg-paper text-wall text-ink font-sans antialiased wrap-break-word"
+			if seq, ok := eventSeq(ctx); ok {
+				data-event-seq={ seq }
+			}
+		>
+			<main id="main" class="min-h-0 w-full flex-1 overflow-hidden px-8 py-6">
+				{ children... }
+			</main>
+			@footer()
+		</body>
+	</html>
+}
+
 // ShellWith is Shell with bar in the top bar in place of the page's name
 // (a project's name, view tabs and New ticket).
 templ ShellWith(title string, bar templ.Component) {

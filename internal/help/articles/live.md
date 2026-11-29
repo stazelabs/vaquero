@@ -30,3 +30,7 @@ Each live agent session has a block (see [Now](/help/agents-and-claims#now)): it
 ## Stream
 
 The newest changes, 30 lines, newest first. An agent's run of changes on one ticket is one line, such as "claude · 6 log entries · 2 comments · moved to In review"; another person's or agent's change on the ticket, or 15 minutes of quiet, ends the run. Your own changes are one line each, and reorders are left out. "Full history" opens [the Activity page](/help/the-board#the-activity-page), for every project or the one you are in.
+
+## Wall mode
+
+Press `w` on Live, or add `?wall=1` to its address, to show it across a room: large type, the counts Ready, In flight, Waiting on you and Finished today, then Working now and the stream, with no sidebar, no top bar and nothing to click. The page never scrolls; what does not fit is left out, so the newest lines stay. From a wide window the stream sits beside Working now. It follows your light or dark setting and updates itself like Live. Press `w` or Escape to go back.

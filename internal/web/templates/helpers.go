@@ -166,6 +166,7 @@ var shortcuts = [][2]string{
 	{"g d", "Docs"},
 	{"g v", "Live"},
 	{"g a", "Activity"},
+	{"w", "On Live, wall mode (esc leaves it)"},
 	{"j / k", "Focus the next or previous card"},
 	{"enter", "Open the focused card"},
 	{"1–9", "In the inbox, choose an option and move on"},

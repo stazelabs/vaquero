@@ -123,11 +123,29 @@ func TestThemeTokens(t *testing.T) {
 	}
 }
 
+// adhocSize matches a pixel size written in a class: the old 10 to 13 px
+// and wall mode's 20s and 60s, which are the text-wall and text-wall-num
+// tokens (X-R11).
+var adhocSize = regexp.MustCompile(`text-\[(1[013]|2[0-9]|6[0-9])px\]`)
+
+func TestNoAdHocSizesCatches(t *testing.T) {
+	for _, bad := range []string{"text-[64px]", "text-[22px]", "text-[10px]"} {
+		if !adhocSize.MatchString(bad) {
+			t.Errorf("%s not caught", bad)
+		}
+	}
+	for _, ok := range []string{"text-wall-num", "text-wall", "text-[8px]"} {
+		if adhocSize.MatchString(ok) {
+			t.Errorf("%s caught", ok)
+		}
+	}
+}
+
 func TestNoAdHocSizes(t *testing.T) {
 	files, _ := filepath.Glob("*.templ")
 	goFiles, _ := filepath.Glob("*.go")
 	files = append(files, goFiles...)
-	adhoc := regexp.MustCompile(`text-\[1[013]px\]`)
+	adhoc := adhocSize
 	for _, f := range files {
 		if strings.HasSuffix(f, "_templ.go") || strings.HasSuffix(f, "_test.go") {
 			continue

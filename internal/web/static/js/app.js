@@ -808,6 +808,22 @@ window.vqFocusTarget = function (card) {
       ev.preventDefault();
       return;
     }
+    // Wall mode (VAQ-176): w on Live enters it and leaves it, Escape leaves
+    // it. The address is replaced, so Back doesn't step through it.
+    if ((k === "w" || k === "Escape") && document.querySelector("#live")) {
+      var wall = !!document.querySelector("#live[data-wall]");
+      if (k === "w" || wall) {
+        var u = new URL(window.location.href);
+        if (wall) {
+          u.searchParams.delete("wall");
+        } else {
+          u.searchParams.set("wall", "1");
+        }
+        ev.preventDefault();
+        window.location.replace(u.toString());
+        return;
+      }
+    }
     switch (k) {
       case "g":
         pendingG = true;

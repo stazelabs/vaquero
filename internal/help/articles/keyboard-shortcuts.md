@@ -19,6 +19,7 @@ order: 5
 | `g d` | Docs |
 | `g v` | Live: the project you are looking at, else all projects |
 | `g a` | Activity: the project you are looking at, else every project |
+| `w` | On Live, wall mode: large type for reading across a room; `w` or Escape leaves it |
 | `j / k` | Focus the next or previous card in Focus, on the board, in the list or in the inbox |
 | `enter` | Open the focused card |
 | `1–9` | In the inbox, choose that option of the focused card and move on; on an On hold card, Go |

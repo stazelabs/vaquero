@@ -11,7 +11,11 @@ import (
 
 // LivePage is the Live view (VAQ-176): on its own, or a project's.
 templ LivePage(v LiveView) {
-	if v.Project != nil {
+	if v.Wall {
+		@WallShell("Live") {
+			@LiveSection(v)
+		}
+	} else if v.Project != nil {
 		@ShellWith(v.Project.Name+" live", projectBar(*v.Project, "live", board.Filter{})) {
 			@LiveSection(v)
 		}
@@ -27,6 +31,14 @@ templ LivePage(v LiveView) {
 // Waiting on you, Working now, Stream; from lg the counts sit over three
 // columns, Working now, Stream, Waiting on you (X-R8).
 templ LiveSection(v LiveView) {
+	if v.Wall {
+		@wallSection(v)
+	} else {
+		@liveSection(v)
+	}
+}
+
+templ liveSection(v LiveView) {
 	<div id="live" data-live data-live-sessions hx-get={ v.Fragment() } hx-trigger="vq:change" hx-swap="outerHTML" class="mt-2">
 		@liveScope(v)
 		@liveCounts(v.Live.Counts)
@@ -185,4 +197,86 @@ templ streamLine(l StreamLine, now time.Time) {
 			}
 		</span>
 	</li>
+}
+
+// wallSection is #live in wall mode (X-R11): four counts, Working now and
+// the stream in the height that is left, from xl side by side. Nothing in
+// it is a control.
+templ wallSection(v LiveView) {
+	<div id="live" data-live data-live-sessions data-wall hx-get={ v.Fragment() } hx-trigger="vq:change" hx-swap="outerHTML" class="flex h-full min-h-0 flex-col gap-6">
+		<dl data-live-counts class="grid shrink-0 grid-cols-4 gap-6">
+			@wallCount("Ready", v.Live.Counts.Ready, false)
+			@wallCount("In flight", v.Live.Counts.InFlight, false)
+			@wallCount("Waiting on you", v.Live.Counts.Waiting, v.Live.Counts.Waiting > 0)
+			@wallCount("Finished today", v.Live.Counts.Today, false)
+		</dl>
+		<div class="flex min-h-0 flex-1 flex-col gap-6 xl:flex-row xl:gap-10">
+			@wallWorking(v.Live)
+			@wallStream(v)
+		</div>
+	</div>
+}
+
+templ wallCount(label string, n int, accent bool) {
+	<div class="flex min-w-0 flex-col-reverse">
+		<dt class="truncate text-wall text-muted">{ label }</dt>
+		<dd class={ wallNum(accent) }>{ strconv.Itoa(n) }</dd>
+	</div>
+}
+
+templ wallWorking(l board.Live) {
+	<section data-live-working aria-labelledby="live-working" class="min-h-0 min-w-0 overflow-hidden xl:flex-1">
+		<h2 id="live-working" class={ wallHeading }>Working now</h2>
+		if len(l.Sessions) == 0 && len(l.Loose) == 0 && len(l.Lapses) == 0 {
+			<p class="text-muted">Nobody is working right now.</p>
+		}
+		<ol>
+			for _, s := range l.Sessions {
+				<li data-session={ s.Name } data-session-state={ string(s.State) } class={ wallRow(s.State == board.NowQuietState) }>
+					<span aria-hidden="true" class={ nowDotClass(s.State) }></span>
+					<span class="shrink-0 font-semibold">{ s.Name }</span>
+					if s.Ticket != nil {
+						<span class="shrink-0 font-mono text-muted">{ s.Ticket.Key }</span>
+					}
+					<span class="min-w-0 flex-1 truncate text-ink/80">{ wallSessionText(s, l.At) }</span>
+				</li>
+			}
+			for _, c := range l.Loose {
+				<li data-loose-claim={ c.Key } class={ wallRow(c.Quiet) }>
+					<span class="shrink-0 font-semibold">{ c.Agent }</span>
+					<span class="shrink-0 font-mono text-muted">{ c.Key }</span>
+					<span class="min-w-0 flex-1 truncate text-ink/80">{ c.Title }</span>
+				</li>
+			}
+			for _, p := range l.Lapses {
+				<li data-live-lapse class={ wallRow(true) }>
+					<span class="min-w-0 truncate">claim on { p.Key } lapsed { timefmt.Short(l.At.Sub(p.At)) } ago</span>
+				</li>
+			}
+		</ol>
+	</section>
+}
+
+templ wallStream(v LiveView) {
+	<section data-live-stream aria-labelledby="live-stream" class="min-h-0 min-w-0 flex-1 overflow-hidden">
+		<h2 id="live-stream" class={ wallHeading }>Stream</h2>
+		if len(v.Stream) == 0 {
+			<p class="text-muted">Nothing has happened yet.</p>
+		} else {
+			<ol>
+				for _, l := range v.Stream {
+					<li data-stream-line class={ wallRow(false) }>
+						<span class="w-12 shrink-0 font-mono text-muted">{ timefmt.Short(v.Live.At.Sub(l.At)) }</span>
+						if l.Key != "" {
+							<span class="shrink-0 font-mono text-muted">{ l.Key }</span>
+						}
+						<span class="min-w-0 flex-1 truncate text-ink/80">
+							<span class="font-medium text-ink">{ l.Actor }</span>
+							{ " " + wallLineText(l) }
+						</span>
+					</li>
+				}
+			</ol>
+		}
+	</section>
 }

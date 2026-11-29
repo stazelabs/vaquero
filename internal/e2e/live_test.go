@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/chromedp/kb"
+
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/web/webtest"
 )
@@ -130,4 +132,86 @@ func abs(f float64) float64 {
 		return -f
 	}
 	return f
+}
+
+// Wall mode (X-R11, VAQ-176): w and Escape, no controls, the counts at 64 px
+// and no scroll at 1920 by 1080, the stream beside Working now from xl, a
+// new event arriving live, light and dark.
+func TestE2EWall(t *testing.T) {
+	env := webtest.New(t)
+	ctx := context.Background()
+	var secs atomic.Int64
+	clock := func() time.Time { return webtest.Start.Add(time.Duration(secs.Load()) * time.Second) }
+	env.Deps.Now, env.Deps.Core.Now = clock, clock
+	env.Rebuild()
+	f := newProject(t, env, "VAQ")
+	tk := f.ticket("Watch it on the wall", "")
+	agent, err := env.Deps.Core.EnsureAgent(ctx, env.Deps.Actor.ID, "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secs.Add(1)
+	s, err := env.Deps.Core.StartSession(ctx, agent.ID, core.SessionInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.Deps.Core.Claim(core.WithOrigin(ctx, core.Origin{SessionID: s.Session.ID}), agent.ID, tk.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 40; i++ {
+		secs.Add(1)
+		f.ticket("Filler "+strconv.Itoa(i), "")
+	}
+
+	t.Run("keys", func(t *testing.T) {
+		pg := open(t, env, 1280, 800)
+		pg.goTo("/live")
+		pg.until(visible(`#live`))
+		pg.reloaded(func() { pg.key("w") }, `location.search === "?wall=1" && !!document.querySelector("#live[data-wall]")`)
+		if eval[bool](pg, `!!document.querySelector("#vq-sidebar")`) {
+			t.Fatal("the sidebar is in wall mode")
+		}
+		pg.reloaded(func() { pg.key("w") }, `location.search === "" && !document.querySelector("#live[data-wall]")`)
+		pg.reloaded(func() { pg.key("w") }, `!!document.querySelector("#live[data-wall]")`)
+		pg.reloaded(func() { pg.key(kb.Escape) }, `location.search === "" && !document.querySelector("#live[data-wall]")`)
+	})
+	for _, scheme := range []string{"light", "dark"} {
+		t.Run("1920-"+scheme, func(t *testing.T) {
+			pg := open(t, env, 1920, 1080)
+			pg.scheme(scheme)
+			pg.goTo("/live?wall=1")
+			pg.until(visible(`[data-live-stream]`))
+			if px := eval[string](pg, `getComputedStyle(document.querySelector("[data-live-counts] dd")).fontSize`); px != "64px" {
+				t.Fatalf("counts are %s, want 64px", px)
+			}
+			if eval[bool](pg, `document.documentElement.scrollHeight > window.innerHeight || document.documentElement.scrollWidth > window.innerWidth`) {
+				t.Fatal("the wall scrolls")
+			}
+			if eval[bool](pg, `!!document.querySelector("#live a, #live button, #live input, #live summary")`) {
+				t.Fatal("the wall has controls")
+			}
+			if !eval[bool](pg, `!!document.querySelector("footer") && document.querySelector("footer").getBoundingClientRect().bottom <= window.innerHeight`) {
+				t.Fatal("the footer is out of view")
+			}
+			// Working now on the left, the stream on the right.
+			if !eval[bool](pg, `document.querySelector("[data-live-working]").getBoundingClientRect().left < document.querySelector("[data-live-stream]").getBoundingClientRect().left`) {
+				t.Fatal("the stream isn't beside Working now")
+			}
+		})
+	}
+	t.Run("1280 and live", func(t *testing.T) {
+		pg := open(t, env, 1280, 800)
+		pg.goTo("/live?wall=1")
+		pg.until(visible(`[data-live-stream]`))
+		if eval[bool](pg, `document.documentElement.scrollHeight > window.innerHeight`) {
+			t.Fatal("the wall scrolls at 1280")
+		}
+		eval[bool](pg, `window.vqSamePage = true`)
+		secs.Add(1)
+		f.ticket("Brand new on the wall", "")
+		pg.until(`document.querySelector("[data-live-stream]").textContent.includes("Brand new")`)
+		if !eval[bool](pg, `window.vqSamePage === true && !!document.querySelector("#live[data-wall]")`) {
+			t.Fatal("the page reloaded or left wall mode")
+		}
+	})
 }

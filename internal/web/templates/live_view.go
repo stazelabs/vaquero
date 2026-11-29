@@ -3,6 +3,7 @@ package templates
 import (
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/stazelabs/vaquero/internal/board"
 	"github.com/stazelabs/vaquero/internal/db/gen"
@@ -72,3 +73,46 @@ func projectOfKey(key string) string {
 }
 
 func joinParts(parts []string) string { return strings.Join(parts, " · ") }
+
+// Wall mode's recipes (X-R11): the counts' type, a row and a heading, in
+// the text-wall tokens.
+const wallHeading = "mb-2 text-wall font-semibold uppercase tracking-wider text-muted"
+
+func wallNum(accent bool) string {
+	if accent {
+		return "font-mono text-wall-num font-semibold text-accent"
+	}
+	return "font-mono text-wall-num font-semibold text-ink"
+}
+
+func wallRow(warn bool) string {
+	base := "flex h-wall-row min-w-0 items-center gap-3 border-b border-line "
+	if warn {
+		return base + "text-warn"
+	}
+	return base
+}
+
+// wallSessionText is a session's one line in wall mode: what it is doing
+// or waiting on.
+func wallSessionText(s board.NowSession, now time.Time) string {
+	switch s.State {
+	case board.NowDecision:
+		return "Waiting on you: " + sessionWaitWhat(s)
+	case board.NowTerminal:
+		return "Waiting on you in the terminal"
+	}
+	return sessionDetail(s, now)
+}
+
+// wallLineText is a stream line without its actor, as plain text.
+func wallLineText(l StreamLine) string {
+	if len(l.Parts) > 0 {
+		return "· " + joinParts(l.Parts)
+	}
+	var b strings.Builder
+	for _, p := range l.Sentence {
+		b.WriteString(p.Text)
+	}
+	return b.String()
+}

@@ -166,3 +166,30 @@ func TestSidebarLive(t *testing.T) {
 	contains(t, sidebar(t, c.Get("/p/VAQ/activity").Body), `data-nav-view="live"`)
 	contains(t, sidebar(t, c.Get("/p/VAQ/live").Body), `aria-current="page"`)
 }
+
+// Wall mode (X-R11): the same live part without the sidebar, the top bar,
+// the scope chips or This week; the footer stays and the fragment keeps
+// wall=1 so a refresh stays a wall.
+func TestLiveWall(t *testing.T) {
+	e := webtest.New(t)
+	nowClock(e)
+	project(t, e)
+	c := e.Client()
+	for _, path := range []string{"/live?wall=1", "/p/VAQ/live?wall=1"} {
+		r := c.Get(path)
+		if r.Status != http.StatusOK {
+			t.Fatalf("%s: %d", path, r.Status)
+		}
+		contains(t, r.Body, `id="live"`, "data-wall", "Ready", "In flight", "Waiting on you", "Finished today",
+			"Working now", "Stream", "Nobody is working right now.", "<footer", "A Stazelabs project", "wall=1")
+		lacks(t, r.Body, "vq-sidebar", "data-live-scope", "This week", "All projects", "Full history", "Inbox →")
+		if n := strings.Count(livePart(t, r.Body, "data-live-counts"), "<dt"); n != 4 {
+			t.Fatalf("%s: %d counts, want 4", path, n)
+		}
+	}
+	r := c.Get("/live/fragment?wall=1")
+	contains(t, r.Body, `hx-get="/live/fragment?wall=1"`, "data-wall")
+	lacks(t, r.Body, "This week", "data-live-scope")
+	// Without wall=1 nothing changes.
+	contains(t, c.Get("/live").Body, "This week", "vq-sidebar")
+}
