@@ -38,3 +38,11 @@ A run's tickets follow it:
 A merge approval names one run (`run`). It pins the run's branch head when it is asked, and an Approve is refused if the branch moved or can't be read since ("run-w's branch moved since this was asked; ask again."). While it is open, the run's tickets and branch can't change, and the run can't be removed. Only the Approve option approves: typed text that reads Approve is refused with "Choose Approve."
 
 A release approval names a version tag (`tag`, such as v0.1.11) and the merged runs it covers (`runs`, 1 to 50). It pins each run's merged commit. Vaquero reads the tag from the repository once you have made it with your release steps; a tag that points before a run's merge leaves the run Merged.
+
+## The runs pages
+
+Runs is in the sidebar and the project's top bar, between List and Docs, and `g r` opens it. The list shows the project's open runs first, newest first, then the merged ones folded (the newest 200, with "Showing the newest 200." when there are more). Each row has the run's name, state, ticket count, branch, who made it and when. With no run it says "No runs yet." and "Runs come from the work prompt."
+
+A run's page shows its branch, who made it and the live agent sessions working on that branch; its tickets with status, planned tier and the models their changes report; its merge and release approvals (an open one is a card you answer there); its commits; and its work log, every ticket's entries together, newest first. Consecutive entries on one ticket by one author are one line with a count, opened on demand. A ticket whose reported model isn't the tier map's for its tier says "planned heavy; worked by claude-sonnet-5-5"; one with no reported model says "model not reported".
+
+The pages show tickets, approvals and the work log straight from the database. The state, the approved-commit notes and the commits are read from the repository once the page has loaded: until then the state reads "…". Without a repository, or when git can't be read, the state's place says "Can't check the branch: why." and the rest stays. While a run is unmerged the commits are the branch's commits past main ("No commits on run-w past main." when there are none); once it is merged they are its tickets' commits on main, for the first 20 tickets ("Showing the commits of the first 20 tickets.").

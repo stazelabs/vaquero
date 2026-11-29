@@ -1,0 +1,434 @@
+package templates
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/stazelabs/vaquero/internal/board"
+	"github.com/stazelabs/vaquero/internal/db/gen"
+)
+
+// RunRow is one run on the list: its state is the database's until the git
+// fragment answers (Lazy shows "…").
+type RunRow struct {
+	Name, Branch, Maker, MakerID, Ago string
+	Tickets                           int
+	State, Label, Note                string
+}
+
+// RunsView is /p/{key}/runs (VAQ-137, W-R19). Open runs, then the merged
+// ones folded (at most 200, MergedMore says more exist); Lazy says the git
+// fragment fills the states; Problem says why it can't.
+type RunsView struct {
+	Project    gen.Project
+	Open       []RunRow
+	Merged     []RunRow
+	MergedMore bool
+	Lazy       bool
+	Problem    string
+}
+
+// RunsPage is the runs list.
+templ RunsPage(v RunsView) {
+	@ShellWith(v.Project.Name+" runs", projectBar(v.Project, "runs", board.Filter{})) {
+		@archivedNotice(v.Project)
+		@RunsPart(v)
+	}
+}
+
+// RunsPart is the live list; its git fragment is asked for again each time
+// it is swapped in.
+templ RunsPart(v RunsView) {
+	<div id="runs" data-runs data-live hx-get={ "/p/" + v.Project.Key + "/runs" } hx-trigger="vq:change" hx-select="#runs" hx-swap="outerHTML" hx-disinherit="*" class="mt-2">
+		if len(v.Open) == 0 && len(v.Merged) == 0 {
+			@emptyState("run", "No runs yet.")
+			<p class="mt-1 text-center text-sm text-muted">Runs come from the work prompt.</p>
+		} else {
+			@runsProblem(v.Problem, false)
+			if len(v.Open) > 0 {
+				<ul data-runs-open class="border-t border-line">
+					for _, r := range v.Open {
+						@runRow(v.Project.Key, r, v.Lazy)
+					}
+				</ul>
+			}
+			if len(v.Merged) > 0 {
+				<details data-runs-merged data-keep="merged" class="mt-4">
+					<summary class="cursor-pointer text-sm font-semibold text-ink hover:text-accent">{ strconv.Itoa(len(v.Merged)) } merged</summary>
+					<ul class="mt-2 border-t border-line">
+						for _, r := range v.Merged {
+							@runRow(v.Project.Key, r, v.Lazy)
+						}
+					</ul>
+					if v.MergedMore {
+						<p class="mt-2 text-xs text-muted">Showing the newest 200.</p>
+					}
+				</details>
+			}
+		}
+		if v.Lazy {
+			<span hidden hx-get={ "/p/" + v.Project.Key + "/runs/git" } hx-trigger="load" hx-swap="none"></span>
+		}
+	</div>
+}
+
+// runsProblem is the git trouble line, "Can't check the branch: why.",
+// which the fragment fills out of band.
+templ runsProblem(problem string, oob bool) {
+	<p
+		id="runs-problem"
+		if oob {
+			hx-swap-oob="true"
+		}
+		class="mb-2 text-sm text-muted empty:hidden"
+	>{ problem }</p>
+}
+
+templ runRow(project string, r RunRow, lazy bool) {
+	<li data-run-row={ r.Name } class="flex min-h-row min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-line px-1.5 py-1 text-sm hover:bg-paper-alt">
+		@IconClass("run", "h-3.5 w-3.5 shrink-0 text-muted")
+		<a href={ templ.SafeURL("/p/" + project + "/runs/" + r.Name) } class="min-w-0 truncate font-mono font-medium text-ink hover:text-accent">{ r.Name }</a>
+		@RunState(r.Name, r.State, r.Label, r.Note, lazy, false)
+		<span class="shrink-0 text-xs text-muted">{ strconv.Itoa(r.Tickets) } { ticketWord(r.Tickets) }</span>
+		<span class="min-w-0 truncate font-mono text-xs text-muted">{ r.Branch }</span>
+		<span class="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted">
+			@Avatar(ActorOf(ctx, r.MakerID, r.Maker), "sm")
+			{ r.Maker } · { r.Ago }
+		</span>
+	</li>
+}
+
+func ticketWord(n int) string {
+	if n == 1 {
+		return "ticket"
+	}
+	return "tickets"
+}
+
+func joinWords(ws []string) string { return strings.Join(ws, ", ") }
+
+// RunState is a run's state chip, "…" while the git fragment hasn't
+// answered. oob replaces the chip where it stands.
+templ RunState(name, state, label, note string, lazy, oob bool) {
+	<span
+		id={ "run-state-" + name }
+		data-run-state={ state }
+		if oob {
+			hx-swap-oob="true"
+		}
+		if note != "" {
+			title={ note }
+		}
+		class={ runStateClass(state, lazy) }
+	>
+		if lazy {
+			…
+		} else {
+			{ label }
+		}
+	</span>
+}
+
+func runStateClass(state string, lazy bool) string {
+	const base = "inline-flex h-chip shrink-0 items-center rounded-sm border px-2 text-xs "
+	if lazy {
+		return base + "border-line text-muted"
+	}
+	switch state {
+	case "merged", "released":
+		return base + "border-ok/40 text-ok"
+	case "in_review":
+		return base + "border-accent text-accent"
+	}
+	return base + "border-line text-ink/80"
+}
+
+// RunsGitAnswer is GET /p/{key}/runs/git: every shown run's state out of
+// band, and the problem line.
+templ RunsGitAnswer(rows []RunRow, problem string) {
+	for _, r := range rows {
+		@RunState(r.Name, r.State, r.Label, r.Note, false, true)
+	}
+	@runsProblem(problem, true)
+}
+
+// RunSession is a live session on the run's branch.
+type RunSession struct {
+	Name, Worktree string
+	State          board.NowState
+}
+
+// RunTicketRow is a ticket in the run, with its planned tier, the models
+// its events report and the note on a model that isn't the tier's (W-R8).
+type RunTicketRow struct {
+	Key, Title, Status, Category, Tier string
+	Models                             []string
+	Note                               string
+}
+
+// RunApproval is an answered merge or release approval, as a line.
+type RunApproval struct {
+	Subject, Answer, Pinned, Ago string
+}
+
+// RunWorkGroup is consecutive work log entries on one ticket by one
+// author, newest first (VAQ-182): more than one folds to a line with a
+// count, opened on demand.
+type RunWorkGroup struct {
+	Key, Author, AuthorID, Ago string
+	Entries                    []WorkLogRow
+}
+
+// RunHeadView is the page's header, which the git fragment fills.
+type RunHeadView struct {
+	Project            gen.Project
+	Name, Branch       string
+	Maker, MakerID     string
+	Ago                string
+	State, Label, Note string
+	Lazy               bool
+	Problem            string
+	Sessions           []RunSession
+}
+
+// RunCommitsView is the commits section: the branch's commits past main
+// while unmerged, else the tickets' commits on main.
+type RunCommitsView struct {
+	Lazy    bool
+	Problem string
+	Branch  string
+	Note    string
+	Commits []CommitRow
+}
+
+// RunView is /p/{key}/runs/{name}.
+type RunView struct {
+	Head      RunHeadView
+	Commits   RunCommitsView
+	Tickets   []RunTicketRow
+	Cards     []DecisionCardView
+	Approvals []RunApproval
+	Work      []RunWorkGroup
+	WorkMore  bool
+}
+
+// RunPage is a run's page.
+templ RunPage(v RunView) {
+	@ShellWith(v.Head.Name+" · "+v.Head.Project.Name, projectBar(v.Head.Project, "runs", board.Filter{})) {
+		@archivedNotice(v.Head.Project)
+		<p class="mt-2 text-sm text-muted"><a href={ templ.SafeURL("/p/" + v.Head.Project.Key + "/runs") } class="hover:text-accent">Runs</a></p>
+		@RunHead(v.Head, false)
+		@runTickets(v)
+		@runApprovals(v)
+		@RunCommits(v.Commits, false)
+		@runWork(v)
+		if v.Head.Lazy {
+			<span hidden data-live data-live-sessions hx-get={ "/p/" + v.Head.Project.Key + "/runs/" + v.Head.Name + "/git" } hx-trigger="load, vq:change" hx-swap="none"></span>
+		}
+	}
+}
+
+// RunHead is the header: name, state, branch, maker and age, the live
+// sessions on the branch and git's note. It is filled by the git fragment.
+templ RunHead(h RunHeadView, oob bool) {
+	<header
+		id="run-head"
+		data-run-head
+		if oob {
+			hx-swap-oob="true"
+		}
+		class="mt-1"
+	>
+		<div class="flex flex-wrap items-center gap-2">
+			@IconClass("run", "h-4 w-4 text-muted")
+			<h1 class={ h1Class + " font-mono" }>{ h.Name }</h1>
+			@RunState(h.Name, h.State, h.Label, h.Note, h.Lazy, false)
+		</div>
+		<p class="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-muted">
+			<span class="font-mono">{ h.Branch }</span>
+			<span aria-hidden="true">·</span>
+			<span>{ h.Maker } · { h.Ago }</span>
+		</p>
+		if h.Problem != "" {
+			<p data-run-problem class="mt-1 text-sm text-muted">{ h.Problem }</p>
+		}
+		if h.Note != "" {
+			<p data-run-note class="mt-1 text-sm text-muted">{ h.Note }</p>
+		}
+		if len(h.Sessions) > 0 {
+			<ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+				for _, s := range h.Sessions {
+					<li data-run-session={ s.Name } data-now-state={ string(s.State) } class="flex min-w-0 items-center gap-1.5">
+						<span aria-hidden="true" class={ nowDotClass(s.State) }></span>
+						<span class="font-medium text-ink">{ s.Name }</span>
+						if s.Worktree != "" {
+							<span class="min-w-0 truncate font-mono text-xs text-muted">{ s.Worktree }</span>
+						}
+					</li>
+				}
+			</ul>
+		}
+	</header>
+}
+
+templ runTickets(v RunView) {
+	<section id="run-tickets" data-live hx-get={ "/p/" + v.Head.Project.Key + "/runs/" + v.Head.Name } hx-trigger="vq:change" hx-select="#run-tickets" hx-swap="outerHTML" hx-disinherit="*" class="mt-6">
+		<h2 class={ h2IconClass }>
+			@Icon("list")
+			Tickets
+		</h2>
+		if len(v.Tickets) == 0 {
+			<p class="mt-2 text-sm text-muted">No tickets in this run.</p>
+		} else {
+			<ul class="mt-2 border-t border-line">
+				for _, t := range v.Tickets {
+					<li data-run-ticket={ t.Key } class="border-b border-line px-1.5 py-1 text-sm">
+						<div class="flex min-w-0 items-center gap-2">
+							@Icon(CategoryIcon(t.Category))
+							<a href={ templ.SafeURL("/t/" + t.Key) } class="shrink-0 font-mono text-xs text-muted hover:text-accent">{ t.Key }</a>
+							<span class="min-w-0 flex-1 truncate text-ink">{ t.Title }</span>
+							<span class="shrink-0 text-xs text-muted">{ t.Status }</span>
+						</div>
+						<p class="mt-0.5 pl-6 text-xs text-muted wrap-anywhere">
+							if t.Tier != "" {
+								<span>{ t.Tier }</span>
+								<span aria-hidden="true"> · </span>
+							}
+							if len(t.Models) > 0 {
+								<span class="font-mono">{ joinWords(t.Models) }</span>
+							}
+							if t.Note != "" {
+								if len(t.Models) > 0 {
+									<span aria-hidden="true"> · </span>
+								}
+								<span data-model-note>{ t.Note }</span>
+							}
+						</p>
+					</li>
+				}
+			</ul>
+		}
+	</section>
+}
+
+templ runApprovals(v RunView) {
+	<section id="run-approvals" data-live hx-get={ "/p/" + v.Head.Project.Key + "/runs/" + v.Head.Name } hx-trigger="vq:change" hx-select="#run-approvals" hx-swap="outerHTML" hx-disinherit="*" class="mt-6 empty:hidden">
+		if len(v.Cards) > 0 || len(v.Approvals) > 0 {
+			<h2 class={ h2IconClass }>
+				@Icon("decision")
+				Approvals
+			</h2>
+			if len(v.Cards) > 0 {
+				<div class="mt-2 space-y-3">
+					for _, c := range v.Cards {
+						@DecisionCard(c)
+					}
+				</div>
+			}
+			if len(v.Approvals) > 0 {
+				<ul class="mt-2 border-t border-line">
+					for _, a := range v.Approvals {
+						<li data-run-approval class="border-b border-line px-1.5 py-1 text-sm">
+							<span class="text-ink">{ a.Subject } approval: { a.Answer }</span>
+							if a.Pinned != "" {
+								<span class="font-mono text-xs text-muted"> · { a.Pinned }</span>
+							}
+							<span class="text-xs text-muted"> · { a.Ago }</span>
+						</li>
+					}
+				</ul>
+			}
+		}
+	</section>
+}
+
+// RunCommits is the commits section; the git fragment fills it out of band.
+templ RunCommits(c RunCommitsView, oob bool) {
+	<section
+		id="run-commits"
+		if oob {
+			hx-swap-oob="true"
+		}
+		class="mt-6"
+	>
+		<h2 class={ h2IconClass }>
+			@Icon("commit")
+			Commits
+		</h2>
+		switch {
+			case c.Lazy:
+				<p class="mt-2 text-sm text-muted">Reading commits…</p>
+			case c.Problem != "":
+				<p class="mt-2 text-sm text-muted">{ c.Problem }</p>
+			case len(c.Commits) == 0:
+				<p class="mt-2 text-sm text-muted">No commits on { c.Branch } past main.</p>
+			default:
+				if c.Note != "" {
+					<p class="mt-2 text-xs text-muted">{ c.Note }</p>
+				}
+				<ul class="mt-2 space-y-1">
+					for _, k := range c.Commits {
+						<li class="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm">
+							<span class="font-mono text-xs text-muted">{ k.Short }</span>
+							<span class="min-w-0 wrap-anywhere text-ink">{ k.Subject }</span>
+							<span class="text-xs text-muted">{ k.Author } · { k.Ago }</span>
+						</li>
+					}
+				</ul>
+		}
+	</section>
+}
+
+// RunGitAnswer is GET /p/{key}/runs/{name}/git: the header and the commits
+// out of band.
+templ RunGitAnswer(h RunHeadView, c RunCommitsView) {
+	@RunHead(h, true)
+	@RunCommits(c, true)
+}
+
+templ runWork(v RunView) {
+	<section id="run-work" data-live hx-get={ "/p/" + v.Head.Project.Key + "/runs/" + v.Head.Name } hx-trigger="vq:change" hx-select="#run-work" hx-swap="outerHTML" hx-disinherit="*" class="mt-6">
+		<h2 class={ h2IconClass }>
+			@Icon("worklog")
+			Work log
+		</h2>
+		if len(v.Work) == 0 {
+			<p class="mt-2 text-sm text-muted">No work logged yet.</p>
+		} else {
+			<ul class="mt-2 border-t border-line">
+				for _, g := range v.Work {
+					<li class="border-b border-line px-1.5 py-1.5">
+						if len(g.Entries) == 1 {
+							<div data-work-group>
+								<p class="flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
+									@Avatar(ActorOf(ctx, g.AuthorID, g.Author), "sm")
+									<span class="font-medium text-ink">{ g.Author }</span> · <a href={ templ.SafeURL("/t/" + g.Key) } class="font-mono hover:text-accent">{ g.Key }</a> · { g.Ago }
+								</p>
+								<div class={ "mt-1 " + proseClass }>
+									@templ.Raw(string(g.Entries[0].Body))
+								</div>
+							</div>
+						} else {
+							<details data-work-group>
+								<summary class="flex cursor-pointer flex-wrap items-center gap-x-1.5 text-xs text-muted hover:text-accent">
+									@Avatar(ActorOf(ctx, g.AuthorID, g.Author), "sm")
+									<span class="font-medium text-ink">{ g.Author }</span> · <span class="font-mono">{ g.Key }</span> · { g.Ago } · { strconv.Itoa(len(g.Entries)) } entries
+									<span class="min-w-0 truncate text-ink/80">{ g.Entries[0].First }</span>
+								</summary>
+								for _, e := range g.Entries {
+									<div class={ "mt-2 " + proseClass }>
+										<p class="text-xs text-muted">{ e.Ago }</p>
+										@templ.Raw(string(e.Body))
+									</div>
+								}
+							</details>
+						}
+					</li>
+				}
+			</ul>
+			if v.WorkMore {
+				<p class="mt-2 text-xs text-muted">Showing the newest 100.</p>
+			}
+		}
+	</section>
+}

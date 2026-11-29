@@ -38,6 +38,7 @@ var projectViews = [][3]string{
 	{"focus", "focus", "Focus"},
 	{"board", "board", "Board"},
 	{"list", "list", "List"},
+	{"runs", "run", "Runs"},
 	{"docs", "docs", "Docs"},
 }
 

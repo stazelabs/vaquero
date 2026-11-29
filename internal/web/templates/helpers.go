@@ -162,6 +162,7 @@ var shortcuts = [][2]string{
 	{"g f", "Focus"},
 	{"g b", "Board"},
 	{"g l", "List"},
+	{"g r", "Runs"},
 	{"g d", "Docs"},
 	{"j / k", "Focus the next or previous card"},
 	{"enter", "Open the focused card"},
