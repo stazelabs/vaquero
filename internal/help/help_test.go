@@ -191,7 +191,9 @@ func TestRunsArticleSaysHowAHeldRunIsReleased(t *testing.T) {
 	for _, want := range []string{
 		"run-w's merge is approved; it can't change until the merge is in main.",
 		"held or not",
-		"when the merge reaches main",
+		"once Vaquero records the merge",
+		"or already in main",
+		"A repository that can't be read keeps the hold",
 		"answered Request changes",
 		"force-pushed past it",
 		"deleted",

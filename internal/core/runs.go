@@ -307,8 +307,9 @@ func branchFree(ctx context.Context, q *gen.Queries, projectID, runID, branch st
 
 // approvedHold is, read with git before a run change's transaction,
 // whether the run's latest answered merge approval, an Approve with a
-// head (held or not), still holds the run (W-R32, W-R35): it does while
-// that head is on the run's branch, which the transaction checks again by
+// head (held or not), still holds the run (W-R32, W-R35, W-R36): it does
+// while that head is on the run's branch or already in main (until Follow
+// the run records it), which the transaction checks again by
 // the facts it was read under. Without git or a repo path nothing can
 // follow the approval, so it holds nothing; a repo that can't be read
 // holds, as the sweep may follow it later.
@@ -348,16 +349,25 @@ func (c *Core) readApprovedHold(ctx context.Context, runID string) approvedHold 
 		return h
 	}
 	tip, err := repo.BranchHead(ctx, r.Branch)
-	if errors.Is(err, gitread.ErrNoRev) { // the branch is gone
-		h.holds = false
+	switch {
+	case errors.Is(err, gitread.ErrNoRev): // the branch is gone
+	case err != nil:
 		return h
+	default:
+		on, err := g.IsAncestor(ctx, repo, head, tip)
+		if err != nil || on {
+			return h
+		}
 	}
+	// Off the branch: still held when the head is in main already (W-R36),
+	// as Follow the run will record it. A pruned head is in neither.
+	main, err := repo.Head(ctx)
 	if err != nil {
 		return h
 	}
-	on, err := g.IsAncestor(ctx, repo, head, tip)
+	in, err := g.IsAncestor(ctx, repo, head, main)
 	if err == nil {
-		h.holds = on
+		h.holds = in
 	}
 	return h
 }
@@ -365,7 +375,7 @@ func (c *Core) readApprovedHold(ctx context.Context, runID string) approvedHold 
 // noOpenMerge refuses, on field, while a merge approval on the run is open
 // ("Withdraw run-w's merge approval first.", W-R27), and while its latest
 // answered one is an Approve, held or not, whose head is still on the
-// run's branch and not yet followed ("run-w's merge is approved; it can't
+// run's branch or already in main and not yet followed ("run-w's merge is approved; it can't
 // change until the merge is in main.", W-R32, W-R33, W-R35): the run that
 // merges is the run that was approved. hold is what was read with git
 // before the transaction; if the approval, the branch or the repo settings

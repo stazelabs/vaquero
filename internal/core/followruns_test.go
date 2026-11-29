@@ -317,6 +317,42 @@ func TestApprovedHoldLiftsWhenBranchGone(t *testing.T) {
 	}
 }
 
+// W-R36: an approved head already in main holds the run with its branch
+// deleted, held or not, until Follow the run records it: then it reads
+// merged (after Go, for a held one).
+func TestApprovedHoldStaysWhenHeadInMain(t *testing.T) {
+	for _, held := range []bool{false, true} {
+		c, _, f := newFixture(t)
+		if _, err := c.UpdateProject(bg, f.Owner.ID, f.Project.ID, core.ProjectPatch{Workflow: new(true)}); err != nil {
+			t.Fatal(err)
+		}
+		r := gitOn(t, c, f)
+		w, other := approvedRunW(t, c, f, held)
+		mergeIntoMain(t, r, "run-w")
+		r.Git("branch", "-D", "run-w")
+		_, err := c.UpdateRun(bg, f.Owner.ID, w.ID, core.RunPatch{Add: []string{other.ID}})
+		fieldErr(t, err, "tickets", approvedHold)
+		fieldErr(t, c.RemoveRun(bg, f.Owner.ID, w.ID), "name", approvedHold)
+		if held {
+			if n, err := c.FollowRuns(bg); n != 0 || err != nil {
+				t.Fatalf("followed a held approval: %d %v", n, err)
+			}
+			fieldErr(t, c.RemoveRun(bg, f.Owner.ID, w.ID), "name", approvedHold)
+			var id string
+			if err := c.DB.QueryRow(`SELECT id FROM decisions WHERE run_id = 'run-w' AND state = 'answered'`).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := c.GoDecision(bg, f.Owner.ID, id, core.Answer{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if n, err := c.FollowRuns(bg); n != 1 || err != nil {
+			t.Fatalf("held %v: %d %v", held, n, err)
+		}
+		fieldErr(t, c.RemoveRun(bg, f.Owner.ID, w.ID), "name", "run-w is merged; it stays.")
+	}
+}
+
 // W-R35: a force-push off the approved head lifts the hold.
 func TestApprovedHoldLiftsAfterForcePush(t *testing.T) {
 	c, _, f := newFixture(t)
