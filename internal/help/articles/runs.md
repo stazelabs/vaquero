@@ -10,7 +10,7 @@ Vaquero never merges, tags or pushes. It reads the project's repository, as [rep
 
 ## Making a run
 
-A run's name is lower-case letters, digits and hyphens, at most 40; it is taken in any case and kept in lower case, and unique within its project. A ticket's later runs, once an earlier one is merged and the ticket reopened, are named `vaq-12-2`, `vaq-12-3` and so on, on a branch that starts with the run's name; the work prompt makes them. Its branch is the name unless you give one, and two unmerged runs of a project can't share a branch. A ticket is in at most one unmerged run, a design-tier ticket is planned and not run, and a run holds at most 100 tickets. A ticket that joins a run from Backlog or Todo moves to the project's first In progress status; it isn't assigned or claimed.
+A run's name is lower-case letters, digits and hyphens, at most 40; it is taken in any case and kept in lower case, and unique within its project. Its branch is the name unless you give one, and two unmerged runs of a project can't share a branch. A ticket's later runs, once an earlier one is merged and the ticket reopened, are named `vaq-12-2`, `vaq-12-3` and so on, on a branch that starts with the run's name; the work prompt makes them. A ticket is in at most one unmerged run, a design-tier ticket is planned and not run, and a run holds at most 100 tickets. A ticket that joins a run from Backlog or Todo moves to the project's first In progress status; it isn't assigned or claimed.
 
 Any agent or the owner may remove an unmerged run, with `vaquero run delete KEY NAME` or `DELETE /api/v1/projects/{key}/runs/{name}`; its tickets stay where they are. A ticket in an unmerged run can't be moved to another project until it leaves the run.
 

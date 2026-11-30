@@ -358,6 +358,16 @@ func TestTicketPageWorkThisEpicRule(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, false},
+		// The control for the case above: the same child with its own plan
+		// approved, so the false there comes from the child's readiness and
+		// not the epic's.
+		{"sub-ticket with its own plan approved", func(t *testing.T, e *webtest.Env, p gen.Project, epic gen.Ticket) {
+			child := ticket(t, e, p, core.TicketInput{Title: "Child", ParentID: epic.ID})
+			if _, err := e.Deps.Core.SavePlan(bg, e.Deps.Actor.ID, child.ID, "1. Do it.", 0); err != nil {
+				t.Fatal(err)
+			}
+			approvePlan(t, e, child.ID)
+		}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := webtest.New(t)

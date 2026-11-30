@@ -335,6 +335,15 @@ func TestWorkPromptSafety(t *testing.T) {
 	for _, want := range []string{
 		"Every open sub-ticket, at any depth, must be unassigned and unclaimed, give no readiness reason, and have no open blocker (one not done or cancelled) from outside the epic.",
 		"`{key lower}-2`", "Resume only when the run `get_ticket` names is unmerged",
+		// Review of batch 1: a merged run's branch is never checked out
+		// again; a later run's branch keeps the Ticket pattern; an In
+		// review run's worktree is worked on the owner's continue; the
+		// approvals read are that run's.
+		"a merged run's branch is never checked out again",
+		"the Ticket pattern with `{number}` read as `{number}-2`",
+		"and the owner answers continue, work in it",
+		"keeping the merge approvals whose run is that run",
+		"A run made under your agent's name, or one step 1 took up, is yours to resume",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the work prompt lacks %q", want)

@@ -95,8 +95,8 @@ func TestEpicReadyDepthBound(t *testing.T) {
 }
 
 // VAQ-259: an open sub-ticket, at any depth, that is assigned or claimed
-// holds the epic back; a done one doesn't; a cancelled blocker blocks
-// nothing.
+// holds the epic back; a done one doesn't. (A cancelled blocker is
+// TestTicketPageWorkThisEpicRule's.)
 func TestEpicReadySubTicketAssignedOrClaimed(t *testing.T) {
 	e := newEnv(t)
 	epic := e.ticket(t, core.TicketInput{Title: "Epic"})                       // 1
