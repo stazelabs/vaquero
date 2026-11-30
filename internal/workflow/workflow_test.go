@@ -319,6 +319,36 @@ func TestWorkPromptSafety(t *testing.T) {
 			t.Errorf("the work prompt still says %q", bad)
 		}
 	}
+	// VAQ-260: a run sent back with Request changes is resumed from its
+	// work log, only when no other live session holds it.
+	for _, want := range []string{
+		"**In review** may be taken up only when", "`get_run`", "the latest answered one isn't Approve",
+		"Request changes", "no live session other than yours", "a later session takes this up from the work log (step 1)",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the work prompt lacks %q", want)
+		}
+	}
+	// VAQ-259: one rule for an epic's sub-tickets, the board's epic_ready.
+	// VAQ-263: a ticket's later runs are named -2, -3, and only an
+	// unmerged run is resumed.
+	for _, want := range []string{
+		"Every open sub-ticket, at any depth, must be unassigned and unclaimed, give no readiness reason, and have no open blocker (one not done or cancelled) from outside the epic.",
+		"`{key lower}-2`", "Resume only when the run `get_ticket` names is unmerged",
+		// Review of batch 1: a merged run's branch is never checked out
+		// again; a later run's branch keeps the Ticket pattern; an In
+		// review run's worktree is worked on the owner's continue; the
+		// approvals read are that run's.
+		"a merged run's branch is never checked out again",
+		"the Ticket pattern with `{number}` read as `{number}-2`",
+		"and the owner answers continue, work in it",
+		"keeping the merge approvals whose run is that run",
+		"A run made under your agent's name, or one step 1 took up, is yours to resume",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the work prompt lacks %q", want)
+		}
+	}
 	// The steps come in order: read, claim, branch, build, gate, review,
 	// decide, ask to merge, merge, report.
 	last := -1

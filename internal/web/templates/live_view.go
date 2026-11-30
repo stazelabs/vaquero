@@ -78,6 +78,13 @@ func joinParts(parts []string) string { return strings.Join(parts, " · ") }
 // the text-wall tokens.
 const wallHeading = "mb-2 text-wall font-semibold uppercase tracking-wider text-muted"
 
+// wallStreamClass is the stream's section (VAQ-264): below xl it keeps its
+// heading and three rows whatever Working now takes, and fills the height
+// left from xl side by side.
+func wallStreamClass() string {
+	return "min-w-0 flex-1 overflow-hidden max-xl:min-h-wall-stream xl:min-h-0"
+}
+
 func wallNum(accent bool) string {
 	if accent {
 		return "font-mono text-wall-num font-semibold text-accent"

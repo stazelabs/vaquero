@@ -47,6 +47,11 @@ templ RunsPage(v RunsView) {
 	@ShellWith(v.Project.Name+" runs", projectBar(v.Project, "runs", board.Filter{})) {
 		@archivedNotice(v.Project)
 		@RunsPart(v)
+		// VAQ-262: outside #runs, so a refresh of #runs never re-creates it;
+		// hx-sync then cancels the one in flight when a refresh asks again.
+		if v.Fetch {
+			<span hidden data-runs-state hx-get={ "/p/" + v.Project.Key + "/runs-state" } hx-trigger="load, vq:runs-swapped from:body" hx-swap="none" hx-sync="this:replace"></span>
+		}
 	}
 }
 
@@ -82,9 +87,6 @@ templ RunsPart(v RunsView) {
 		}
 		if v.ShowAudits {
 			@auditsSection(v.Project.Key, v.Audits)
-		}
-		if v.Fetch {
-			<span hidden hx-get={ "/p/" + v.Project.Key + "/runs-state" } hx-trigger="load" hx-swap="none" hx-sync="this:replace"></span>
 		}
 	</div>
 }

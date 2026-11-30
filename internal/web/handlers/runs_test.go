@@ -1,6 +1,8 @@
 package handlers_test
 
 import (
+	"bytes"
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -8,8 +10,10 @@ import (
 
 	"github.com/stazelabs/vaquero/internal/api"
 	"github.com/stazelabs/vaquero/internal/core"
+	"github.com/stazelabs/vaquero/internal/db/gen"
 	"github.com/stazelabs/vaquero/internal/gitread"
 	"github.com/stazelabs/vaquero/internal/gitread/gittest"
+	"github.com/stazelabs/vaquero/internal/web/templates"
 	"github.com/stazelabs/vaquero/internal/web/webtest"
 )
 
@@ -84,7 +88,7 @@ func TestRunsList(t *testing.T) {
 			t.Errorf("merged run %s is before the fold", merged)
 		}
 	}
-	contains(t, b, "50 merged", `id="run-state-run-m"`, `hx-get="/p/VAQ/runs-state"`, `hx-trigger="load"`)
+	contains(t, b, "50 merged", `id="run-state-run-m"`, `hx-get="/p/VAQ/runs-state"`, `hx-trigger="load, vq:runs-swapped from:body"`)
 	lacks(t, b, "Showing the newest 200.")
 
 	rec := gittest.Record(e.Deps.Git)
@@ -335,4 +339,24 @@ func TestRunsListRefreshKeepsState(t *testing.T) {
 	b := c.GetHX("/p/VAQ/runs").Body
 	lacks(t, b, "…")
 	contains(t, b, "Working", `hx-get="/p/VAQ/runs-state"`, `hx-sync="this:replace"`)
+}
+
+// VAQ-262: the runs-state request sits on the page outside #runs, so a
+// refresh of #runs never re-creates it and hx-sync can cancel the one in
+// flight.
+func TestRunsStateOutsideRuns(t *testing.T) {
+	_, c, tok, _ := runsWorld(t)
+	makeRun(t, c, tok, "run-m")
+	b := c.Get("/p/VAQ/runs").Body
+	if n := strings.Count(b, "data-runs-state"); n != 1 {
+		t.Fatalf("%d data-runs-state on the page, want 1", n)
+	}
+	contains(t, b, `hx-trigger="load, vq:runs-swapped from:body"`)
+	v := templates.RunsView{Project: gen.Project{Key: "VAQ"}, Open: []templates.RunRow{{Name: "run-m", State: "…"}}, Fetch: true}
+	var frag bytes.Buffer
+	if err := templates.RunsPart(v).Render(context.Background(), &frag); err != nil {
+		t.Fatal(err)
+	}
+	contains(t, frag.String(), `id="runs"`)
+	lacks(t, frag.String(), "data-runs-state")
 }

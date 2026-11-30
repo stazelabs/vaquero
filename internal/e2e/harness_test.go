@@ -458,10 +458,19 @@ func (r *recorder) requests(methodPath string) int {
 // have arrived: a refresh the page sends of itself, such as the stream's.
 func (r *recorder) waitRequests(t *testing.T, methodPath string, n int) {
 	t.Helper()
+	waitUntil(t, fmt.Sprintf("a request past %d of %s", n, methodPath), func() bool {
+		return r.requests(methodPath) > n
+	})
+}
+
+// waitUntil polls a server-side condition every 10 ms for 10 s, then fails
+// the test saying what it waited for. Page state is waited on with until.
+func waitUntil(t *testing.T, what string, ok func() bool) {
+	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
-	for r.requests(methodPath) <= n {
+	for !ok() {
 		if time.Now().After(deadline) {
-			t.Fatalf("waiting for a request past %d of %s", n, methodPath)
+			t.Fatalf("waiting for %s", what)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

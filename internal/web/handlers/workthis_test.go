@@ -297,3 +297,89 @@ func TestFocusNextWorkThis(t *testing.T) {
 	lacks(t, li[1], "style=")
 	contains(t, li[0], "group")
 }
+
+// TestTicketPageWorkThisEpicRule (VAQ-259): the epic page offers Work it
+// exactly when the work prompt's step 1 would go on: every open sub-ticket
+// unassigned and unclaimed, giving no readiness reason, and with no open
+// blocker from outside the epic (a cancelled one blocks nothing).
+func TestTicketPageWorkThisEpicRule(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, e *webtest.Env, p gen.Project, epic gen.Ticket)
+		work  bool
+	}{
+		{"cancelled outside blocker", func(t *testing.T, e *webtest.Env, p gen.Project, epic gen.Ticket) {
+			child := ticket(t, e, p, core.TicketInput{Title: "Child", ParentID: epic.ID})
+			out := ticket(t, e, p, core.TicketInput{Title: "Outside"})
+			if _, err := e.Deps.Core.AddLink(bg, e.Deps.Actor.ID, out.ID, "blocks", core.TicketKey{Project: "VAQ", Number: child.Number}); err != nil {
+				t.Fatal(err)
+			}
+			cancelled := statusID(t, e, "Cancelled")
+			patch(t, e, out, core.TicketPatch{StatusID: &cancelled})
+		}, true},
+		{"open outside blocker", func(t *testing.T, e *webtest.Env, p gen.Project, epic gen.Ticket) {
+			child := ticket(t, e, p, core.TicketInput{Title: "Child", ParentID: epic.ID})
+			out := ticket(t, e, p, core.TicketInput{Title: "Outside"})
+			if _, err := e.Deps.Core.AddLink(bg, e.Deps.Actor.ID, out.ID, "blocks", core.TicketKey{Project: "VAQ", Number: child.Number}); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		{"blocker is a sibling inside", func(t *testing.T, e *webtest.Env, p gen.Project, epic gen.Ticket) {
+			child := ticket(t, e, p, core.TicketInput{Title: "Child", ParentID: epic.ID})
+			sib := ticket(t, e, p, core.TicketInput{Title: "Sibling", ParentID: epic.ID})
+			if _, err := e.Deps.Core.AddLink(bg, e.Deps.Actor.ID, sib.ID, "blocks", core.TicketKey{Project: "VAQ", Number: child.Number}); err != nil {
+				t.Fatal(err)
+			}
+		}, true},
+		{"sub-ticket assigned to the owner", func(t *testing.T, e *webtest.Env, p gen.Project, epic gen.Ticket) {
+			ticket(t, e, p, core.TicketInput{Title: "Child", ParentID: epic.ID, AssigneeID: e.Deps.Actor.ID})
+		}, false},
+		{"sub-ticket assigned to an agent", func(t *testing.T, e *webtest.Env, p gen.Project, epic gen.Ticket) {
+			ag, err := e.Deps.Core.EnsureAgent(bg, e.Deps.Actor.ID, "builder")
+			if err != nil {
+				t.Fatal(err)
+			}
+			ticket(t, e, p, core.TicketInput{Title: "Child", ParentID: epic.ID, AssigneeID: ag.ID})
+		}, false},
+		{"sub-ticket claimed", func(t *testing.T, e *webtest.Env, p gen.Project, epic gen.Ticket) {
+			child := ticket(t, e, p, core.TicketInput{Title: "Child", ParentID: epic.ID})
+			ag, err := e.Deps.Core.EnsureAgent(bg, e.Deps.Actor.ID, "builder")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := e.Deps.Core.Claim(bg, ag.ID, child.ID, 15*time.Minute); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		{"sub-ticket with a readiness reason", func(t *testing.T, e *webtest.Env, p gen.Project, epic gen.Ticket) {
+			child := ticket(t, e, p, core.TicketInput{Title: "Child", ParentID: epic.ID})
+			// Its own plan, never approved: "Ask for plan approval."
+			if _, err := e.Deps.Core.SavePlan(bg, e.Deps.Actor.ID, child.ID, "1. Do it.", 0); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		// The control for the case above: the same child with its own plan
+		// approved, so the false there comes from the child's readiness and
+		// not the epic's.
+		{"sub-ticket with its own plan approved", func(t *testing.T, e *webtest.Env, p gen.Project, epic gen.Ticket) {
+			child := ticket(t, e, p, core.TicketInput{Title: "Child", ParentID: epic.ID})
+			if _, err := e.Deps.Core.SavePlan(bg, e.Deps.Actor.ID, child.ID, "1. Do it.", 0); err != nil {
+				t.Fatal(err)
+			}
+			approvePlan(t, e, child.ID)
+		}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := webtest.New(t)
+			p := project(t, e)
+			epic := ticket(t, e, p, core.TicketInput{Title: "Epic"}) // VAQ-1
+			tc.setup(t, e, p, epic)
+			workflowOn(t, e)
+			approvePlan(t, e, epic.ID)
+			row := workThisPart(t, e.Client().Get("/t/VAQ-1").Body)
+			if got := strings.Contains(row, ">/mcp__vaquero__work VAQ-1</code>"); got != tc.work {
+				t.Fatalf("Work it = %v, want %v:\n%s", got, tc.work, row)
+			}
+		})
+	}
+}

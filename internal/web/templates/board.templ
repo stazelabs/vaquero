@@ -312,9 +312,23 @@ templ nextRow(k board.Card, w WorkThis) {
 	</li>
 }
 
+// focusRunRow is a ticket in a Focus run group (VAQ-261): a ticketRow whose
+// meta starts with its status chip, since the run's header names no status.
+templ focusRunRow(k board.Card) {
+	<li { cardAttrs(k)... } class={ rowFor(false) }>
+		@rowLinkWith(k, "", false, false, true)
+	</li>
+}
+
 // rowLink is a row's link to its ticket and everything in it; its row
 // (rowFor) draws the focus ring, focus-within:ring.
 templ rowLink(k board.Card, reason string, full, claim bool) {
+	@rowLinkWith(k, reason, full, claim, false)
+}
+
+// rowLinkWith is rowLink with status (VAQ-261) drawing the status chip first
+// in the meta; the row's focus-within:ring is the same.
+templ rowLinkWith(k board.Card, reason string, full, claim, status bool) {
 		<a href={ templ.SafeURL("/t/" + k.Key) } class="flex h-full min-w-0 flex-1 items-center gap-2 focus:outline-none" title={ k.Title }>
 			<span class={ priorityMarkClass(k.Priority) }>
 				if k.Priority > 0 {
@@ -329,6 +343,17 @@ templ rowLink(k board.Card, reason string, full, claim bool) {
 			}
 			<span class={ rowTitle }>{ k.Title }</span>
 			<span class={ rowMeta }>
+				if status {
+					<span data-card-status class="inline-flex min-w-0 max-w-full shrink items-center gap-1 rounded-sm border border-line px-1">
+						<span class={ categoryTint(k.StatusCategory) + " shrink-0" }>
+							@IconClass(CategoryIcon(k.StatusCategory), "h-3 w-3 shrink-0")
+						</span>
+						// Below lg Focus's lanes are narrow: the chip is its
+						// icon, whose category is the status's, and the name is
+						// for screen readers, so the title keeps room to read.
+						<span class="min-w-0 truncate max-lg:sr-only">{ k.Status }</span>
+					</span>
+				}
 				if reason != "" {
 					<span class="truncate">{ reason }</span>
 				}

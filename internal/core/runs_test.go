@@ -576,3 +576,34 @@ func equalIDs(got []string, want ...string) bool {
 	}
 	return true
 }
+
+// VAQ-263: a merged run's ticket reopened joins a new run named -2 (a
+// ticket's later runs), and the original name stays taken.
+func TestCreateRunForReopenedTicket(t *testing.T) {
+	c, d, f := newFixture(t)
+	first, err := c.CreateRun(bg, f.Owner.ID, f.Project.ID, core.RunInput{Name: "vaq-12", Branch: "vaq-12-x", TicketIDs: []string{f.T1.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	merge(t, c, first.ID)
+	if _, err := c.MoveTicket(bg, f.Owner.ID, f.T1.ID, statusOf(t, f, "todo").ID, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.CreateRun(bg, f.Owner.ID, f.Project.ID, core.RunInput{Name: "vaq-12", Branch: "vaq-12-y", TicketIDs: []string{f.T1.ID}})
+	fieldErr(t, err, "name", "There's already a run called vaq-12.")
+	second, err := c.CreateRun(bg, f.Owner.ID, f.Project.ID, core.RunInput{Name: "vaq-12-2", Branch: "vaq-12-2-x", TicketIDs: []string{f.T1.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := d.RQ.GetTicket(bg, f.T1.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.StatusID != statusOf(t, f, "in_progress").ID {
+		t.Fatalf("status %s", got.StatusID)
+	}
+	runs, err := d.RQ.ListTicketRuns(bg, []string{f.T1.ID})
+	if err != nil || len(runs) != 1 || runs[0].Name != second.Name || runs[0].Merged != 0 {
+		t.Fatalf("ticket runs %+v %v", runs, err)
+	}
+}

@@ -270,3 +270,60 @@ func TestListShowMoreSaysHowManyAreLeft(t *testing.T) {
 		t.Fatalf("51 done: %v, want Show 1 more", m)
 	}
 }
+
+// VAQ-261: a run group's cards carry their status as a chip; a status group's
+// cards don't, since its header names the status.
+func TestFocusRunGroupShowsStatus(t *testing.T) {
+	_, c, tok, _ := runsWorld(t)
+	create := func(title string) string {
+		t.Helper()
+		r := c.API("POST", "/api/v1/projects/VAQ/tickets", tok, map[string]any{"title": title})
+		var k map[string]any
+		decode(t, r.Body, &k)
+		if r.Status != 201 {
+			t.Fatalf("%d %s", r.Status, r.Body)
+		}
+		return k["key"].(string)
+	}
+	inRun := create("In the run")
+	review := create("Review in the run")
+	plain := create("Plain review")
+	if r := c.API("POST", "/api/v1/projects/VAQ/runs", tok, map[string]any{"name": "run-m", "tickets": []string{"VAQ-1", inRun, review}}); r.Status != 201 {
+		t.Fatalf("%d %s", r.Status, r.Body)
+	}
+	bulk(t, c, tok, map[string]any{"key": review, "move": "In review"}, map[string]any{"key": plain, "move": "In review"})
+	body := c.Get("/p/VAQ").Body
+
+	// The run group's section runs from its header to the next header.
+	start := strings.Index(body, `data-run-group="run-m"`)
+	if start < 0 {
+		t.Fatal("no run group")
+	}
+	group := body[start:]
+	if end := strings.Index(group[1:], "<h3"); end >= 0 {
+		group = group[:end+1]
+	}
+	want := map[string]string{"VAQ-1": "In progress", review: "In review"}
+	for key, status := range want {
+		i := strings.Index(group, `data-card="`+key+`"`)
+		if i < 0 {
+			t.Fatalf("run group lacks %s", key)
+		}
+		card := group[i:]
+		if end := strings.Index(card, "</li>"); end >= 0 {
+			card = card[:end]
+		}
+		contains(t, card, `data-card-status`, status)
+	}
+
+	// The status group's card has no chip.
+	j := strings.Index(body, `data-card="`+plain+`"`)
+	if j < 0 {
+		t.Fatalf("no card for %s", plain)
+	}
+	card := body[j:]
+	if end := strings.Index(card, "</li>"); end >= 0 {
+		card = card[:end]
+	}
+	lacks(t, card, `data-card-status`)
+}

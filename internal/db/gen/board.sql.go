@@ -180,6 +180,12 @@ SELECT t.id, t.number, t.title, t.priority, t.status_id, t.position, t.status_ch
                 WHERE u.root = t.id AND cs.category NOT IN ('done', 'cancelled')
                   AND bs.category NOT IN ('done', 'cancelled')
                   AND bt.id NOT IN (SELECT x.id FROM sub x WHERE x.root = t.id))
+            AND NOT EXISTS (
+                SELECT 1 FROM sub u
+                JOIN tickets ct ON ct.id = u.id
+                JOIN statuses cs ON cs.id = ct.status_id
+                WHERE u.root = t.id AND cs.category NOT IN ('done', 'cancelled')
+                  AND (ct.assignee_id IS NOT NULL OR ct.claimed_by IS NOT NULL))
             AND t.id NOT IN (SELECT id FROM under_blocked)
        AS BOOLEAN) AS epic_ready
 FROM tickets t
@@ -244,9 +250,14 @@ type ListBoardTicketsRow struct {
 // A project's tickets for the board and list views. Every filter is
 // optional (NULL means any). ready: a todo ticket, unassigned and unclaimed, with no open
 // blocker, no open sub-ticket and no ancestor with an open blocker. epic_ready
-// (V-R19, Work this): the same, but with open sub-tickets, none of the
-// open ones under it, at any depth up to 16 (sub), blocked by an open ticket
-// outside the epic (a blocker anywhere in its subtree is inside; VAQ-256).
+// (V-R19, Work this): the same, but with open sub-tickets, under the one
+// rule the work prompt's step 1 states (VAQ-256, VAQ-259): every open
+// sub-ticket, at any depth, must be unassigned and unclaimed, give no
+// readiness reason, and have no open blocker (one not done or cancelled)
+// from outside the epic. Here: depth up to 16 (sub), a blocker anywhere in
+// the subtree is inside, a cancelled blocker blocks nothing, and no open
+// sub-ticket is assigned or claimed. The readiness reason needs the
+// workflow and git, so ticketWork checks it after (ListOpenTodoDescendants).
 // ticket_id and parent_id narrow it to one
 // ticket or one ticket's sub-tickets, for the API's ticket answer.
 func (q *Queries) ListBoardTickets(ctx context.Context, arg ListBoardTicketsParams) ([]ListBoardTicketsRow, error) {
@@ -531,6 +542,45 @@ func (q *Queries) ListOpenBlockers(ctx context.Context, projectID string) ([]Lis
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOpenTodoDescendants = `-- name: ListOpenTodoDescendants :many
+WITH RECURSIVE sub(id, depth) AS (
+    SELECT c.id, 1 FROM tickets c WHERE c.parent_id = ?1
+    UNION
+    SELECT c.id, s.depth + 1 FROM tickets c JOIN sub s ON c.parent_id = s.id WHERE s.depth < 16
+)
+SELECT t.id FROM sub u
+JOIN tickets t ON t.id = u.id
+JOIN statuses s ON s.id = t.status_id
+WHERE s.category = 'todo'
+ORDER BY t.id
+`
+
+// The open todo tickets under root_id, at most 16 levels down (the bound of
+// ListBoardTickets' sub): the ones whose readiness an epic's Work this
+// checks (VAQ-259).
+func (q *Queries) ListOpenTodoDescendants(ctx context.Context, rootID sql.NullString) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listOpenTodoDescendants, rootID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

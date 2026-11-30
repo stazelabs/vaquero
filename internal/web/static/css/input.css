@@ -65,6 +65,9 @@
   --text-wall: 22px;
   --text-wall--line-height: 28px;
   --spacing-wall-row: 34px;
+  /* Below xl the stream's floor: its heading (28 px and 8 px below) and three
+     rows. */
+  --spacing-wall-stream: 138px;
   /* rounded-sm for controls, chips and panels, rounded-md for
      dialogs and tiles. */
   --radius-sm: 4px;
