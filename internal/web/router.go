@@ -15,8 +15,19 @@ import (
 	"github.com/stazelabs/vaquero/internal/web/middleware"
 )
 
-// NewRouter builds the full route table.
+// NewRouter builds the full route table. Hosted mode is decided by the
+// config, never by what Deps happens to hold: a hosted router without the
+// sign-in managers or the limiter panics rather than serve pages open.
 func NewRouter(d handlers.Deps) http.Handler {
+	hosted := d.Cfg.Mode == config.ModeHosted
+	if hosted && (d.SignIn == nil || d.Limiter == nil) {
+		panic("web: hosted mode needs Deps.SignIn and Deps.Limiter; refusing to serve pages without sign-in")
+	}
+	if hosted {
+		// A session store error answers the themed 500, logged through
+		// d.Logger, never the store's text.
+		d.SignIn.SetErrorFunc(handlers.SessionStoreError(d))
+	}
 	r := chi.NewRouter()
 	r.Use(
 		middleware.RequestID,
@@ -31,7 +42,7 @@ func NewRouter(d handlers.Deps) http.Handler {
 	// before the faces and the sidebar, so a refused request reads nothing.
 	// The API and MCP take a token, never a cookie: neither is read or set
 	// there. The gate stands in front of the 404 and 405 pages too.
-	if d.SignIn != nil {
+	if hosted {
 		r.Use(
 			notAPI(d.SignIn.LoadAndSave),
 			notAPI(handlers.SignInState(d)),
@@ -58,7 +69,7 @@ func NewRouter(d handlers.Deps) http.Handler {
 	r.NotFound(handlers.NotFound(d))
 	r.MethodNotAllowed(handlers.MethodNotAllowed(d))
 	r.Get("/healthz", handlers.Healthz(d))
-	if d.SignIn != nil {
+	if hosted {
 		r.Get("/signin", handlers.SignInPage(d))
 		r.Post("/signin", handlers.SignInPost(d))
 		r.Post("/signout", handlers.SignOutPost(d))
@@ -82,6 +93,8 @@ func NewRouter(d handlers.Deps) http.Handler {
 	})
 	r.Route("/mcp", func(r chi.Router) {
 		r.Use(middleware.APIHeaders, auth, session)
+		// JSON, never the web 404 page: a token opens no page.
+		r.NotFound(handlers.APINotFound)
 		r.MethodNotAllowed(handlers.APIMethodNotAllowed)
 		r.Post("/", mcpserver.Handler(apiRoutes, d.Logger, d.MCPCalls, d.Now).ServeHTTP)
 	})
@@ -235,7 +248,7 @@ func NewRouter(d handlers.Deps) http.Handler {
 // mode, one on the public Host when the public URL is https; never in
 // local mode.
 func hsts(d handlers.Deps) func(*http.Request) bool {
-	if d.SignIn != nil {
+	if d.Cfg.Mode == config.ModeHosted && d.SignIn != nil {
 		return d.SignIn.Secure
 	}
 	return func(*http.Request) bool { return false }

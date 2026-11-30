@@ -66,6 +66,14 @@ func newScs(name string, secure bool) *scs.SessionManager {
 	return sm
 }
 
+// SetErrorFunc sets what both managers do when the store fails while a
+// request loads or saves its session (scs's ErrorFunc). Without it scs
+// answers a plain 500 and logs through the standard log package.
+func (m *Manager) SetErrorFunc(f func(http.ResponseWriter, *http.Request, error)) {
+	m.secure.ErrorFunc = f
+	m.loopback.ErrorFunc = f
+}
+
 // Close stops the expired-row cleanup.
 func (m *Manager) Close() { m.store.StopCleanup() }
 

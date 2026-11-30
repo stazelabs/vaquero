@@ -2,7 +2,9 @@ package web_test
 
 import (
 	"context"
+	"fmt"
 	"html"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -12,8 +14,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/stazelabs/vaquero/internal/config"
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/web"
+	"github.com/stazelabs/vaquero/internal/web/handlers"
 	"github.com/stazelabs/vaquero/internal/web/static"
 	"github.com/stazelabs/vaquero/internal/web/webtest"
 )
@@ -50,6 +54,109 @@ func refused(t *testing.T, what string, r *webtest.Response, quiet bool) {
 	}
 }
 
+// tokenRoute is whether route is the API's or MCP's, which take a token and
+// skip the gate: exactly /api/v1 or /mcp, or under them.
+func tokenRoute(route string) bool {
+	for _, p := range []string{"/api/v1", "/mcp"} {
+		if route == p || strings.HasPrefix(route, p+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func TestTokenRouteSkipsOnlyTheAPI(t *testing.T) {
+	for route, want := range map[string]bool{
+		"/api/v1": true, "/api/v1/": true, "/api/v1/projects": true, "/mcp": true, "/mcp/": true, "/mcp/*": true,
+		"/mcpx": false, "/api/v1x": false, "/api/v2": false, "/mcp-tools": false, "/": false,
+	} {
+		if got := tokenRoute(route); got != want {
+			t.Errorf("%s: %v", route, got)
+		}
+	}
+}
+
+// I1: hosted mode is the config's; a hosted router missing the sign-in
+// managers or the limiter refuses to be built, never serves pages open.
+func TestHostedRouterNeedsSignIn(t *testing.T) {
+	base := webtest.New(t).Deps
+	env := map[string]string{"VQ_DATA_DIR": base.Cfg.DataDir, "VQ_MODE": "hosted", "VQ_PUBLIC_URL": publicURL}
+	cfg, err := config.FromEnv(func(k string) string { return env[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := hosted(t).Deps
+	for name, mod := range map[string]func(*handlers.Deps){
+		"no SignIn":  func(d *handlers.Deps) { d.SignIn = nil },
+		"no Limiter": func(d *handlers.Deps) { d.Limiter = nil },
+		"neither":    func(d *handlers.Deps) { d.SignIn, d.Limiter = nil, nil },
+	} {
+		d := base
+		d.Cfg = cfg
+		d.SignIn, d.Limiter = full.SignIn, full.Limiter
+		mod(&d)
+		func() {
+			defer func() {
+				if v := recover(); v == nil || !strings.Contains(fmt.Sprint(v), "hosted mode needs Deps.SignIn and Deps.Limiter") {
+					t.Errorf("%s: %v", name, v)
+				}
+			}()
+			web.NewRouter(d)
+		}()
+	}
+	// Local mode is unchanged: no managers, and it builds and serves.
+	if r := webtest.New(t).Client().Get("/"); r.Status != 200 {
+		t.Fatalf("local: %d", r.Status)
+	}
+}
+
+// M2: with a token, an unknown path under /mcp or /api/v1 is the API's
+// JSON 404, never the web page (a token opens no page).
+func TestTokenUnknownPathIsJSON404(t *testing.T) {
+	for name, e := range map[string]*webtest.Env{"local": webtest.New(t), "hosted": hosted(t)} {
+		if _, err := e.Deps.Core.CreateProject(context.Background(), e.Deps.Actor.ID, core.ProjectInput{Key: "SEC", Name: "Secret plans"}); err != nil {
+			t.Fatal(err)
+		}
+		tok := e.Token(t)
+		for _, p := range []string{"/mcp/x", "/api/v1/nope"} {
+			r := e.Client().API(http.MethodGet, p, tok, nil)
+			if r.Status != http.StatusNotFound || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") ||
+				strings.Contains(r.Body, "<html") || strings.Contains(r.Body, "Secret plans") {
+				t.Errorf("%s %s: %d %s %q", name, p, r.Status, r.Header.Get("Content-Type"), r.Body)
+			}
+		}
+	}
+}
+
+// M3: a session store failure answers the themed 500 through the logger,
+// drawn signed out, with none of the store's text.
+func TestSessionStoreErrorIsThemed(t *testing.T) {
+	e := hosted(t)
+	var logs strings.Builder
+	e.Deps.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+	e.Rebuild()
+	if _, err := e.Deps.Core.CreateProject(context.Background(), e.Deps.Actor.ID, core.ProjectInput{Key: "SEC", Name: "Secret plans"}); err != nil {
+		t.Fatal(err)
+	}
+	c := e.Client()
+	e.SignIn(c)
+	if _, err := e.DB.W.ExecContext(context.Background(), `ALTER TABLE web_sessions RENAME TO web_sessions_gone`); err != nil {
+		t.Fatal(err)
+	}
+	r := c.Get("/")
+	if r.Status != http.StatusInternalServerError || !strings.Contains(r.Body, "Something went wrong") {
+		t.Fatalf("%d", r.Status)
+	}
+	for _, bad := range []string{"no such table", "web_sessions", "Secret plans", "vq-sidebar"} {
+		if strings.Contains(r.Body, bad) {
+			t.Errorf("the page shows %q", bad)
+		}
+	}
+	if !strings.Contains(logs.String(), `msg="session store"`) {
+		t.Fatalf("not logged: %s", logs.String())
+	}
+}
+
 var routeParam = regexp.MustCompile(`\{[^}]*\}`)
 
 // Review focus 1: every route the router mounts, outside the public list,
@@ -60,7 +167,7 @@ func TestEveryWebRouteNeedsSignIn(t *testing.T) {
 	c := e.Client()
 	routes := 0
 	err := chi.Walk(web.NewRouter(e.Deps).(chi.Routes), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
-		if strings.HasPrefix(route, "/api/v1") || strings.HasPrefix(route, "/mcp") || method == http.MethodConnect {
+		if tokenRoute(route) || method == http.MethodConnect {
 			return nil
 		}
 		if signInPublic[method+" "+route] || method == http.MethodHead && signInPublic["GET "+route] {

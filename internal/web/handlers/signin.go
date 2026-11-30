@@ -10,6 +10,7 @@ import (
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/signin"
 	"github.com/stazelabs/vaquero/internal/web/flash"
+	"github.com/stazelabs/vaquero/internal/web/middleware"
 	"github.com/stazelabs/vaquero/internal/web/templates"
 )
 
@@ -88,6 +89,7 @@ func SignInPage(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		next := r.URL.Query().Get("next")
 		if IsSignedIn(r) {
+			w.Header().Set("Cache-Control", "no-store")
 			http.Redirect(w, r, signInNext(next), http.StatusSeeOther)
 			return
 		}
@@ -168,6 +170,19 @@ func SignOutAllPost(d Deps) http.HandlerFunc {
 		}
 		d.Logger.InfoContext(r.Context(), "sign out", "addr", signin.ClientIP(r, d.Cfg), "every", true)
 		redirectWithFlash(w, r, flash.Success, "Signed out of every browser.", "/signin")
+	}
+}
+
+// SessionStoreError answers a request whose session the store failed to
+// load or save: logged through d.Logger, the themed 500 drawn as a
+// signed-out page (no sidebar, nothing read), never the store's text.
+func SessionStoreError(d Deps) func(http.ResponseWriter, *http.Request, error) {
+	return func(w http.ResponseWriter, r *http.Request, err error) {
+		ctx := r.Context()
+		d.Logger.ErrorContext(ctx, "session store", "err", err, "request_id", middleware.GetRequestID(ctx))
+		r = r.WithContext(templates.WithSignIn(ctx, func() bool { return false }))
+		w.Header().Set("Cache-Control", "no-store")
+		render(w, r, d, http.StatusInternalServerError, templates.ErrorPage())
 	}
 }
 

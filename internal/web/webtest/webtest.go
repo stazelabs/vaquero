@@ -107,6 +107,14 @@ func (e *Env) Shutdown() { e.shutdownOnce.Do(func() { close(e.shutdown) }) }
 // config before the router is built.
 func New(t testing.TB, opts ...func(*config.Config)) *Env {
 	t.Helper()
+	e := build(t, opts...)
+	e.start()
+	return e
+}
+
+// build makes an env's database, core and Deps, serving nothing yet.
+func build(t testing.TB, opts ...func(*config.Config)) *Env {
+	t.Helper()
 	dir := t.TempDir()
 	cfg, err := config.FromEnv(func(k string) string { return map[string]string{"VQ_DATA_DIR": dir}[k] })
 	if err != nil {
@@ -145,13 +153,16 @@ func New(t testing.TB, opts ...func(*config.Config)) *Env {
 		GitLinks:   handlers.NewGitLinksCache(),
 		RunGit:     c.RunGit,
 	}
-	e := &Env{DB: d, Deps: deps, t: t, shutdown: shutdown, clock: clock}
+	return &Env{DB: d, Deps: deps, t: t, shutdown: shutdown, clock: clock}
+}
+
+// start builds the router from Deps and starts the test server.
+func (e *Env) start() {
 	e.serve()
 	srv := httptest.NewServer(&e.handler)
 	e.Server = srv
 	// Streams end before the server closes, or Close would wait on them.
-	t.Cleanup(func() { e.Shutdown(); srv.Close() })
-	return e
+	e.t.Cleanup(func() { e.Shutdown(); srv.Close() })
 }
 
 // HostedPassword is the owner's password in a NewHosted env.
@@ -163,7 +174,7 @@ const HostedPassword = "correct horse battery staple"
 // core a minute before Start, so a sign-in at Start is after it.
 func NewHosted(t testing.TB, publicURL string, opts ...func(*config.Config)) *Env {
 	t.Helper()
-	e := New(t, append([]func(*config.Config){func(c *config.Config) {
+	e := build(t, append([]func(*config.Config){func(c *config.Config) {
 		env := map[string]string{"VQ_DATA_DIR": c.DataDir, "VQ_MODE": "hosted", "VQ_PUBLIC_URL": publicURL}
 		hosted, err := config.FromEnv(func(k string) string { return env[k] })
 		if err != nil {
@@ -180,7 +191,7 @@ func NewHosted(t testing.TB, publicURL string, opts ...func(*config.Config)) *En
 	e.Deps.SignIn = signin.New(e.DB.R, e.DB.W, e.Deps.Cfg, e.Deps.Now)
 	e.Deps.Limiter = signin.NewLimiter(5, 30, time.Minute, e.Deps.Now)
 	t.Cleanup(e.Deps.SignIn.Close)
-	e.Rebuild()
+	e.start()
 	return e
 }
 
