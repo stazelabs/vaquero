@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -337,5 +338,71 @@ func TestDeleteStalePendingCutoff(t *testing.T) {
 	}
 	if _, err := d.RQ.GetPendingAttachment(bg, fresh.ID); err != nil {
 		t.Fatalf("fresh row: %v", err)
+	}
+}
+
+// A draft's files follow its form to another project (quick create's
+// switch): the owner's rows move, another actor's and another draft's stay,
+// no event is written, and the create in the new project claims them.
+func TestMoveDraft(t *testing.T) {
+	c, d, f := newFixture(t)
+	agent, err := c.EnsureAgent(bg, f.Owner.ID, "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft := idgen.New()
+	a := pending(t, c, f.Owner.ID, f.Project.ID, draft, "a.png")
+	b := pending(t, c, f.Owner.ID, f.Project.ID, draft, "b.png")
+	pending(t, c, f.Owner.ID, f.Project.ID, idgen.New(), "other-draft.png")
+	pending(t, c, agent.ID, f.Project.ID, draft, "agents.png")
+	before, _ := d.RQ.MaxEventSeq(bg)
+	if err := c.MoveDraft(bg, f.Owner.ID, draft, f.Other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := d.RQ.MaxEventSeq(bg); after != before {
+		t.Fatalf("MoveDraft appended %d events", after-before)
+	}
+	var moved int
+	if err := d.R.QueryRow(`SELECT count(*) FROM pending_attachments WHERE project_id = ?`, f.Other.ID).Scan(&moved); err != nil || moved != 2 {
+		t.Fatalf("moved %d %v", moved, err)
+	}
+	if n := pendingCount(t, d); n != 4 {
+		t.Fatalf("%d rows", n)
+	}
+	// Moving again where it already is, or a draft with no rows, is fine.
+	if err := c.MoveDraft(bg, f.Owner.ID, draft, f.Other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.MoveDraft(bg, f.Owner.ID, idgen.New(), f.Other.ID); err != nil {
+		t.Fatal(err)
+	}
+	tk, err := c.CreateTicket(bg, f.Owner.ID, f.Other.ID, core.TicketInput{Title: "There", DraftID: draft})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := ticketAttachments(t, d, tk)
+	if _, ok := got[a.ID]; !ok || len(got) != 2 {
+		t.Fatalf("claimed %v", got)
+	}
+	if _, ok := got[b.ID]; !ok {
+		t.Fatalf("claimed %v", got)
+	}
+
+	// Refusals: a bad draft id, an unknown project, an archived one.
+	if err := c.MoveDraft(bg, f.Owner.ID, "junk", f.Project.ID); err == nil {
+		t.Error("a bad draft id was taken")
+	}
+	if err := c.MoveDraft(bg, f.Owner.ID, draft, idgen.New()); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("unknown project: %v", err)
+	}
+	arc, err := c.CreateProject(bg, f.Owner.ID, core.ProjectInput{Key: "ARX", Name: "Archived"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetProjectArchived(bg, f.Owner.ID, arc.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.MoveDraft(bg, f.Owner.ID, draft, arc.ID); err == nil {
+		t.Error("an archived project took a draft")
 	}
 }

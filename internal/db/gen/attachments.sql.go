@@ -335,6 +335,23 @@ func (q *Queries) ListTicketAttachments(ctx context.Context, ticketID string) ([
 	return items, nil
 }
 
+const movePendingDraft = `-- name: MovePendingDraft :exec
+UPDATE pending_attachments SET project_id = ?1
+WHERE draft_id = ?2 AND uploaded_by = ?3
+`
+
+type MovePendingDraftParams struct {
+	ProjectID  string
+	DraftID    string
+	UploadedBy string
+}
+
+// A draft's rows, the uploader's own, follow their form to another project.
+func (q *Queries) MovePendingDraft(ctx context.Context, arg MovePendingDraftParams) error {
+	_, err := q.db.ExecContext(ctx, movePendingDraft, arg.ProjectID, arg.DraftID, arg.UploadedBy)
+	return err
+}
+
 const pendingByBlobKey = `-- name: PendingByBlobKey :one
 SELECT id, draft_id, project_id, uploaded_by, name, content_type, size, blob_key, created_at FROM pending_attachments WHERE blob_key = ?
 `

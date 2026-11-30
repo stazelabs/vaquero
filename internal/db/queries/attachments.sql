@@ -47,6 +47,11 @@ RETURNING *;
 DELETE FROM pending_attachments
 WHERE draft_id = sqlc.arg(draft_id) AND uploaded_by = sqlc.arg(uploaded_by) AND project_id = sqlc.arg(project_id);
 
+-- name: MovePendingDraft :exec
+-- A draft's rows, the uploader's own, follow their form to another project.
+UPDATE pending_attachments SET project_id = sqlc.arg(project_id)
+WHERE draft_id = sqlc.arg(draft_id) AND uploaded_by = sqlc.arg(uploaded_by);
+
 -- name: DeleteStalePending :many
 DELETE FROM pending_attachments WHERE created_at < ? RETURNING blob_key;
 

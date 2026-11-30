@@ -115,3 +115,28 @@ func (c *Core) DeleteStalePending(ctx context.Context, before time.Time) ([]stri
 	slices.Sort(keys)
 	return keys, err
 }
+
+// MoveDraft moves draftID's pending rows, by's own, into projectID, for a
+// create form whose project changed after files were pasted (quick create's
+// project switch, VAQ-6): the body keeps its /attachments/ links and the
+// create in the new project claims the files. Rows of another actor or
+// draft are untouched, a draft with no rows is no error, and nothing is
+// written as an event. The project must exist and not be archived.
+func (c *Core) MoveDraft(ctx context.Context, by, draftID, projectID string) error {
+	return c.tx(ctx, func(q *gen.Queries) error {
+		p, err := q.GetProject(ctx, projectID)
+		if err != nil {
+			return notFound(err, "get project")
+		}
+		if p.ArchivedAt.Valid {
+			return invalid("project", "Restore this project to add tickets.")
+		}
+		if !idgen.Valid(draftID) {
+			return invalid("draft", "Reload the form and add the file again.")
+		}
+		if err := q.MovePendingDraft(ctx, gen.MovePendingDraftParams{ProjectID: p.ID, DraftID: draftID, UploadedBy: by}); err != nil {
+			return fmt.Errorf("move pending attachments: %w", err)
+		}
+		return nil
+	})
+}
