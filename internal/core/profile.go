@@ -49,18 +49,24 @@ func ActorMonogram(a gen.Actor) string {
 // but the owner acting directly: an agent (an actor of its own, through
 // Vaquero-Agent, --agent or MCP), a missing actor, or a call through MCP.
 func profileOwner(ctx context.Context, q *gen.Queries, by string) (gen.Actor, error) {
+	return ownerDirect(ctx, q, by, "profile", profileRule)
+}
+
+// ownerDirect is profileOwner's rule with the refusal's field and message
+// given: the owner acting directly, else *Invalid{field: msg}.
+func ownerDirect(ctx context.Context, q *gen.Queries, by, field, msg string) (gen.Actor, error) {
 	if OriginFrom(ctx).Surface == SurfaceMCP {
-		return gen.Actor{}, invalid("profile", profileRule)
+		return gen.Actor{}, invalid(field, msg)
 	}
 	a, err := q.GetActor(ctx, by)
 	if errors.Is(err, sql.ErrNoRows) {
-		return a, invalid("profile", profileRule)
+		return a, invalid(field, msg)
 	}
 	if err != nil {
 		return a, fmt.Errorf("get actor: %w", err)
 	}
 	if !IsOwner(a) {
-		return a, invalid("profile", profileRule)
+		return a, invalid(field, msg)
 	}
 	return a, nil
 }

@@ -49,7 +49,9 @@
 // Left out: api_tokens, mcp_calls, sessions (0017, run Y: agent sessions
 // are presence, not records), pending_attachments (0023, VAQ-6: an unsaved
 // new-ticket draft's files, not records until a ticket claims them; their
-// bytes aren't exported either), event_tickets (derived, rebuilt on load),
+// bytes aren't exported either), users and web_sessions (0024, VAQ-267: the
+// owner's password hash and the signed-in browsers, never exported),
+// event_tickets (derived, rebuilt on load),
 // blobs (its bytes are the attachments/ entries, whatever the backend), the
 // FTS tables, goose's table, and every settings row but those in
 // ExportedSettings (an allow-list; a key in neither ExportedSettings nor
