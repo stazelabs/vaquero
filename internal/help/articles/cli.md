@@ -15,6 +15,7 @@ Every command that talks to a server takes `--server NAME`, `--agent NAME` and `
 | `vaquero serve` | Run the server in the foreground |
 | `vaquero version` | Print the version |
 | `vaquero stop` | Stop the server running in the background on this machine |
+| `vaquero password` | Set the owner's password, the one hosted mode signs in with. It asks twice, "New password" and "Again", with nothing shown as you type; when standard input isn't a terminal, one line of it is the password, with its line ending dropped and nothing else trimmed. At least 12 characters. It never starts a server: with none running it sets the password in this machine's database, otherwise it asks the running server with the local token. Setting it signs every other browser out. Only you, on this machine, set it; a saved remote server and an agent are refused |
 | `vaquero backup list` | The database snapshots in the data directory, newest first; needs no server |
 | `vaquero backup restore NAME` | Put a snapshot in place of the database, saving the current one as a snapshot first; stop the server first. See [Your data and backups](/help/data-and-backups#restoring-a-snapshot) |
 | `vaquero backup compact` | Shrink the database to what it holds (deleted attachments leave space behind), saving it as a snapshot first; all or nothing; stop the server first. See [Your data and backups](/help/data-and-backups#compacting-the-database) |

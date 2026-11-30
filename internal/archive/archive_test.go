@@ -355,7 +355,7 @@ func TestExportEveryColumn(t *testing.T) {
 	// migration's table can't be forgotten.
 	// event_tickets is derived from the events and rebuilt on import.
 	// pending_attachments are unsaved drafts' files (VAQ-6), never exported.
-	left := []string{"api_tokens", "mcp_calls", "blobs", "goose_db_version", "sqlite_sequence", "event_tickets", "sessions", "pending_attachments"}
+	left := []string{"api_tokens", "mcp_calls", "blobs", "goose_db_version", "sqlite_sequence", "event_tickets", "sessions", "pending_attachments", "users", "web_sessions"}
 	// The search indexes: each FTS5 virtual table and its shadow tables.
 	vt, err := d.R.QueryContext(bg, "SELECT name FROM sqlite_schema WHERE type = 'table' AND sql LIKE 'CREATE VIRTUAL TABLE%'")
 	if err != nil {
@@ -643,5 +643,44 @@ func TestPendingNotExported(t *testing.T) {
 		if bytes.Contains(all, []byte(bad)) {
 			t.Errorf("archive holds %q", bad)
 		}
+	}
+}
+
+// VAQ-267: the owner's password hash and the signed-in browsers are never
+// exported, and an export with a password set still checks and loads.
+func TestPasswordNotExported(t *testing.T) {
+	d, store := seeded(t)
+	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	c := core.New(d.W, func() time.Time { return now })
+	owner, err := c.EnsureOwner(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetPassword(bg, owner.ID, "a long enough passphrase"); err != nil {
+		t.Fatal(err)
+	}
+	var hash string
+	if err := d.R.QueryRowContext(bg, `SELECT password_hash FROM users`).Scan(&hash); err != nil {
+		t.Fatal(err)
+	}
+	if err := archive.Check(bg, d.R, store, header); err != nil {
+		t.Fatalf("check: %v", err)
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(export(t, d, store)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := io.ReadAll(zr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{hash, "argon2id", "password_hash", "sessions_valid_after", "web_sessions"} {
+		if bytes.Contains(all, []byte(bad)) {
+			t.Errorf("export holds %q", bad)
+		}
+	}
+	// Its event is exported, with no secret in it.
+	if !bytes.Contains(all, []byte("owner.password_set")) {
+		t.Error("the owner.password_set event is missing from the export")
 	}
 }

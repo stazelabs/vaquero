@@ -1,7 +1,8 @@
 // Command vaquero is the Vaquero ticket tracker: its server and its CLI.
 //
 // run dispatches the subcommands. serve (serve.go) runs the server: it
-// binds the address first and checks the bound socket is loopback, creates
+// binds the address first and, in local mode, checks the bound socket is
+// loopback (hosted mode instead refuses to boot without a password), creates
 // a missing data directory 0700 (warning when an existing one is open to
 // others), snapshots the database before pending migrations (refusing to
 // migrate when the snapshot fails), migrates, mints instance_id once,
@@ -88,6 +89,7 @@ server:
   serve        run the server (the commands below start it when needed)
   version      print the release, commit and build date
   stop         stop the background server
+  password     set the owner's password, for hosted mode (prompts; or reads one line of standard input)
   logs         print the server's log (-n 100, -f to follow, --path)
   backup       list the database snapshots, restore one, or compact the database
   export       write everything to a .tar.gz (vaquero export FILE)

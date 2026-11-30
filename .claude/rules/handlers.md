@@ -52,7 +52,7 @@ Operator pages live under `/admin`, rendered inside `templates.AdminShell`, list
 
 ## Middleware order
 
-Request ID, recover, host check, logger, security headers, CSP, CrossOrigin and BodyLimit are applied at the top of the router. A new route inherits them; don't re-add them.
+Request ID, recover, host check, logger, security headers, CSP, CrossOrigin, BodyLimit and UploadDeadline are applied at the top of the router. In hosted mode the session's `LoadAndSave` and `RequireSignIn` follow CrossOrigin, before Faces and Nav, so a signed-out request reads no owner data; `/api/v1` and `/mcp` skip both. A new route inherits them; don't re-add them.
 
 ## Related
 

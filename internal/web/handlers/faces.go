@@ -14,6 +14,11 @@ func Faces(d Deps) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx := r.Context()
+			// Hosted mode, signed out (a public page): nothing to read.
+			if templates.SignInOn(ctx) && !templates.SignedIn(ctx) {
+				next.ServeHTTP(w, r)
+				return
+			}
 			r = r.WithContext(templates.WithFaces(ctx, d.Actor.ID, func() (map[string]templates.Face, error) {
 				rows, err := d.R.ListActorFaces(ctx)
 				if err != nil {

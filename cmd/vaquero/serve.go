@@ -26,6 +26,7 @@ import (
 	"github.com/stazelabs/vaquero/internal/lockfile"
 	"github.com/stazelabs/vaquero/internal/readiness"
 	"github.com/stazelabs/vaquero/internal/runs"
+	"github.com/stazelabs/vaquero/internal/signin"
 	"github.com/stazelabs/vaquero/internal/sweep"
 	"github.com/stazelabs/vaquero/internal/timefmt"
 	"github.com/stazelabs/vaquero/internal/version"
@@ -94,6 +95,18 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) (err err
 		_ = w.Close()
 	}()
 
+	// Hosted mode signs in with the owner's password: with none set there is
+	// nothing to sign in with, so the boot stops, before anything is served.
+	if cfg.Mode == config.ModeHosted {
+		set, err := core.PasswordSet(ctx, gen.New(r))
+		if err != nil {
+			return fmt.Errorf("password: %w", err)
+		}
+		if !set {
+			return errNeedPassword
+		}
+	}
+
 	c := core.New(w, time.Now)
 	c.BlobStore = cfg.BlobBackend
 	c.BlobLocation = blobs.Location(cfg)
@@ -150,6 +163,11 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) (err err
 		Started:         time.Now(),
 		BrewService:     underBrewService(cfg.DataDir),
 		RenewLocalToken: func(ctx context.Context) error { return ensureLocalToken(ctx, c, gen.New(r), owner, cfg.DataDir) }}
+	if cfg.Mode == config.ModeHosted {
+		d.SignIn = signin.New(r, w, cfg, d.Now)
+		defer d.SignIn.Close()
+		d.Limiter = signin.NewLimiter(5, 30, time.Minute, d.Now)
+	}
 	srv := &http.Server{
 		Handler:           web.NewRouter(d),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -195,6 +213,11 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) (err err
 	}
 	return nil
 }
+
+// errNeedPassword is the refusal to boot hosted mode with no password set.
+//
+//lint:ignore ST1005 the refusal is a sentence the operator reads as is
+var errNeedPassword = errors.New("Hosted mode needs a password: run `vaquero password` first.")
 
 // prepareDataDir creates dir 0700 when it is missing. An existing directory
 // is never changed; one that grants group or other any access is warned

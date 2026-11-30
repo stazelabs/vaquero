@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -111,6 +113,19 @@ func makeThumb(ctx context.Context, d Deps, id string, src io.Reader) ([]byte, s
 	return data, ctype
 }
 
+// errUploadTooSlow is an upload whose body didn't arrive before its read
+// deadline (middleware.UploadDeadline): a 408, not a 500 (VAQ-114).
+var errUploadTooSlow = errors.New("upload read past its deadline")
+
+// isTimeout reports whether err is a read past the connection's deadline.
+func isTimeout(err error) bool {
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		return true
+	}
+	ne, ok := errors.AsType[net.Error](err)
+	return ok && ne.Timeout()
+}
+
 // uploadedPart finds the multipart part "file" of an upload request, or
 // says why there is none: not multipart (400), no such part (400), a body
 // over the limit (413 with the file-limit message).
@@ -127,6 +142,8 @@ func uploadedPart(r *http.Request) (*multipart.Part, *api.Failure) {
 			return nil, api.Fail(http.StatusBadRequest, "bad_request", "Send the file in a part named file.")
 		case tooBig:
 			return nil, middleware.TooLargeUpload()
+		case isTimeout(err):
+			return nil, middleware.UploadTooSlow()
 		case err != nil:
 			return nil, api.Fail(http.StatusBadRequest, "bad_request", "That upload couldn't be read.")
 		}
@@ -177,6 +194,9 @@ func putUpload(ctx context.Context, d Deps, part io.Reader) (storedBytes, error)
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			return storedBytes{}, errTooLarge
 		}
+		if isTimeout(err) {
+			return storedBytes{}, errUploadTooSlow
+		}
 		return storedBytes{}, fmt.Errorf("read upload: %w", err)
 	}
 	if len(b) > core.MaxAttachment {
@@ -207,6 +227,9 @@ func (u storedBytes) drop(ctx context.Context, d Deps) {
 func uploadFailure(r *http.Request, d Deps, err error) *api.Failure {
 	if errors.Is(err, errTooLarge) {
 		return middleware.TooLargeUpload()
+	}
+	if errors.Is(err, errUploadTooSlow) {
+		return middleware.UploadTooSlow()
 	}
 	f := api.FromCore(err, nil)
 	if f.Status == http.StatusInternalServerError {

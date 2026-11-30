@@ -29,7 +29,7 @@ const (
 // them. A VQ_ key in the file outside this list is a warning, not a
 // refusal (VQ_DATA_DIR is refused).
 var Known = []string{
-	"VQ_MODE", "VQ_ADDR", "VQ_LOG_FORMAT", "VQ_LOG_LEVEL",
+	"VQ_MODE", "VQ_ADDR", "VQ_PUBLIC_URL", "VQ_CLIENT_IP_HEADER", "VQ_LOG_FORMAT", "VQ_LOG_LEVEL",
 	"VQ_BLOB_STORE", "VQ_BLOB_DIR",
 	"VQ_S3_ENDPOINT", "VQ_S3_BUCKET", "VQ_S3_ACCESS_KEY_ID", "VQ_S3_SECRET_ACCESS_KEY", "VQ_S3_REGION",
 }

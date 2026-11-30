@@ -374,6 +374,8 @@ func EventSentence(e EventView) string {
 		return viewUpdated(e)
 	case core.EvViewDeleted:
 		return "deleted the view " + s("name")
+	case core.EvOwnerPasswordSet:
+		return "set the password"
 	case core.EvTicketClaimed:
 		if renewed, _ := e.Payload["renewed"].(bool); renewed {
 			return "renewed the claim on " + e.TicketKey
@@ -606,8 +608,9 @@ var eventIcons = map[string]string{
 	core.EvSessionStarted: "agent", core.EvSessionEnded: "agent", core.EvSessionLapsed: "lapsed",
 	core.EvWorkLogged: "worklog",
 	core.EvRunRemoved: "delete", core.EvRunMerged: "merge",
-	core.EvAuditRecorded: "audit",
-	core.EvViewDeleted:   "delete",
+	core.EvAuditRecorded:    "audit",
+	core.EvViewDeleted:      "delete",
+	core.EvOwnerPasswordSet: "person",
 }
 
 // prefixIcons are the glyphs for each kind's first word.

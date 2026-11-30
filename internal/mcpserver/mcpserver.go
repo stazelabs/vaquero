@@ -57,13 +57,25 @@ var Instructions = "Vaquero is a ticket tracker shared by people and agents; tic
 // router's API routes); the request's actor, set by middleware.APIToken in
 // front of Handler, is passed to it on every tool call.
 //
-// Every tool call is recorded in calls (nil: none), timed by now.
-func Handler(apiRoutes http.Handler, logger *slog.Logger, calls CallLog, now func() time.Time) http.Handler {
+// Every tool call is recorded in calls (nil: none), timed by now. hosted is
+// true in hosted mode: the SDK's own Host check is then off (see below).
+func Handler(apiRoutes http.Handler, logger *slog.Logger, calls CallLog, now func() time.Time, hosted bool) http.Handler {
 	cache := mcp.NewSchemaCache()
 	sdk := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		s, _ := r.Context().Value(serverKey{}).(*mcp.Server)
 		return s
-	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: middleware.MaxBody})
+	}, &mcp.StreamableHTTPOptions{
+		Stateless: true, JSONResponse: true, MaxRequestBodyBytes: middleware.MaxBody,
+		// The SDK refuses a request that arrives on a loopback address with
+		// a non-loopback Host, its guard against DNS rebinding. Behind a
+		// tunnel or reverse proxy every request looks like that, so hosted
+		// mode turns it off. That is safe: middleware.HostCheck runs first
+		// on every request and in hosted mode allows exactly the loopback
+		// names and the configured public host, a fixed list, so a
+		// rebinding page's Host never reaches here. Local mode keeps the
+		// SDK check.
+		DisableLocalhostProtection: hosted,
+	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		actor, ok := middleware.APIActor(ctx)

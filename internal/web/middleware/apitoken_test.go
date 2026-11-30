@@ -33,7 +33,7 @@ func TestAgentHeaderLooksUpThroughReader(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := 0
-	auth := APIAuth{R: db.RQ, Touch: noTouch{}, Now: c.Now, Logger: quiet, Local: true, OwnerID: owner.ID,
+	auth := APIAuth{R: db.RQ, Touch: noTouch{}, Now: c.Now, Logger: quiet, OneUser: true, OwnerID: owner.ID,
 		Agent: func(ctx context.Context, by, name string) (gen.Actor, error) {
 			calls++
 			return c.EnsureAgent(ctx, by, name)

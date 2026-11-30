@@ -162,6 +162,7 @@ const (
 	EvViewCreated       = "view.created"
 	EvViewUpdated       = "view.updated"
 	EvViewDeleted       = "view.deleted"
+	EvOwnerPasswordSet  = "owner.password_set"
 )
 
 // AttachmentRef names an attachment in an event payload.
@@ -290,6 +291,7 @@ func EventKinds() []string {
 		EvRunCreated, EvRunUpdated, EvRunRemoved, EvRunMerged,
 		EvAuditRecorded,
 		EvViewCreated, EvViewUpdated, EvViewDeleted,
+		EvOwnerPasswordSet,
 	}
 }
 

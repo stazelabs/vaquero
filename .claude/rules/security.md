@@ -13,16 +13,16 @@ CLAUDE.md "Hard invariants" is the authority.
 ## Local mode
 
 - Local mode has no sign-in, so it must never be reachable from the network. `config.FromEnv` refuses a non-loopback `VQ_ADDR` in local mode; do not relax that.
-- `middleware.HostCheck` stays first after `Recover`. Its refusals are logged five a minute, then counted; logged paths are cut to 200 characters. It refuses any Host other than `localhost`, `127.0.0.1` and `::1`, which is the defence against DNS rebinding (a foreign site pointing its hostname at 127.0.0.1).
+- `middleware.HostCheck` stays first after `Recover`. Its refusals are logged five a minute, then counted; logged paths are cut to 200 characters. In local mode it refuses any Host other than `localhost`, `127.0.0.1` and `::1`, which is the defence against DNS rebinding (a foreign site pointing its hostname at 127.0.0.1). Hosted mode also accepts the public URL's host, and nothing else.
 - The data directory is mode 0700; it will hold the local API token.
-- `VQ_MODE=hosted` is refused until Phase 4 adds sign-in.
+- Hosted mode (`VQ_MODE=hosted`, run AE) needs `VQ_PUBLIC_URL` and a password; it adds the public host to the Host list and signs in every web route but `/signin`, `/static/*`, `/healthz` and `/about/licenses` (`middleware.RequireSignIn`, `internal/signin`). Loopback is not exempt: a tunnel's traffic arrives over loopback. A new web route is behind the gate by default; `TestEveryWebRouteNeedsSignIn` fails on one that isn't. Don't add a public route without the owner's say-so.
 
 ## The API and tokens
 
 - `/api/v1` sits in its own chain: `APIHeaders` (no-store, `Vaquero-Version`, `Vaquero-Min-Client`) then `APIToken`. A token is a bearer credential; store only `apitoken.Hash` and the prefix, show the raw value once (the POST answer, never a redirect, URL or log).
 - Every refusal (no token, malformed, unknown, revoked) is the same 401 body and `WWW-Authenticate`; the reason is logged with the token id only. `TestAPIRefusesBadTokens` holds it.
-- The token middleware's last-used write (at most every 5 minutes) and the MCP activity log (`Deps.MCPCalls`, the `mcp_calls` table) are the only writes outside core; neither touches a tracker table.
-- Agent identity: in local mode only, a request made with the owner's token and a `Vaquero-Agent` header acts as that agent (`core.EnsureAgent` creates it on first use; a bad name is a 400). Any other token keeps its own actor whatever the header says. Hosted mode will give agents their own tokens instead (Phase 4).
+- The token middleware's last-used write (at most every 5 minutes) and the MCP activity log (`Deps.MCPCalls`, the `mcp_calls` table) and, in hosted mode, the session store's `web_sessions` (`internal/signin`) are the only writes outside core; none touches a tracker table.
+- Agent identity: while the owner is the only user (local and hosted mode, AE-R6), a request made with the owner's token and a `Vaquero-Agent` header acts as that agent (`core.EnsureAgent` creates it on first use; a bad name is a 400). Any other token keeps its own actor whatever the header says. With teams (VAQ-104), agents get their own tokens instead.
 
 ## MCP
 
@@ -35,12 +35,12 @@ CLAUDE.md "Hard invariants" is the authority.
 ## Browser protections
 
 - CSP (middleware/csp.go): per-request nonce, `script-src 'self' 'nonce-...'`, `style-src 'self'`, `frame-ancestors 'none'`, `form-action 'self'`. So: no inline script, no `style=` attributes. JS lives in internal/web/static/js/app.js. Inline script tags, if ever needed, use `templ.GetNonce`.
-- Security headers (middleware/security.go): nosniff, X-Frame-Options DENY, Referrer-Policy, Permissions-Policy, COOP; HSTS only when served over https (hosted mode).
+- Security headers (middleware/security.go): nosniff, X-Frame-Options DENY, Referrer-Policy, Permissions-Policy, COOP; HSTS (`max-age=31536000`, no preload) only on a hosted request whose Host is the public host when `VQ_PUBLIC_URL` is https.
 - CSRF: `middleware.CrossOrigin` (crossorigin.go) uses `http.NewCrossOriginProtection` (Sec-Fetch-Site / Origin). Forms carry no CSRF field. Requests with neither header (non-browser clients) pass. Do not add hidden-token CSRF, and add no bypass without the owner's say-so.
 
 ## Body limits
 
-`middleware.BodyLimit(MaxBody, handlers.TooLarge(d))`: 1 MiB for every request, except an upload route (`middleware.IsUpload`, its list in bodylimit.go, each with its method and limit): an attachment POST gets `MaxUpload` (10 MB plus 64 KiB of multipart framing), a project icon (`POST /p/*/icon`, `PUT /api/v1/projects/*/icon`) `MaxIconUpload` (256 KB plus 64 KiB). An attachment over the limit, declared or read, answers 413 in the API envelope with "Files can be at most 10 MB." (`middleware.TooLargeUpload`), never a bare 413; an icon "Use an image of 256 KB or less." (`TooLargeIcon`), except that the web icon form's declared 413 is the themed page and a read one returns to settings with that toast. A declared body over the limit elsewhere answers the API envelope (`too_large`) on `/api/v1` and `/mcp`, and the themed 413 page on every other route (a small plain page when none is passed), never plain text.
+`middleware.BodyLimit(MaxBody, handlers.TooLarge(d))`: 1 MiB for every request, except an upload route (`middleware.IsUpload`, its list in bodylimit.go, each with its method and limit): an attachment POST gets `MaxUpload` (10 MB plus 64 KiB of multipart framing), a project icon (`POST /p/*/icon`, `PUT /api/v1/projects/*/icon`) `MaxIconUpload` (256 KB plus 64 KiB). An attachment over the limit, declared or read, answers 413 in the API envelope with "Files can be at most 10 MB." (`middleware.TooLargeUpload`), never a bare 413; an icon "Use an image of 256 KB or less." (`TooLargeIcon`), except that the web icon form's declared 413 is the themed page and a read one returns to settings with that toast. An upload route's body gets 5 minutes to arrive (`middleware.UploadDeadline`, from the first body read, so a request refused by the sign-in gate or the token check keeps the server's 30 s); a timed-out upload answers 408 "The upload took too long. Try again on a faster connection." (`timeout`). A declared body over the limit elsewhere answers the API envelope (`too_large`) on `/api/v1` and `/mcp`, and the themed 413 page on every other route (a small plain page when none is passed), never plain text.
 
 ## Attachments
 

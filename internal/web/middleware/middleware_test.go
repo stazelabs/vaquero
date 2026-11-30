@@ -66,7 +66,7 @@ func TestCSPStyleNonce(t *testing.T) {
 func TestSecurityHeaders(t *testing.T) {
 	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})
 	rec := httptest.NewRecorder()
-	SecurityHeaders(false)(ok).ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+	SecurityHeaders(func(*http.Request) bool { return false })(ok).ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
 	if rec.Header().Get("X-Content-Type-Options") != "nosniff" || rec.Header().Get("X-Frame-Options") != "DENY" {
 		t.Fatal("missing baseline headers")
 	}
@@ -74,9 +74,9 @@ func TestSecurityHeaders(t *testing.T) {
 		t.Fatal("no HSTS without https")
 	}
 	rec = httptest.NewRecorder()
-	SecurityHeaders(true)(ok).ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
-	if rec.Header().Get("Strict-Transport-Security") == "" {
-		t.Fatal("HSTS when https")
+	SecurityHeaders(func(*http.Request) bool { return true })(ok).ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+	if got := rec.Header().Get("Strict-Transport-Security"); got != "max-age=31536000" {
+		t.Fatalf("HSTS when https: %q", got)
 	}
 }
 

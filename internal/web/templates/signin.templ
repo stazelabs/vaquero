@@ -1,0 +1,84 @@
+package templates
+
+import (
+	"github.com/stazelabs/vaquero/internal/web/flash"
+	"github.com/stazelabs/vaquero/internal/web/static"
+)
+
+// PublicShell is a page for someone not signed in, in hosted mode (VAQ-267):
+// the head, the toast, the brand mark, the page and the footer, with no
+// sidebar, no owner's face and nothing read from the tracker. The sign-in
+// page uses it, and Shell does for a public page drawn signed out.
+templ PublicShell(title string) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="color-scheme" content="light dark"/>
+			<meta name="htmx-config" content={ htmxConfig }/>
+			<title>{ pageTitle(title) }</title>
+			<link rel="icon" href={ static.URL("favicon.svg") } type="image/svg+xml"/>
+			<link rel="stylesheet" href={ static.URL("css/tailwind.css") }/>
+			<script src={ static.URL("vendor/htmx.min.js") } nonce={ templ.GetNonce(ctx) } defer></script>
+			<script src={ static.URL("js/app.js") } nonce={ templ.GetNonce(ctx) } defer></script>
+		</head>
+		<body data-public class="flex min-h-screen flex-col bg-paper text-sm text-ink font-sans antialiased wrap-break-word">
+			if f, ok := flash.Current(ctx); ok {
+				@toast(f)
+			}
+			<div data-top-bar class="flex h-bar shrink-0 items-center gap-2 border-b border-line px-4 md:px-6">
+				<span class="flex items-center gap-2 text-base font-semibold tracking-tight text-ink">
+					@logo("h-6 w-6 shrink-0")
+					<span>Vaquero</span>
+				</span>
+			</div>
+			<main id="main" class="w-full min-w-0 flex-1 px-4 py-6 md:px-6">
+				{ children... }
+			</main>
+			@footer()
+		</body>
+	</html>
+}
+
+// SignInPage is /signin: one field, the password; the user is the owner.
+templ SignInPage(v SignInView) {
+	@PublicShell("Sign in") {
+		<div class="mx-auto mt-10 w-full max-w-sm">
+			<h1 class={ h1Class }>Sign in</h1>
+			<p class="mt-1 text-sm text-muted">Enter this Vaquero's password.</p>
+			<form method="post" action="/signin" class="mt-6 space-y-4" data-signin>
+				if v.Next != "" {
+					<input type="hidden" name="next" value={ v.Next }/>
+				}
+				@TextInput(InputProps{Name: "password", Label: "Password", Type: "password", Autocomplete: "current-password", Required: true, Error: v.Error, Attrs: templ.Attributes{"autofocus": true}})
+				<button type="submit" class={ btnPrimary }>Sign in</button>
+			</form>
+		</div>
+	}
+}
+
+// signOutButton is the owner's Sign out, in the sidebar's foot beside the
+// profile, only in hosted mode.
+templ signOutButton() {
+	if SignInOn(ctx) {
+		<form method="post" action="/signout" class="contents" data-signout>
+			<button type="submit" aria-label="Sign out" title="Sign out" class={ navFootButton }>
+				@Icon("sign-out")
+			</button>
+		</form>
+	}
+}
+
+// signedInBrowsers is the profile page's last section, only in hosted mode.
+templ signedInBrowsers() {
+	if SignInOn(ctx) {
+		<section id="signed-in-browsers" class="mt-10">
+			<h2 class={ h2Class }>Signed-in browsers</h2>
+			<p class="mt-1 text-sm text-muted">Signing out of every browser ends every sign-in, this one too.</p>
+			<form method="post" action="/profile/signout-all" class="mt-3" data-confirm="Sign out of every browser? This one is signed out too.">
+				<button type="submit" class={ btnDanger }>Sign out of every browser</button>
+			</form>
+		</section>
+	}
+}

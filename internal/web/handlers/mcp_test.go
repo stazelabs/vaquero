@@ -462,3 +462,39 @@ func TestMCPAudits(t *testing.T) {
 		t.Fatalf("refusal: %v %s", res.IsError, text)
 	}
 }
+
+// mcpInitialize posts an initialize request to e's /mcp with host as Host.
+func mcpInitialize(t *testing.T, e *webtest.Env, host, token string) (int, string) {
+	t.Helper()
+	body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, e.Server.URL+"/mcp", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = host
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}
+
+// TestMCPOnPublicHost: behind a tunnel the request reaches the server on
+// loopback with the public Host; hosted mode answers it, local mode still
+// refuses a foreign Host.
+func TestMCPOnPublicHost(t *testing.T) {
+	h := webtest.NewHosted(t, "https://vq.example.com")
+	code, body := mcpInitialize(t, h, "vq.example.com", h.Token(t))
+	if code != http.StatusOK || !strings.Contains(body, `"result"`) {
+		t.Fatalf("hosted public host: %d %s", code, body)
+	}
+	l := webtest.New(t)
+	if code, body := mcpInitialize(t, l, "evil.example", l.Token(t)); code != http.StatusForbidden {
+		t.Fatalf("local foreign host: %d %s", code, body)
+	}
+}

@@ -360,6 +360,14 @@ type TicketsFt struct {
 	Body  string
 }
 
+type User struct {
+	ID                 string
+	ActorID            string
+	PasswordHash       string
+	PasswordSetAt      string
+	SessionsValidAfter string
+}
+
 type View struct {
 	ID        string
 	ActorID   string
@@ -367,6 +375,12 @@ type View struct {
 	Query     string
 	CreatedAt string
 	UpdatedAt string
+}
+
+type WebSession struct {
+	Token  string
+	Data   []byte
+	Expiry float64
 }
 
 type WorkLog struct {

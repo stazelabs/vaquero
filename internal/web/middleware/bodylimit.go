@@ -53,6 +53,17 @@ func TooLargeUpload() *api.Failure {
 	return api.Fail(http.StatusRequestEntityTooLarge, "too_large", "Files can be at most 10 MB.")
 }
 
+// UploadTooSlowMessage is the refusal of an upload whose body didn't
+// arrive within UploadReadTime.
+const UploadTooSlowMessage = "The upload took too long. Try again on a faster connection."
+
+// UploadTooSlow is an upload's 408 in the API envelope, which the web
+// upload and the API answer alike: its body didn't arrive before the
+// read deadline (UploadDeadline).
+func UploadTooSlow() *api.Failure {
+	return api.Fail(http.StatusRequestTimeout, "timeout", UploadTooSlowMessage)
+}
+
 // TooLargeIcon is an icon upload's 413 in the API envelope.
 func TooLargeIcon() *api.Failure {
 	return api.Fail(http.StatusRequestEntityTooLarge, "too_large", IconTooLargeMessage)

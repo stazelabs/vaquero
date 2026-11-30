@@ -1,6 +1,7 @@
 // Package middleware holds the HTTP middleware chain: request ids, panic
 // recovery, the Host check, the request log, security headers, the CSP
-// nonce, cross-origin refusal and the body limit. The request log carries
+// nonce, cross-origin refusal, hosted mode's sign-in gate (signin.go) and
+// the body limit. The request log carries
 // method, path, status, duration and request id only: never a header or a
 // query string.
 package middleware

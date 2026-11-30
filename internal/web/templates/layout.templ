@@ -49,8 +49,22 @@ templ WallShell(title string) {
 }
 
 // ShellWith is Shell with bar in the top bar in place of the page's name
-// (a project's name, view tabs and New ticket).
+// (a project's name, view tabs and New ticket). In hosted mode a public
+// page drawn signed out (the licences) is in PublicShell instead.
 templ ShellWith(title string, bar templ.Component) {
+	if signedOut(ctx) {
+		@PublicShell(title) {
+			{ children... }
+		}
+	} else {
+		@appShell(title, bar) {
+			{ children... }
+		}
+	}
+}
+
+// appShell is ShellWith for the signed-in owner (and always in local mode).
+templ appShell(title string, bar templ.Component) {
 	<!DOCTYPE html>
 	<html lang="en">
 		<head>

@@ -2,7 +2,7 @@
 title: Your data and backups
 section: getting-started
 summary: Where Vaquero keeps its data, what each file is for, how to export and import it, how to import issues from Linear, how to restore a backup, how to move attachments to other storage, and how to compact the database.
-order: 3
+order: 4
 ---
 ## The data directory
 

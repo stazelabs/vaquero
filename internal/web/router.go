@@ -3,6 +3,7 @@ package web
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -14,17 +15,41 @@ import (
 	"github.com/stazelabs/vaquero/internal/web/middleware"
 )
 
-// NewRouter builds the full route table.
+// NewRouter builds the full route table. Hosted mode is decided by the
+// config, never by what Deps happens to hold: a hosted router without the
+// sign-in managers or the limiter panics rather than serve pages open.
 func NewRouter(d handlers.Deps) http.Handler {
+	hosted := d.Cfg.Mode == config.ModeHosted
+	if hosted && (d.SignIn == nil || d.Limiter == nil) {
+		panic("web: hosted mode needs Deps.SignIn and Deps.Limiter; refusing to serve pages without sign-in")
+	}
+	if hosted {
+		// A session store error answers the themed 500, logged through
+		// d.Logger, never the store's text.
+		d.SignIn.SetErrorFunc(handlers.SessionStoreError(d))
+	}
 	r := chi.NewRouter()
 	r.Use(
 		middleware.RequestID,
 		middleware.Recover(d.Logger),
 		middleware.HostCheck(d.Cfg.AllowedHosts(), d.Logger),
 		middleware.Logger(d.Logger),
-		middleware.SecurityHeaders(false),
+		middleware.SecurityHeaders(hsts(d)),
 		middleware.CSP,
 		middleware.CrossOrigin(d.Logger),
+	)
+	// Hosted mode only (VAQ-267): the browser's sign-in, then the gate,
+	// before the faces and the sidebar, so a refused request reads nothing.
+	// The API and MCP take a token, never a cookie: neither is read or set
+	// there. The gate stands in front of the 404 and 405 pages too.
+	if hosted {
+		r.Use(
+			notAPI(d.SignIn.LoadAndSave),
+			notAPI(handlers.SignInState(d)),
+			notAPI(middleware.RequireSignIn(handlers.IsSignedIn, middleware.SignInPublic)),
+		)
+	}
+	r.Use(
 		// Names and avatars, read on a page's first use (VAQ-149); before
 		// BodyLimit, so its themed 413 page shows the owner's face.
 		handlers.Faces(d),
@@ -34,6 +59,10 @@ func NewRouter(d handlers.Deps) http.Handler {
 		// 1 MiB, except an upload route (middleware.IsUpload): MaxUpload
 		// for attachments, MaxIconUpload for project icons.
 		middleware.BodyLimit(middleware.MaxBody, handlers.TooLarge(d)),
+		// An upload route reads its body under 5 minutes, not the server's
+		// 30 s, from the first read of it (VAQ-114): after the sign-in gate
+		// and the API token, which answer without reading it.
+		middleware.UploadDeadline(middleware.UploadReadTime, middleware.UploadWriteTime),
 		// Provenance for every change: the surface and the Vaquero-Client,
 		// -Harness, -Model and -Run headers, as reported (core.Origin).
 		middleware.Origin,
@@ -44,17 +73,24 @@ func NewRouter(d handlers.Deps) http.Handler {
 	r.NotFound(handlers.NotFound(d))
 	r.MethodNotAllowed(handlers.MethodNotAllowed(d))
 	r.Get("/healthz", handlers.Healthz(d))
+	if hosted {
+		r.Get("/signin", handlers.SignInPage(d))
+		r.Post("/signin", handlers.SignInPost(d))
+		r.Post("/signout", handlers.SignOutPost(d))
+		r.Post("/profile/signout-all", handlers.SignOutAllPost(d))
+	}
 	r.Handle("/static/*", http.StripPrefix("/static/", staticHandler()))
 	// The API: bearer tokens, JSON answers and errors, no cookies. MCP is
 	// the same API as tools, behind the same token check, calling apiRoutes
 	// in-process as the request's actor.
 	auth := middleware.APIToken(middleware.APIAuth{R: d.R, Touch: d.Touch, Now: d.Now, Logger: d.Logger,
-		Local: d.Cfg.Mode == config.ModeLocal, OwnerID: d.Actor.ID, Agent: d.Core.EnsureAgent})
+		OneUser: true, OwnerID: d.Actor.ID, Agent: d.Core.EnsureAgent})
 	apiRoutes := chi.NewRouter()
 	apiRoutes.Route("/api/v1", func(r chi.Router) { mountAPI(r, d) })
-	// After the token: the request's agent session (Vaquero-Session, or in
-	// local mode Vaquero-Ancestors), only ever the acting actor's, joins its
-	// origin (run Y).
+	// After the token: the request's agent session (Vaquero-Session, or
+	// Vaquero-Ancestors), only ever the acting actor's, joins its origin (run
+	// Y). Ancestry runs in both modes while there is one user (AE-R6,
+	// VAQ-104).
 	session := handlers.SessionOrigin(d)
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(middleware.APIHeaders, auth, session)
@@ -62,8 +98,10 @@ func NewRouter(d handlers.Deps) http.Handler {
 	})
 	r.Route("/mcp", func(r chi.Router) {
 		r.Use(middleware.APIHeaders, auth, session)
+		// JSON, never the web 404 page: a token opens no page.
+		r.NotFound(handlers.APINotFound)
 		r.MethodNotAllowed(handlers.APIMethodNotAllowed)
-		r.Post("/", mcpserver.Handler(apiRoutes, d.Logger, d.MCPCalls, d.Now).ServeHTTP)
+		r.Post("/", mcpserver.Handler(apiRoutes, d.Logger, d.MCPCalls, d.Now, hosted).ServeHTTP)
 	})
 
 	r.Get("/events/stream", handlers.Stream(d))
@@ -211,11 +249,51 @@ func NewRouter(d handlers.Deps) http.Handler {
 	return r
 }
 
+// hsts is whether a request gets Strict-Transport-Security: in hosted
+// mode, one on the public Host when the public URL is https; never in
+// local mode.
+func hsts(d handlers.Deps) func(*http.Request) bool {
+	if d.Cfg.Mode == config.ModeHosted && d.SignIn != nil {
+		return d.SignIn.Secure
+	}
+	return func(*http.Request) bool { return false }
+}
+
+// notAPI applies mw to every request but /api/v1's and /mcp's, judged on
+// the path chi routes by (the raw path when the request has one).
+func notAPI(mw func(http.Handler) http.Handler) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		wrapped := mw(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if apiPath(r) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			wrapped.ServeHTTP(w, r)
+		})
+	}
+}
+
+// apiPath is whether chi routes r to /api/v1 or /mcp.
+func apiPath(r *http.Request) bool {
+	p := r.URL.Path
+	if r.URL.RawPath != "" {
+		p = r.URL.RawPath
+	}
+	for _, pre := range []string{"/api/v1", "/mcp"} {
+		if p == pre || strings.HasPrefix(p, pre+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 // mountAPI adds the /api/v1 routes to r.
 func mountAPI(r chi.Router, d handlers.Deps) {
 	r.NotFound(handlers.APINotFound)
 	r.MethodNotAllowed(handlers.APIMethodNotAllowed)
 	r.Get("/me", handlers.APIMe(d))
+	r.Put("/me/password", handlers.APIPasswordSet(d))
 	r.Get("/profile", handlers.APIProfile(d))
 	r.Patch("/profile", handlers.APIProfileUpdate(d))
 	r.Put("/profile/avatar", handlers.APIProfileAvatarUpload(d))

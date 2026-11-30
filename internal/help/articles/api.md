@@ -119,6 +119,7 @@ The owner's [profile](/help/your-profile): the display name every answer shows, 
 
 | Request | Body |
 |---|---|
+| `PUT /api/v1/me/password` | `{"password"}`: the owner's password for hosted mode, at least 12 characters; the answer is `204`. Only the local token on the machine Vaquero runs on may call it, the one in the data directory's `token` file: a token made on the Admin page, a request naming an agent in `Vaquero-Agent` and MCP are refused with `422` and the password stays as it was. It signs every signed-in browser out |
 | `GET /api/v1/profile` | No body. The answer is `{"name", "display_name", "shown_name", "avatar"}`: `name` is the account's name, Owner; `display_name` what was chosen (`""` for none); `shown_name` what answers and pages show; `avatar` is `{"url", "etag"}`, or `null` while the initials show |
 | `PATCH /api/v1/profile` | `{"display_name"}`: up to 80 characters, no line breaks or control characters, and not a name an agent has (in any case); `""` shows Owner again. The answer is the profile |
 | `PUT /api/v1/profile/avatar` | A multipart form with a PNG, JPEG or WebP image in a part named `file`; it becomes the avatar, and the answer is the profile. Up to 256 KB: more is `413`, and another type (SVG and GIF included) is `422` |
@@ -216,6 +217,7 @@ Every refusal has the same shape:
 | 403 | `forbidden` | Only the owner may do this (an export) |
 | 404 | `not_found` | No such project, ticket, comment, link or token, or no such endpoint |
 | 405 | `method_not_allowed` | The endpoint exists but not for that method (say, `DELETE` on a ticket) |
+| 408 | `timeout` | An upload's file didn't arrive within 5 minutes; try again on a faster connection |
 | 409 | `conflict` | The ticket changed since the `version` you sent (an edit, or a tag change in project settings), or its plan since the `revision` you sent; `current` holds the ticket, or the plan, as it is now |
 | 413 | `too_large` | The body is over 1 MiB, or an uploaded file is over 10 MB |
 | 422 | `invalid` | The change was refused; `message` says why and `fields` names the fields. Deleting an attachment you didn't upload (and aren't the owner) is a 422 with `fields.attachment`, not a 403 |

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -26,7 +27,8 @@ type Mode string
 const (
 	// ModeLocal is one person on one machine: loopback only, no sign-in.
 	ModeLocal Mode = "local"
-	// ModeHosted is a shared instance behind sign-in (Phase 4).
+	// ModeHosted is an instance reached over a network, behind the owner's
+	// sign-in; it needs VQ_PUBLIC_URL.
 	ModeHosted Mode = "hosted"
 )
 
@@ -38,6 +40,14 @@ type Config struct {
 	DBPath    string // always filepath.Join(DataDir, "vaquero.db")
 	LogFormat string // "text" (default) or "json"
 	LogLevel  string // default "info"
+
+	// PublicURL is VQ_PUBLIC_URL, the address people reach a hosted
+	// instance at: nil in local mode, else an https URL (http only for a
+	// loopback host) with no user info, path, query or fragment.
+	PublicURL *url.URL
+	// ClientIPHeader is VQ_CLIENT_IP_HEADER, the header a trusted proxy
+	// sets to the client's address; it has an effect only in hosted mode.
+	ClientIPHeader string
 
 	// BlobBackend is VQ_BLOB_STORE: "sqlite" (default), "dir" or "s3".
 	BlobBackend string
@@ -194,14 +204,82 @@ func local(get func(string) string) (Config, []error) {
 	switch c.Mode {
 	case ModeLocal:
 	case ModeHosted:
-		errs = append(errs, errors.New("VQ_MODE=hosted is not available yet; this build runs in local mode only"))
+		u, err := parsePublicURL(strings.TrimSpace(get("VQ_PUBLIC_URL")))
+		if err != nil {
+			errs = append(errs, err)
+		}
+		c.PublicURL = u
 	default:
 		errs = append(errs, fmt.Errorf("VQ_MODE must be local or hosted, not %q", c.Mode))
 	}
 	if err := checkAddr(c.Mode, c.Addr); err != nil {
 		errs = append(errs, err)
 	}
+	c.ClientIPHeader = strings.TrimSpace(get("VQ_CLIENT_IP_HEADER"))
+	if h := c.ClientIPHeader; h != "" && !validHeaderName(h) {
+		//lint:ignore ST1005 a sentence the operator reads as is
+		errs = append(errs, errors.New("VQ_CLIENT_IP_HEADER must be a header name, such as X-Forwarded-For."))
+	}
 	return c, errs
+}
+
+// validHeaderName reports whether h is an HTTP header field name: a
+// non-empty token of the characters RFC 9110 allows.
+func validHeaderName(h string) bool {
+	for _, r := range h {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case r < 128 && strings.ContainsRune("!#$%&'*+-.^_`|~", r):
+		default:
+			return false
+		}
+	}
+	return h != ""
+}
+
+// parsePublicURL checks VQ_PUBLIC_URL: absolute, https (http only for a
+// loopback host), no user info, query or fragment, and a path that is empty
+// or "/". The result has an empty path.
+func parsePublicURL(raw string) (*url.URL, error) {
+	if raw == "" {
+		//lint:ignore ST1005 a sentence the operator reads as is
+		return nil, errors.New("VQ_MODE=hosted needs VQ_PUBLIC_URL, the address people reach Vaquero at, such as https://vaquero.example.com.")
+	}
+	//lint:ignore ST1005 a sentence the operator reads as is
+	bad := errors.New("VQ_PUBLIC_URL must be an https:// address (http:// only for localhost), with no path, query or user name.")
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(raw, "#") {
+		return nil, bad
+	}
+	if u.Path != "" && u.Path != "/" {
+		return nil, bad
+	}
+	switch u.Scheme {
+	case "https":
+	case "http":
+		h := u.Hostname()
+		if ip := net.ParseIP(h); !strings.EqualFold(h, "localhost") && (ip == nil || !AllowedHostIP(ip)) {
+			return nil, bad
+		}
+	default:
+		return nil, bad
+	}
+	u.Path, u.RawPath, u.Host = "", "", strings.ToLower(u.Host)
+	return u, nil
+}
+
+// PublicHost is the public URL's host, lowercased and without a port; ""
+// in local mode.
+func (c Config) PublicHost() string {
+	if c.PublicURL == nil {
+		return ""
+	}
+	return strings.ToLower(c.PublicURL.Hostname())
+}
+
+// PublicHTTPS reports whether the public URL is https.
+func (c Config) PublicHTTPS() bool {
+	return c.PublicURL != nil && c.PublicURL.Scheme == "https"
 }
 
 // readBlobs fills the blob store settings. The S3 variables are read only
@@ -306,9 +384,14 @@ func DefaultDataDir(goos string, get func(string) string) (string, error) {
 }
 
 // AllowedHosts are the Host header values the server answers to. Any other
-// Host is a browser being pointed at loopback from another site.
+// Host is a browser being pointed at loopback from another site. A hosted
+// instance also answers to its public host.
 func (c Config) AllowedHosts() []string {
-	return []string{"localhost", "127.0.0.1", "::1"}
+	hosts := []string{"localhost", "127.0.0.1", "::1"}
+	if h := c.PublicHost(); h != "" {
+		hosts = append(hosts, h)
+	}
+	return hosts
 }
 
 func or(v, def string) string {

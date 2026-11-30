@@ -10,6 +10,8 @@ A ticket can carry files: screenshots, logs, a spec. They show in the Attachment
 
 Any file up to 10 MB. A larger one is refused with "Files can be at most 10 MB." and nothing is stored. A file's type is read from its contents, never from its name or from what the sender says it is.
 
+On a slow connection each upload has 5 minutes to arrive, enough for a 10 MB file at about 270 Kbit/s. One that takes longer is refused with "The upload took too long. Try again on a faster connection." and nothing is stored.
+
 On the ticket page, drop files on the Attachments area, choose them with Choose files, or paste them into a description or comment: a pasted image becomes an image in the text, any other file becomes a link. You can also paste or drop files into the description of a new ticket, in the full form or in quick create. They are attached when you create the ticket, and the ticket's history says "with 2 files". Files you add and never create a ticket for are removed after a day. Until then only you can open them.
 
 From the command line:
