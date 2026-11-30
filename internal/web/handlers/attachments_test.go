@@ -11,9 +11,11 @@ import (
 	"image/color"
 	"image/png"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -507,5 +509,54 @@ func TestAttachmentRemoveAsksFirst(t *testing.T) {
 	body := html.UnescapeString(c.Get("/t/VAQ-1").Body)
 	for _, name := range []string{"notes.txt", "shot.png"} {
 		contains(t, body, `data-confirm="Remove `+name+`? It can't be undone."`)
+	}
+}
+
+// timeoutBody yields head, then fails as a connection read past its
+// deadline does (a *net.OpError wrapping os.ErrDeadlineExceeded).
+type timeoutBody struct{ head *strings.Reader }
+
+func (b *timeoutBody) Read(p []byte) (int, error) {
+	if b.head.Len() > 0 {
+		return b.head.Read(p)
+	}
+	return 0, &net.OpError{Op: "read", Net: "tcp", Err: os.ErrDeadlineExceeded}
+}
+
+// TestUploadTimeoutAnswers408: an upload whose body stops at its read
+// deadline (middleware.UploadDeadline, VAQ-114) answers 408 in the API
+// envelope with the slow-connection message, whether the deadline passes
+// inside the file or before its part begins, on the API, the ticket page
+// and a draft; nothing is stored.
+func TestUploadTimeoutAnswers408(t *testing.T) {
+	e, _ := attachEnv(t)
+	tok := e.Token(t)
+	const part = "--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"big.bin\"\r\n\r\n0123456789"
+	for _, c := range []struct{ path, head string }{
+		{"/api/v1/tickets/VAQ-1/attachments", part},
+		{"/api/v1/tickets/VAQ-1/attachments", "--x"},
+		{"/api/v1/tickets/VAQ-1/attachments", "--x\r\n"},
+		{"/t/VAQ-1/attachments", part},
+		{"/p/VAQ/drafts/01J00000000000000000000000/attachments", part},
+	} {
+		req := httptest.NewRequest(http.MethodPost, c.path, &timeoutBody{head: strings.NewReader(c.head)})
+		req.Host = "127.0.0.1"
+		req.ContentLength = -1
+		req.Header.Set("Content-Type", "multipart/form-data; boundary=x")
+		if strings.HasPrefix(c.path, "/api/") {
+			req.Header.Set("Authorization", "Bearer "+tok)
+		}
+		rec := httptest.NewRecorder()
+		e.Server.Config.Handler.ServeHTTP(rec, req)
+		var f struct {
+			Error struct{ Code, Message string }
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &f); err != nil || rec.Code != http.StatusRequestTimeout ||
+			f.Error.Code != "timeout" || f.Error.Message != "The upload took too long. Try again on a faster connection." {
+			t.Errorf("%s (%q): %d %s", c.path, c.head, rec.Code, rec.Body.String())
+		}
+	}
+	if keys := blobKeys(t, e); len(keys) != 0 {
+		t.Fatalf("stored %v", keys)
 	}
 }

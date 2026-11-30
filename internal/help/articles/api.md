@@ -217,6 +217,7 @@ Every refusal has the same shape:
 | 403 | `forbidden` | Only the owner may do this (an export) |
 | 404 | `not_found` | No such project, ticket, comment, link or token, or no such endpoint |
 | 405 | `method_not_allowed` | The endpoint exists but not for that method (say, `DELETE` on a ticket) |
+| 408 | `timeout` | An upload's file didn't arrive within 5 minutes; try again on a faster connection |
 | 409 | `conflict` | The ticket changed since the `version` you sent (an edit, or a tag change in project settings), or its plan since the `revision` you sent; `current` holds the ticket, or the plan, as it is now |
 | 413 | `too_large` | The body is over 1 MiB, or an uploaded file is over 10 MB |
 | 422 | `invalid` | The change was refused; `message` says why and `fields` names the fields. Deleting an attachment you didn't upload (and aren't the owner) is a 422 with `fields.attachment`, not a 403 |

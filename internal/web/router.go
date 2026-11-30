@@ -59,6 +59,10 @@ func NewRouter(d handlers.Deps) http.Handler {
 		// 1 MiB, except an upload route (middleware.IsUpload): MaxUpload
 		// for attachments, MaxIconUpload for project icons.
 		middleware.BodyLimit(middleware.MaxBody, handlers.TooLarge(d)),
+		// An upload route reads its body under 5 minutes, not the server's
+		// 30 s, from the first read of it (VAQ-114): after the sign-in gate
+		// and the API token, which answer without reading it.
+		middleware.UploadDeadline(middleware.UploadReadTime, middleware.UploadWriteTime),
 		// Provenance for every change: the surface and the Vaquero-Client,
 		// -Harness, -Model and -Run headers, as reported (core.Origin).
 		middleware.Origin,
