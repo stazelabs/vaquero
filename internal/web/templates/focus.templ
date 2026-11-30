@@ -73,6 +73,15 @@ templ focusCards(cs []board.Card) {
 	</ol>
 }
 
+// focusRunCards are a run group's rows, each with its status (VAQ-261).
+templ focusRunCards(cs []board.Card) {
+	<ol>
+		for _, k := range cs {
+			@focusRunRow(k)
+		}
+	</ol>
+}
+
 // nextCards are the Next lane's tickets as rows, each with its Work this
 // line (work, by key) revealed on hover and focus.
 templ nextCards(cs []board.Card, work map[string]WorkThis) {
@@ -145,12 +154,20 @@ templ flightLane(fo board.Focus) {
 						{ flightHeader(g) } · { itoa(int64(len(g.Cards) + g.More)) }
 					</h3>
 				}
-				@focusCards(g.Cards)
+				if g.Run != "" {
+					@focusRunCards(g.Cards)
+				} else {
+					@focusCards(g.Cards)
+				}
 				if g.More > 0 {
 					<details data-keep={ "flight-" + flightKeep(g) } class="mt-2">
 						<summary class={ moreClass }>{ itoa(int64(g.More)) } more</summary>
 						<div class="mt-2">
-							@focusCards(g.Rest)
+							if g.Run != "" {
+								@focusRunCards(g.Rest)
+							} else {
+								@focusCards(g.Rest)
+							}
 						</div>
 					</details>
 				}

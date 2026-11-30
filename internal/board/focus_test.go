@@ -278,4 +278,19 @@ func TestFocusFlightByRun(t *testing.T) {
 	if fo.InFlight[1].Run != "" || len(fo.InFlight[1].Cards) != 1 || fo.InFlight[1].Cards[0].Key != "VAQ-3" {
 		t.Fatalf("status group %+v", fo.InFlight[1])
 	}
+	// VAQ-261: each run group card carries its status name, so Focus can
+	// show where it is.
+	if _, err := e.c.MoveTicket(ctx, e.owner.ID, ids[1], e.st["In review"].ID, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"VAQ-1": "In progress", "VAQ-2": "In review"}
+	fo = e.focus(t, any_())
+	if len(fo.InFlight[0].Cards) != 2 {
+		t.Fatalf("run group %+v", fo.InFlight[0])
+	}
+	for _, k := range fo.InFlight[0].Cards {
+		if k.Status != want[k.Key] {
+			t.Fatalf("%s status %q, want %q", k.Key, k.Status, want[k.Key])
+		}
+	}
 }
