@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -125,6 +126,16 @@ func (p *page) pasteText(sel, text string) {
 func bytesOf(data []byte) string {
 	return `Uint8Array.from(atob(` + js(base64.StdEncoding.EncodeToString(data)) + `), function (c) { return c.charCodeAt(0); })`
 }
+
+// modKey is the editor's Mod: CodeMirror reads "Mod-Enter" as Cmd on macOS
+// and Ctrl everywhere else, so a test that saves with the chord sends the
+// key of the platform Chrome runs on (the same machine as the test).
+var modKey = func() kb.Modifier {
+	if runtime.GOOS == "darwin" {
+		return kb.ModifierMeta
+	}
+	return kb.ModifierCtrl
+}()
 
 // chord presses Enter (or another named key) with modifier held.
 func (p *page) chord(modifier kb.Modifier, key, code string, vk int64) {
@@ -451,7 +462,7 @@ func TestEditorSaveWhileUploading(t *testing.T) {
 		}
 		p.click(`[data-desc-form] button[type="submit"]`)
 		p.until(toastSays("Wait for the upload to finish."))
-		p.chord(kb.ModifierMeta, "Enter", "Enter", 13)
+		p.chord(modKey, "Enter", "Enter", 13)
 		if n := p.srv.requests("POST /t/HLD-1/fields"); n != 0 {
 			t.Fatalf("%d saves posted while uploading", n)
 		}
@@ -478,7 +489,7 @@ func TestEditorKeys(t *testing.T) {
 		p.click(`[data-desc-edit]`)
 		p.mounted(desc)
 		p.typeInto(desc, " More.")
-		p.chord(kb.ModifierMeta, "Enter", "Enter", 13)
+		p.chord(modKey, "Enter", "Enter", 13)
 		p.until(`!document.querySelector("#ticket-desc textarea")`)
 		if got := f.now(f.tickets[0].ID).Body; got != "Text. More." {
 			t.Errorf("saved %q", got)
@@ -503,7 +514,7 @@ func TestEditorKeys(t *testing.T) {
 		p.goTo("/t/KEY-1")
 		p.mounted(box)
 		p.typeInto(box, "Sent by keys.")
-		p.reloaded(func() { p.chord(kb.ModifierMeta, "Enter", "Enter", 13) }, `true`)
+		p.reloaded(func() { p.chord(modKey, "Enter", "Enter", 13) }, `true`)
 		cs, err := env.DB.RQ.ListComments(context.Background(), f.tickets[0].ID)
 		if err != nil {
 			t.Fatal(err)
@@ -613,7 +624,7 @@ func TestEditorInQuickCreate(t *testing.T) {
 		open()
 		p.typeInto("#qc-title", "Quick")
 		p.typeText("#qc-body", "Line one\n  two")
-		p.chord(kb.ModifierMeta, "Enter", "Enter", 13)
+		p.chord(modKey, "Enter", "Enter", 13)
 		p.until(createShut)
 		tk, err := env.DB.RQ.GetTicketByNumber(context.Background(), gen.GetTicketByNumberParams{ProjectID: f.project.ID, Number: 4})
 		if err != nil {
@@ -667,7 +678,7 @@ func TestEditorSuggestsTickets(t *testing.T) {
 		if got := p.value(box); got != "See SUG-1" {
 			t.Errorf("the box holds %q", got)
 		}
-		p.reloaded(func() { p.chord(kb.ModifierMeta, "Enter", "Enter", 13) }, `true`)
+		p.reloaded(func() { p.chord(modKey, "Enter", "Enter", 13) }, `true`)
 		p.until(`!!document.querySelector('#comments a[href="/t/SUG-1"]')`)
 
 		// Not a key of any project: the answer is empty, the list stays shut.
@@ -1186,7 +1197,7 @@ func TestClickToEditDescription(t *testing.T) {
 			t.Fatalf("the cursor is at %d, want in target at %d", h, at)
 		}
 		p.key("X")
-		p.chord(kb.ModifierMeta, "Enter", "Enter", 13)
+		p.chord(modKey, "Enter", "Enter", 13)
 		want := body[:h] + "X" + body[h:]
 		p.until(`!document.querySelector("#ticket-desc textarea") && document.querySelector(` + js(text) + `).textContent.indexOf(` + js(want[strings.Index(want, "Second"):strings.Index(want, "word.")]) + `) >= 0`)
 		if got := f.now(f.tickets[0].ID).Body; got != want {
@@ -1230,7 +1241,7 @@ func TestClickToEditOwnComment(t *testing.T) {
 			t.Fatalf("the cursor is at %d, want in comment at %d", h, at)
 		}
 		p.key("Z")
-		p.chord(kb.ModifierMeta, "Enter", "Enter", 13)
+		p.chord(modKey, "Enter", "Enter", 13)
 		want := "My comment."[:h] + "Z" + "My comment."[h:]
 		p.until(`!document.querySelector(` + js(box) + `) && document.querySelector("#c-` + cid + ` [data-click-edit]").textContent.indexOf(` + js(want) + `) >= 0`)
 		if !eval[bool](p, `window.vqStayed === true`) {
