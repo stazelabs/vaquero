@@ -27,3 +27,10 @@ func ClientIP(r *http.Request, cfg config.Config) string {
 	}
 	return peer(r)
 }
+
+// Loopback reports whether r is on a loopback Host: anything but the public
+// host (HostCheck has refused every other name). The limiter keeps the
+// laptop's own total of tries apart from the public host's (VAQ-302).
+func Loopback(r *http.Request, cfg config.Config) bool {
+	return cfg.PublicHost() == "" || hostOf(r) != cfg.PublicHost()
+}

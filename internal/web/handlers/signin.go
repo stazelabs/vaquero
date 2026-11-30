@@ -98,7 +98,8 @@ func SignInPage(d Deps) http.HandlerFunc {
 }
 
 // SignInPost is POST /signin: the limiter reserves a try for the client
-// address first (429 past it, whatever the password), then the password is
+// address first (429 past it, whatever the password; the total is kept apart
+// for a loopback Host, VAQ-302), then the password is
 // checked, at most two at once. A right password gives the try back, signs
 // the browser in as the owner and goes to next; a wrong one shows the same
 // sentence every time.
@@ -106,8 +107,9 @@ func SignInPost(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		addr := signin.ClientIP(r, d.Cfg)
+		loopback := signin.Loopback(r, d.Cfg)
 		next := r.PostFormValue("next")
-		if !d.Limiter.Try(addr) {
+		if !d.Limiter.Try(addr, loopback) {
 			d.Logger.WarnContext(ctx, "sign in refused", "addr", addr, "reason", "limit")
 			signInPage(w, r, d, http.StatusTooManyRequests, next, msgTooManyTries)
 			return
@@ -131,7 +133,7 @@ func SignInPost(d Deps) http.HandlerFunc {
 			signInPage(w, r, d, http.StatusOK, next, msgWrongPassword)
 			return
 		}
-		d.Limiter.Refund(addr)
+		d.Limiter.Refund(addr, loopback)
 		if err := d.SignIn.SignIn(w, r, d.Actor.ID); err != nil {
 			serverError(w, r, d, err)
 			return

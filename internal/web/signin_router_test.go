@@ -361,6 +361,31 @@ func TestSignInRateLimited(t *testing.T) {
 	}
 }
 
+// VAQ-302: tries through the public address cannot lock the owner out on
+// the laptop.
+func TestPublicFloodDoesNotLockTheLaptop(t *testing.T) {
+	e := webtest.NewHosted(t, publicURL, func(c *config.Config) { c.ClientIPHeader = "X-Forwarded-For" })
+	c := e.Client()
+	for i := range 30 {
+		r := c.Send(http.MethodPost, "/signin", url.Values{"password": {"wrong"}}, http.Header{
+			"Host":            {"vq.example.com"},
+			"X-Forwarded-For": {fmt.Sprintf("203.0.113.%d", i+1)},
+		})
+		if r.Status != http.StatusOK {
+			t.Fatalf("flood try %d: %d", i+1, r.Status)
+		}
+	}
+	r := c.Send(http.MethodPost, "/signin", url.Values{"password": {"wrong"}}, http.Header{
+		"Host": {"vq.example.com"}, "X-Forwarded-For": {"203.0.113.200"}})
+	if r.Status != http.StatusTooManyRequests {
+		t.Fatalf("public try past the total: %d", r.Status)
+	}
+	r = c.Send(http.MethodPost, "/signin", url.Values{"password": {e.Password}}, http.Header{"Host": {"127.0.0.1"}})
+	if r.Status != http.StatusSeeOther {
+		t.Fatalf("laptop sign-in after the flood: %d", r.Status)
+	}
+}
+
 // Right passwords give their try back.
 func TestSignInRightPasswordsNotCounted(t *testing.T) {
 	e := hosted(t)

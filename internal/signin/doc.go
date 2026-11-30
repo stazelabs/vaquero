@@ -20,6 +20,13 @@
 // refused on the other, because the loopback cookie travels over plain http
 // and any local server could read and replay it. Both are HttpOnly and SameSite=Lax.
 //
+// The limit on wrong passwords (VAQ-302). Tries are limited per client
+// address and, within a minute, in total; the total is kept separately for a
+// loopback Host and for the public one (Loopback), so a flood through the
+// tunnel cannot lock the owner out of the laptop's own sign-in. ngrok passes
+// the public Host, so tunnel traffic never spends the loopback total. The
+// per-address limit and the two concurrent password checks are shared.
+//
 // What ends a sign-in. Signing out destroys the row. A session ends 90 days
 // after it began (Lifetime) or after 30 days without a request (IdleTimeout,
 // slid at most once an hour so a page view does not write), so use keeps a
