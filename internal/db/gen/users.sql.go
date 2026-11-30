@@ -48,6 +48,19 @@ func (q *Queries) FirstUser(ctx context.Context) (User, error) {
 	return i, err
 }
 
+const sessionsValidAfter = `-- name: SessionsValidAfter :one
+SELECT sessions_valid_after FROM users WHERE actor_id = ?
+`
+
+// The instant a signed-in browser must have signed in after (hosted mode's
+// gate reads it once a request).
+func (q *Queries) SessionsValidAfter(ctx context.Context, actorID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, sessionsValidAfter, actorID)
+	var sessions_valid_after string
+	err := row.Scan(&sessions_valid_after)
+	return sessions_valid_after, err
+}
+
 const stampSessionsValidAfter = `-- name: StampSessionsValidAfter :exec
 UPDATE users SET sessions_valid_after = ? WHERE actor_id = ?
 `

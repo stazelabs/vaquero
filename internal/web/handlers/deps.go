@@ -25,7 +25,8 @@
 // request's faces), stream.go (the server-sent events stream), search.go,
 // help.go, profile.go, attachments.go (uploads, downloads, previews),
 // admin.go, admin_backups.go and admin_mcp.go (the /admin pages),
-// about.go, linktargets.go, misc.go, linker.go (the Markdown linker's resolved names),
+// about.go, signin.go (hosted mode's sign-in, sign-out and the gate's
+// state), linktargets.go, misc.go, linker.go (the Markdown linker's resolved names),
 // gitlinks.go (the git-name lookup), gitviews.go (the branch, release and
 // commit views), tiermap.go (the tier map form).
 //
@@ -55,6 +56,7 @@ import (
 	"github.com/stazelabs/vaquero/internal/gitread"
 	"github.com/stazelabs/vaquero/internal/readiness"
 	"github.com/stazelabs/vaquero/internal/runs"
+	"github.com/stazelabs/vaquero/internal/signin"
 	"github.com/stazelabs/vaquero/internal/web/middleware"
 )
 
@@ -102,6 +104,12 @@ type Deps struct {
 	// RunGit reads runs' state over Git, keeping its ancestry answers; the
 	// same value as Core.RunGit. Nil makes one over Git each time.
 	RunGit *runs.Git
+
+	// SignIn and Limiter are hosted mode's browser sign-in and its limit
+	// on password tries (VAQ-267); both nil in local mode, where no page
+	// asks anyone to sign in.
+	SignIn  *signin.Manager
+	Limiter *signin.Limiter
 
 	// Shutdown closes when the server starts shutting down, ending open
 	// live-update streams. StreamPoll is how often a stream checks for

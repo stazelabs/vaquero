@@ -3,6 +3,7 @@ package web
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -22,9 +23,22 @@ func NewRouter(d handlers.Deps) http.Handler {
 		middleware.Recover(d.Logger),
 		middleware.HostCheck(d.Cfg.AllowedHosts(), d.Logger),
 		middleware.Logger(d.Logger),
-		middleware.SecurityHeaders(false),
+		middleware.SecurityHeaders(hsts(d)),
 		middleware.CSP,
 		middleware.CrossOrigin(d.Logger),
+	)
+	// Hosted mode only (VAQ-267): the browser's sign-in, then the gate,
+	// before the faces and the sidebar, so a refused request reads nothing.
+	// The API and MCP take a token, never a cookie: neither is read or set
+	// there. The gate stands in front of the 404 and 405 pages too.
+	if d.SignIn != nil {
+		r.Use(
+			notAPI(d.SignIn.LoadAndSave),
+			notAPI(handlers.SignInState(d)),
+			notAPI(middleware.RequireSignIn(handlers.IsSignedIn, middleware.SignInPublic)),
+		)
+	}
+	r.Use(
 		// Names and avatars, read on a page's first use (VAQ-149); before
 		// BodyLimit, so its themed 413 page shows the owner's face.
 		handlers.Faces(d),
@@ -44,6 +58,12 @@ func NewRouter(d handlers.Deps) http.Handler {
 	r.NotFound(handlers.NotFound(d))
 	r.MethodNotAllowed(handlers.MethodNotAllowed(d))
 	r.Get("/healthz", handlers.Healthz(d))
+	if d.SignIn != nil {
+		r.Get("/signin", handlers.SignInPage(d))
+		r.Post("/signin", handlers.SignInPost(d))
+		r.Post("/signout", handlers.SignOutPost(d))
+		r.Post("/profile/signout-all", handlers.SignOutAllPost(d))
+	}
 	r.Handle("/static/*", http.StripPrefix("/static/", staticHandler()))
 	// The API: bearer tokens, JSON answers and errors, no cookies. MCP is
 	// the same API as tools, behind the same token check, calling apiRoutes
@@ -209,6 +229,45 @@ func NewRouter(d handlers.Deps) http.Handler {
 		})
 	})
 	return r
+}
+
+// hsts is whether a request gets Strict-Transport-Security: in hosted
+// mode, one on the public Host when the public URL is https; never in
+// local mode.
+func hsts(d handlers.Deps) func(*http.Request) bool {
+	if d.SignIn != nil {
+		return d.SignIn.Secure
+	}
+	return func(*http.Request) bool { return false }
+}
+
+// notAPI applies mw to every request but /api/v1's and /mcp's, judged on
+// the path chi routes by (the raw path when the request has one).
+func notAPI(mw func(http.Handler) http.Handler) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		wrapped := mw(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if apiPath(r) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			wrapped.ServeHTTP(w, r)
+		})
+	}
+}
+
+// apiPath is whether chi routes r to /api/v1 or /mcp.
+func apiPath(r *http.Request) bool {
+	p := r.URL.Path
+	if r.URL.RawPath != "" {
+		p = r.URL.RawPath
+	}
+	for _, pre := range []string{"/api/v1", "/mcp"} {
+		if p == pre || strings.HasPrefix(p, pre+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // mountAPI adds the /api/v1 routes to r.

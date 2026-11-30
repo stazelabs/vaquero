@@ -29,6 +29,7 @@ import (
 	"github.com/stazelabs/vaquero/internal/gitread"
 	"github.com/stazelabs/vaquero/internal/readiness"
 	"github.com/stazelabs/vaquero/internal/runs"
+	"github.com/stazelabs/vaquero/internal/signin"
 	"github.com/stazelabs/vaquero/internal/web"
 	"github.com/stazelabs/vaquero/internal/web/handlers"
 )
@@ -56,7 +57,16 @@ type Env struct {
 	handler handlerSwitch
 	mu      sync.Mutex
 	wraps   []func(http.Handler) http.Handler
+
+	// clock is the fixed clock's reading, Start unless SetClock moved it.
+	clock *atomic.Pointer[time.Time]
+	// Password is the owner's password in a NewHosted env ("" otherwise).
+	Password string
 }
+
+// SetClock moves the fixed clock (Deps.Now, Core.Now, the sign-in
+// managers and the limiter) to at.
+func (e *Env) SetClock(at time.Time) { e.clock.Store(&at) }
 
 // handlerSwitch serves whichever handler was stored last.
 type handlerSwitch struct{ h atomic.Pointer[http.Handler] }
@@ -106,7 +116,10 @@ func New(t testing.TB, opts ...func(*config.Config)) *Env {
 		o(&cfg)
 	}
 	d := dbtest.New(t)
-	now := func() time.Time { return Start }
+	clock := &atomic.Pointer[time.Time]{}
+	start := Start
+	clock.Store(&start)
+	now := func() time.Time { return *clock.Load() }
 	c := core.New(d.W, now)
 	c.BlobStore = "sqlite"
 	c.Git = gitread.New()
@@ -132,13 +145,53 @@ func New(t testing.TB, opts ...func(*config.Config)) *Env {
 		GitLinks:   handlers.NewGitLinksCache(),
 		RunGit:     c.RunGit,
 	}
-	e := &Env{DB: d, Deps: deps, t: t, shutdown: shutdown}
+	e := &Env{DB: d, Deps: deps, t: t, shutdown: shutdown, clock: clock}
 	e.serve()
 	srv := httptest.NewServer(&e.handler)
 	e.Server = srv
 	// Streams end before the server closes, or Close would wait on them.
 	t.Cleanup(func() { e.Shutdown(); srv.Close() })
 	return e
+}
+
+// HostedPassword is the owner's password in a NewHosted env.
+const HostedPassword = "correct horse battery staple"
+
+// NewHosted boots the router in hosted mode (VAQ-267) with publicURL as
+// VQ_PUBLIC_URL: the sign-in managers, the limiter (5 tries a minute from
+// one address, 30 in all, on the test clock) and HostedPassword set through
+// core a minute before Start, so a sign-in at Start is after it.
+func NewHosted(t testing.TB, publicURL string, opts ...func(*config.Config)) *Env {
+	t.Helper()
+	e := New(t, append([]func(*config.Config){func(c *config.Config) {
+		env := map[string]string{"VQ_DATA_DIR": c.DataDir, "VQ_MODE": "hosted", "VQ_PUBLIC_URL": publicURL}
+		hosted, err := config.FromEnv(func(k string) string { return env[k] })
+		if err != nil {
+			t.Fatalf("webtest: hosted config: %v", err)
+		}
+		*c = hosted
+	}}, opts...)...)
+	e.SetClock(Start.Add(-time.Minute))
+	if err := e.Deps.Core.SetPassword(context.Background(), e.Deps.Actor.ID, HostedPassword); err != nil {
+		t.Fatalf("webtest: password: %v", err)
+	}
+	e.SetClock(Start)
+	e.Password = HostedPassword
+	e.Deps.SignIn = signin.New(e.DB.R, e.DB.W, e.Deps.Cfg, e.Deps.Now)
+	e.Deps.Limiter = signin.NewLimiter(5, 30, time.Minute, e.Deps.Now)
+	t.Cleanup(e.Deps.SignIn.Close)
+	e.Rebuild()
+	return e
+}
+
+// SignIn signs c in with the env's password and fails the test unless it
+// lands with a cookie.
+func (e *Env) SignIn(c *Client) {
+	e.t.Helper()
+	r := c.Post("/signin", url.Values{"password": {e.Password}})
+	if r.Status != http.StatusSeeOther || r.Header.Get("Set-Cookie") == "" {
+		e.t.Fatalf("webtest: sign in: %d %q", r.Status, r.Location)
+	}
 }
 
 // Client is an HTTP client for e's server. Its requests carry
@@ -302,6 +355,27 @@ func (c *Client) Multipart(method, path, token string, fields url.Values, filena
 	}
 	if c.Agent != "" {
 		req.Header.Set("Vaquero-Agent", c.Agent)
+	}
+	return c.do(req)
+}
+
+// Send sends method to path with form (nil for no body) and the headers in
+// h; a "Host" entry sets the request's Host.
+func (c *Client) Send(method, path string, form url.Values, h http.Header) *Response {
+	c.t.Helper()
+	var req *http.Request
+	if form != nil {
+		req = c.form(path, form)
+		req.Method = method
+	} else {
+		req = c.newRequest(method, path, nil)
+	}
+	for k, vs := range h {
+		if k == "Host" {
+			req.Host = vs[0]
+			continue
+		}
+		req.Header[k] = vs
 	}
 	return c.do(req)
 }

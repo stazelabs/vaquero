@@ -27,7 +27,9 @@
 // docs.templ, activity.templ, activity.go and activity_view.go (Activity,
 // event sentences, folding), stream.go (Live's folded stream), live.templ
 // and live_view.go (Live and wall mode), diff.go (LineDiff), search.templ,
-// help.templ, profile.templ, admin.templ, about.templ, errors.templ, and
+// help.templ, profile.templ, admin.templ, about.templ, errors.templ,
+// signin.templ and signin.go (hosted mode's sign-in page, PublicShell, Sign
+// out and the signed-in browsers; the request's sign-in state), and
 // eventseq.go (WithEventSeq, the body's data-event-seq).
 package templates
 

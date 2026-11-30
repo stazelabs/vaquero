@@ -19,3 +19,8 @@ UPDATE users SET sessions_valid_after = ? WHERE actor_id = ?;
 
 -- name: DeleteWebSessions :exec
 DELETE FROM web_sessions;
+
+-- name: SessionsValidAfter :one
+-- The instant a signed-in browser must have signed in after (hosted mode's
+-- gate reads it once a request).
+SELECT sessions_valid_after FROM users WHERE actor_id = ?;

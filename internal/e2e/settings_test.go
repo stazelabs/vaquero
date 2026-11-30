@@ -211,8 +211,8 @@ func TestE2ETierMapAndOverview(t *testing.T) {
 				if sw := eval[int64](p, `document.documentElement.scrollWidth`); sw > w {
 					t.Fatalf("the overview is %d px wide at %d px", sw, w)
 				}
-				if !eval[bool](p, `document.querySelectorAll("#settings tbody tr").length === 12`) {
-					t.Fatal("the settings table doesn't list the data directory and 11 settings")
+				if n := eval[int64](p, `document.querySelectorAll("#settings tbody tr").length`); n != 14 {
+					t.Fatalf("the settings table has %d rows, not the data directory and 13 settings", n)
 				}
 			})
 		}

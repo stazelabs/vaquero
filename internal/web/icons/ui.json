@@ -109,6 +109,7 @@
     "run": "git-pull-request-arrow",
     "search": "search",
     "settings": "settings",
+    "sign-out": "log-out",
     "sub-tickets": "list-tree",
     "success": "circle-check",
     "tag": "tag",
