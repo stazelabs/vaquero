@@ -80,6 +80,51 @@ window.vqToast = function (message, ok, href, label) {
   }
 };
 
+// A sign-in that ended (hosted mode, VAQ-267: Sign out of every browser, a
+// password change, the idle timeout) leaves an open page whose requests the
+// gate refuses: an htmx or JSON request gets 401, any other fetch is sent
+// on to /signin. vqSignedOut takes a status, a fetch Response or an
+// XMLHttpRequest; when it shows the sign-in ended it sends the browser to
+// the sign-in page with this page as next (once, however many requests
+// fail) and answers true. No page keeps a draft across a navigation, so
+// what was typed is not kept. Local mode has no sign-in: neither answer
+// ever comes, and nothing changes there.
+(function () {
+  var leaving = false;
+  function pathOf(u) {
+    try {
+      return new URL(u, window.location.href).pathname;
+    } catch (e) {
+      return "";
+    }
+  }
+  window.vqSignedOut = function (res) {
+    if (res === null || res === undefined) {
+      return false;
+    }
+    var status = typeof res === "number" ? res : res.status;
+    var final = typeof res === "object" ? (res.responseURL || (res.redirected ? res.url : "")) : "";
+    var ended = status === 401 || (final !== "" && pathOf(final) === "/signin" && window.location.pathname !== "/signin");
+    if (!ended) {
+      return false;
+    }
+    if (!leaving) {
+      leaving = true;
+      window.location.assign("/signin?next=" + encodeURIComponent(window.location.pathname + window.location.search));
+    }
+    return true;
+  };
+  // Every htmx request: the swap is stopped, so nothing half-answered
+  // lands while the page leaves.
+  function htmxSignedOut(ev) {
+    if (ev.detail && ev.detail.xhr && window.vqSignedOut(ev.detail.xhr)) {
+      ev.detail.shouldSwap = false;
+    }
+  }
+  document.addEventListener("htmx:beforeSwap", htmxSignedOut, true);
+  document.addEventListener("htmx:responseError", htmxSignedOut, true);
+})();
+
 // Work this (VAQ-232): Copy ([data-copy]) puts its [data-work-this]'s
 // line ([data-work-line]) on the clipboard and says "Copied."; when the
 // clipboard is refused or missing it selects the line instead, with no
@@ -830,7 +875,7 @@ window.vqFocusTarget = function (card) {
       }
       pending[url] = true;
       fetch(url, { headers: { "HX-Request": "true" }, credentials: "same-origin" }).then(function (r) {
-        return r.ok ? r.text() : null;
+        return !window.vqSignedOut(r) && r.ok ? r.text() : null;
       }).then(function (html) {
         delete pending[url];
         if (html !== null) {
@@ -1814,7 +1859,7 @@ document.addEventListener("change", function (ev) {
         timer = setTimeout(function () {
           ctl = new AbortController();
           fetch(url + (url.indexOf("?") < 0 ? "?" : "&") + "q=" + encodeURIComponent(tok.text), { signal: ctl.signal, headers: { Accept: "application/json" } })
-            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (r) { return !window.vqSignedOut(r) && r.ok ? r.json() : null; })
             .then(function (a) {
               pending = null;
               if (!a || !a.tickets || !a.tickets.length) {
@@ -2220,6 +2265,14 @@ document.addEventListener("change", function (ev) {
     form.append("file", file, name);
     return fetch(url, { method: "POST", body: form, credentials: "same-origin" })
       .then(function (res) {
+        if (window.vqSignedOut(res)) {
+          if (hold) {
+            hold.drop();
+          } else if (box) {
+            swapPlaceholder(box, placeholder, "");
+          }
+          return;
+        }
         return res.json().catch(function () { return {}; }).then(function (body) {
           if (res.ok && body.markdown) {
             if (hold) {
@@ -3199,7 +3252,7 @@ document.addEventListener("change", function (ev) {
       .then(function (r) {
         // Anything but a JSON answer (a redirect to a page) is final: the
         // spans stay marked, so later swaps don't ask again.
-        var json = r.ok && /json/.test(r.headers.get("Content-Type") || "");
+        var json = !window.vqSignedOut(r) && r.ok && /json/.test(r.headers.get("Content-Type") || "");
         return json ? r.json() : null;
       })
       .then(function (answer) {
@@ -3658,7 +3711,7 @@ document.addEventListener("change", function (ev) {
     ctl = new AbortController();
     var mine = ctl;
     fetch("/palette?" + params(), { signal: mine.signal }).then(function (res) {
-      return res.ok ? res.text() : Promise.reject(new Error("palette " + res.status));
+      return !window.vqSignedOut(res) && res.ok ? res.text() : Promise.reject(new Error("palette " + res.status));
     }).then(function (html) {
       if (ctl !== mine) { return; }
       ctl = null;

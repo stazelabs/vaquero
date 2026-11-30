@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stazelabs/vaquero/internal/web/webtest"
@@ -36,5 +37,33 @@ func TestSignInE2E(t *testing.T) {
 				t.Fatalf("after sign out, / is %s", got)
 			}
 		})
+	}
+}
+
+// TestSignInExpiredRedirects (VAQ-267): a page left open after its sign-in
+// ended (here every browser signed out from the server) doesn't fail
+// silently: the next htmx action, a status change in the field bar, sends
+// the browser to the sign-in page with the ticket as next.
+func TestSignInExpiredRedirects(t *testing.T) {
+	env := webtest.NewHosted(t, "http://localhost:7999")
+	f := newProject(t, env, "OUT")
+	tk := f.ticket("Left open", "Todo")
+	p := open(t, env, 1280, 900)
+	p.goTo("/t/OUT-1")
+	p.typeInto("#f-password", env.Password)
+	p.reloaded(func() { p.key(enter) }, `location.pathname === "/t/OUT-1" && !!document.querySelector('details[data-menu="field-status"]')`)
+
+	if err := env.Deps.Core.EndSignIns(context.Background(), env.Deps.Actor.ID); err != nil {
+		t.Fatal(err)
+	}
+	p.openDetails(`details[data-menu="field-status"]`)
+	p.reloaded(func() {
+		p.click(`details[data-menu="field-status"] button[value="` + f.status["In progress"].ID + `"]`)
+	}, `location.pathname === "/signin" && !!document.getElementById("f-password")`)
+	if got := p.path(); got != "/signin?next=%2Ft%2FOUT-1" {
+		t.Fatalf("after the sign-in ended, the page went to %s", got)
+	}
+	if got := f.now(tk.ID); got.StatusID != f.status["Todo"].ID {
+		t.Fatalf("a signed-out save changed the status to %s", got.StatusID)
 	}
 }
