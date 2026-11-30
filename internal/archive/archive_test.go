@@ -154,7 +154,7 @@ func TestExportDeterministic(t *testing.T) {
 		atts = append(atts, a)
 	}
 	rows.Close()
-	if len(atts) != 2 || len(entries) != 3 {
+	if len(atts) != 3 || len(entries) != 4 {
 		t.Fatalf("%d attachments, %d entries", len(atts), len(entries))
 	}
 	if entries[0].hdr.Name != "export.json" {
@@ -354,7 +354,8 @@ func TestExportEveryColumn(t *testing.T) {
 	// Every table is exported or deliberately left out, so a new
 	// migration's table can't be forgotten.
 	// event_tickets is derived from the events and rebuilt on import.
-	left := []string{"api_tokens", "mcp_calls", "blobs", "goose_db_version", "sqlite_sequence", "event_tickets", "sessions"}
+	// pending_attachments are unsaved drafts' files (VAQ-6), never exported.
+	left := []string{"api_tokens", "mcp_calls", "blobs", "goose_db_version", "sqlite_sequence", "event_tickets", "sessions", "pending_attachments"}
 	// The search indexes: each FTS5 virtual table and its shadow tables.
 	vt, err := d.R.QueryContext(bg, "SELECT name FROM sqlite_schema WHERE type = 'table' AND sql LIKE 'CREATE VIRTUAL TABLE%'")
 	if err != nil {
@@ -598,5 +599,49 @@ func TestSettingsListsAreReadOnly(t *testing.T) {
 	got[0] = "tampered"
 	if !slices.Equal(archive.ExportedSettings(), []string{"example"}) {
 		t.Fatalf("%v", archive.ExportedSettings())
+	}
+}
+
+// VAQ-6: a draft's pending file is never exported: no row, no entry, no
+// trace of its name or bytes; export and its check refuse nothing for it.
+func TestPendingNotExported(t *testing.T) {
+	d, store := seeded(t)
+	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	c := core.New(d.W, func() time.Time { return now })
+	owner, err := c.EnsureOwner(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := d.Q.GetProjectByKey(bg, "VAQ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "01JX0000000000000000PENDNG"
+	key := blobs.AttachmentKey(instance, id)
+	data := "pending-bytes-never-exported"
+	if err := store.Put(bg, key, strings.NewReader(data), int64(len(data)), "text/plain"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.AddPendingAttachment(bg, owner.ID, p.ID, "01JX00000000000000000DRAFT", core.AttachmentInput{
+		ID: id, Name: "pending-name.txt", ContentType: "text/plain", Size: int64(len(data)), BlobKey: key,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := archive.Check(bg, d.R, store, header); err != nil {
+		t.Fatalf("check: %v", err)
+	}
+	b := export(t, d, store)
+	zr, err := gzip.NewReader(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := io.ReadAll(zr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"pending_attachments", id, strings.ToLower(id), "01JX00000000000000000DRAFT", "pending-name.txt", data} {
+		if bytes.Contains(all, []byte(bad)) {
+			t.Errorf("archive holds %q", bad)
+		}
 	}
 }

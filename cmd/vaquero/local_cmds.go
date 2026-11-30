@@ -284,8 +284,16 @@ func restoredStorageNote(ctx context.Context, cfg config.Config) string {
 		return ""
 	}
 	defer r.Close()
-	var n int
-	if err := r.QueryRowContext(ctx, `SELECT count(*) FROM attachments`).Scan(&n); err != nil || n == 0 {
+	var n, pending int
+	if err := r.QueryRowContext(ctx, `SELECT count(*) FROM attachments`).Scan(&n); err != nil {
+		return ""
+	}
+	// A draft's pending files (VAQ-6) count too; a snapshot from before
+	// them has no such table, which is none.
+	if err := r.QueryRowContext(ctx, `SELECT count(*) FROM pending_attachments`).Scan(&pending); err == nil {
+		n += pending
+	}
+	if n == 0 {
 		return ""
 	}
 	store := "sqlite"

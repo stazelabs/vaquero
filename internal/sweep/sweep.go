@@ -9,8 +9,14 @@
 // a younger object may be one in flight): bytes under this instance's
 // attachments/{instance}/ prefix that no attachments row names, and
 // previews under thumbs/{instance}/{id} whose attachment id has no row. A
-// preview whose attachment exists is kept however old it is. serve starts
-// it and stops it before draining.
+// preview whose attachment exists is kept however old it is. A pending
+// attachment (a new-ticket draft's file, VAQ-6) counts as an attachment
+// there, so a draft's file is never swept at one hour; on the same
+// schedule, drafts older than core.PendingKeep are deleted
+// (core.DeleteStalePending, no event) and then their bytes and previews,
+// best effort: a delete that fails is logged and the orphan pass takes the
+// object later, its row gone. serve starts it and stops it before
+// draining.
 //
 // The sweep also fetches (Fetch, VAQ-136): a project with a repository and
 // fetch_minutes above 0 has its remote fetched when its last fetch is that
@@ -176,6 +182,7 @@ func (s *Sweeper) deleteOrphans(ctx context.Context) error {
 	if !s.lastOrphans.IsZero() && now.Sub(s.lastOrphans) < OrphanAge {
 		return nil
 	}
+	s.deleteStaleDrafts(ctx, now)
 	cutoff := now.Add(-OrphanAge)
 	q := gen.New(s.DB)
 	// Each pass lists one prefix; referenced reports whether a row still
@@ -186,6 +193,11 @@ func (s *Sweeper) deleteOrphans(ctx context.Context) error {
 	}
 	passes := []pass{
 		{"attachments/" + s.Instance + "/", func(key string) (bool, error) {
+			// Pending first: a claim moves the row to attachments in
+			// one transaction, so this order never misses it.
+			if _, err := q.PendingByBlobKey(ctx, key); !errors.Is(err, sql.ErrNoRows) {
+				return found(err)
+			}
 			_, err := q.AttachmentByBlobKey(ctx, key)
 			return found(err)
 		}},
@@ -193,6 +205,9 @@ func (s *Sweeper) deleteOrphans(ctx context.Context) error {
 			// The last segment is the attachment id, lower case; ids are
 			// stored in upper case.
 			id := strings.ToUpper(key[strings.LastIndexByte(key, '/')+1:])
+			if _, err := q.GetPendingAttachment(ctx, id); !errors.Is(err, sql.ErrNoRows) {
+				return found(err)
+			}
 			_, err := q.GetAttachment(ctx, id)
 			return found(err)
 		}},
@@ -239,6 +254,35 @@ func (s *Sweeper) deleteOrphans(ctx context.Context) error {
 		s.Logger.InfoContext(ctx, "orphaned attachments swept", "deleted", deleted, "failed", failed)
 	}
 	return nil
+}
+
+// deleteStaleDrafts deletes the drafts older than core.PendingKeep, then
+// their bytes and previews. A failure is logged and skipped: a row that
+// stays is tried on the next pass, bytes whose row went are the orphan
+// pass's.
+func (s *Sweeper) deleteStaleDrafts(ctx context.Context, now time.Time) {
+	keys, err := s.Core.DeleteStalePending(ctx, now.Add(-core.PendingKeep))
+	if err != nil {
+		s.Logger.ErrorContext(ctx, "delete stale drafts", "err", err)
+		return
+	}
+	prefix := "attachments/" + s.Instance + "/"
+	failed := 0
+	for _, key := range keys {
+		del := []string{key}
+		if id, ok := strings.CutPrefix(key, prefix); ok {
+			del = append(del, blobs.ThumbKey(s.Instance, id))
+		}
+		for _, k := range del {
+			if err := s.Blobs.Delete(ctx, k); err != nil {
+				s.Logger.ErrorContext(ctx, "delete stale draft file", "key", k, "err", err)
+				failed++
+			}
+		}
+	}
+	if len(keys) > 0 {
+		s.Logger.InfoContext(ctx, "stale draft files deleted", "files", len(keys), "failed", failed)
+	}
 }
 
 // found turns a row lookup's error into whether the row exists.

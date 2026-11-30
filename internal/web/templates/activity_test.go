@@ -347,3 +347,19 @@ func TestRefEventWording(t *testing.T) {
 		t.Errorf("no anchor: %q", got)
 	}
 }
+
+// VAQ-6, AD-R17: a ticket created with a draft's files says how many.
+func TestCreatedWithFilesSentence(t *testing.T) {
+	mk := func(payload string) EventView {
+		return EventView{Kind: core.EvTicketCreated, TicketKey: "VAQ-3", ProjectKey: "VAQ", Payload: ParsePayload(payload)}
+	}
+	for _, tc := range []struct{ payload, want string }{
+		{`{"title":"Plain"}`, "created VAQ-3 Plain"},
+		{`{"title":"One","attachments":[{"id":"A","name":"a.png"}]}`, "created VAQ-3 with 1 file"},
+		{`{"title":"Two","attachments":[{"id":"A","name":"a.png"},{"id":"B","name":"b.png"}]}`, "created VAQ-3 with 2 files"},
+	} {
+		if got := EventSentence(mk(tc.payload)); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.payload, got, tc.want)
+		}
+	}
+}

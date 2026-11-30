@@ -11,3 +11,4 @@ coverage.out
 /dist/
 
 .superpowers/
+/scripts/editor/node_modules

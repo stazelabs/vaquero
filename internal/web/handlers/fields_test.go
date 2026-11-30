@@ -512,3 +512,75 @@ func TestFieldBarListLinks(t *testing.T) {
 	r := fields(t, e, c, "VAQ-3", url.Values{"tags": {"api"}})
 	contains(t, r.Body, `href="/p/VAQ/list?tag=api"`)
 }
+
+// TestDescriptionClickTarget (AD-R14): the rendered description is the
+// click target (data-click-edit) beside an Edit control
+// (data-edit-control); an empty one says "Add a description", linking the
+// editor's address; one's own comment's text is a click target and its
+// Edit the control, someone else's comment neither.
+func TestDescriptionClickTarget(t *testing.T) {
+	e := webtest.New(t)
+	p := project(t, e)
+	ticket(t, e, p, core.TicketInput{Title: "Has text", Body: "Some *text*."})
+	empty := ticket(t, e, p, core.TicketInput{Title: "Empty"})
+	c := e.Client()
+	page := c.Get("/t/VAQ-1").Body
+	desc := page[strings.Index(page, `id="ticket-desc"`):]
+	desc = desc[:strings.Index(desc, "</em>")]
+	contains(t, desc, `data-click-edit="ticket-desc"`, `data-edit-control`, `href="/t/VAQ-1?edit=description#description"`)
+	lacks(t, page, "No description.", "Add a description")
+
+	page = c.Get("/t/VAQ-2").Body
+	desc = page[strings.Index(page, `id="ticket-desc"`):]
+	desc = desc[:strings.Index(desc, "</div>")]
+	contains(t, desc, "Add a description", `href="/t/VAQ-2?edit=description#description"`, `hx-get="/t/VAQ-2?edit=description"`, `data-edit-control`, `data-desc-edit`)
+	lacks(t, desc, `data-click-edit`, "No description.")
+
+	mine, err := e.Deps.Core.AddComment(bg, e.Deps.Actor.ID, empty.ID, "Mine.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent, err := e.Deps.Core.EnsureAgent(bg, e.Deps.Actor.ID, "builder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs, err := e.Deps.Core.AddComment(bg, agent.ID, empty.ID, "Theirs.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page = c.Get("/t/VAQ-2").Body
+	li := func(id string) string {
+		s := page[strings.Index(page, `id="c-`+id+`"`):]
+		return s[:strings.Index(s, "</li>")]
+	}
+	contains(t, li(mine.ID), `data-click-edit="c-`+mine.ID+`"`, `data-edit-control`)
+	lacks(t, li(theirs.ID), `data-click-edit`, `data-edit-control`)
+}
+
+// TestDescriptionConflictShowsCurrent (AD-R14): a stale description save
+// answers the editor with what was typed, the note, and a folded "Current
+// description" holding the description as it is now, rendered and linked.
+func TestDescriptionConflictShowsCurrent(t *testing.T) {
+	e := webtest.New(t)
+	p := project(t, e)
+	tk := ticket(t, e, p, core.TicketInput{Title: "Original"})
+	ticket(t, e, p, core.TicketInput{Title: "Second"})
+	if _, err := e.Deps.Core.UpdateTicket(bg, e.Deps.Actor.ID, tk.ID, core.TicketInput{Title: "Original", StatusID: tk.StatusID, Body: "Their **text**, see VAQ-2."}); err != nil {
+		t.Fatal(err)
+	}
+	r := fields(t, e, e.Client(), "VAQ-1", url.Values{"body": {"My draft."}, "version": {"1"}})
+	desc := r.Body[strings.Index(r.Body, `id="ticket-desc"`):]
+	desc = desc[:strings.Index(desc, `id="ticket-head"`)]
+	contains(t, desc, "This ticket changed since you opened it.", "My draft.</textarea>")
+	i := strings.Index(desc, "<details data-desc-current")
+	if i < 0 {
+		t.Fatalf("no folded current description: %s", desc)
+	}
+	fold := desc[i:]
+	fold = fold[:strings.Index(fold, "</details>")]
+	contains(t, fold, "Current description</summary>", "Their <strong>text</strong>", `<a href="/t/VAQ-2" title="VAQ-2 · Second" rel="nofollow">VAQ-2</a>`)
+	// A save that goes through, and an editor opened afresh, fold nothing.
+	r = fields(t, e, e.Client(), "VAQ-1", url.Values{"body": {"My draft."}, "version": {"2"}})
+	lacks(t, r.Body, "data-desc-current")
+	lacks(t, e.Client().Get("/t/VAQ-1?edit=description").Body, "data-desc-current")
+}

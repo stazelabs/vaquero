@@ -84,8 +84,10 @@ Every field is changed in place on the ticket's page; there is no edit form.
 - **Parent:** click the chip and type a key, or a number for a ticket of the same project; Vaquero suggests this project's tickets as you type. Enter saves, Escape closes the box and puts back what it held. Remove parent clears it.
 - **Tags:** type one or more names, separated by commas, and press Enter to add them; a name the project already has keeps its spelling, so `UI` adds `ui`. The × on a tag removes it.
 - **Title:** click it, or press Enter on it, to change it. Enter saves, Escape puts it back.
-- **Description:** Edit, in the Description tab, opens the text with Save description and Cancel. Paste or drop files into it to attach them.
-- **Comments:** Edit under your own comment opens it in place.
+- **Description:** click the text, or Edit, in the Description tab, to open it with Save description and Cancel; the cursor goes where you clicked. A ticket with no description shows Add a description instead. Paste or drop files into it to attach them. A click on a link, an image or a task box does what it always did, and selecting text to copy it opens nothing.
+- **Comments:** click the text of your own comment, or Edit under it, to change it in place. Other people's and agents' comments open nothing.
+
+In an open box, `⌘Enter` (`Ctrl+Enter` on Linux) saves, and Escape or Cancel closes it; when you changed the text, Vaquero first asks "Discard your changes?", and Cancel there keeps your text.
 
 From the keyboard, `s`, `p`, `a`, `m` and `l` open the Status, Priority, Assignee, Milestone and Tags menus, and `e` opens the description (see [Keyboard shortcuts](/help/keyboard-shortcuts)). Each save carries the version the page read, so a change someone else made meanwhile is never overwritten: see [Editing and conflicts](/help/editing-and-conflicts). When someone else has claimed the ticket, the Assignee chip says until when, and a save still goes through with a note saying who holds it.
 

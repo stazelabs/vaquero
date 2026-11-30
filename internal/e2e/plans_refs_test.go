@@ -22,7 +22,7 @@ func TestE2EPlanAndReferencesWritten(t *testing.T) {
 
 	p.click(`[role="tab"][data-tab="plan"]`)
 	p.click(`[data-plan-edit]`)
-	p.until(`document.activeElement && document.activeElement.matches("#plan [data-plan-form] textarea")`)
+	p.until(p.boxFocused("#plan [data-plan-form] textarea"))
 	p.typeInto(`#plan textarea`, "Step one.")
 	n := p.srv.requests("GET /t/PLN-1")
 	p.click(`[data-plan-form] button[type="submit"]`)

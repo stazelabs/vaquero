@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -24,7 +25,7 @@ import (
 	"github.com/stazelabs/vaquero/internal/idgen"
 )
 
-// movedFrom is an instance whose two seeded attachments (and a preview of
+// movedFrom is an instance whose three seeded attachments (and a preview of
 // the first) are in backend, the server stopped, with VQ_BLOB_STORE set
 // to nothing so each test names its target.
 func movedFrom(t *testing.T, backend string) (dataDir string, want map[string]string) {
@@ -37,7 +38,7 @@ func movedFrom(t *testing.T, backend string) (dataDir string, want map[string]st
 	t.Setenv("VQ_BLOB_STORE", "")
 	t.Setenv("VQ_BLOB_DIR", "")
 	want = attachmentBytes(t, dataDir, backendStore(t, dataDir, backend, ""))
-	if len(want) != 2 {
+	if len(want) != 3 {
 		t.Fatalf("seeded %d attachments", len(want))
 	}
 	instance := readSetting(t, dataDir, "instance_id")
@@ -188,7 +189,7 @@ func TestMoveSQLiteToDirHandsOffToServe(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("%d %q %q", code, out, e)
 	}
-	if !strings.Contains(out, "Moved 2 attachments to dir") || !strings.Contains(out, "VQ_BLOB_STORE=dir") {
+	if !strings.Contains(out, "Moved 3 attachments to dir") || !strings.Contains(out, "VQ_BLOB_STORE=dir") {
 		t.Fatalf("%q", out)
 	}
 	dir := backendStore(t, dataDir, "dir", "")
@@ -697,7 +698,7 @@ func TestMoveJSON(t *testing.T) {
 	movedFrom(t, "sqlite")
 	code, out, e := runCLI(t, "attachment", "move", "--to", "dir", "--json")
 	var res moveResult
-	if code != 0 || json.Unmarshal([]byte(out), &res) != nil || res.Moved != 2 || res.Copied != 2 || res.Backend != "dir" {
+	if code != 0 || json.Unmarshal([]byte(out), &res) != nil || res.Moved != 3 || res.Copied != 3 || res.Backend != "dir" {
 		t.Fatalf("%d %q %q", code, out, e)
 	}
 }
@@ -718,7 +719,7 @@ func TestMoveDeleteFailureAfterTheSwitch(t *testing.T) {
 		return s
 	})
 	code, _, e := runCLI(t, "attachment", "move", "--to", "dir", "--delete-old")
-	if code != 1 || !strings.Contains(e, "Moved 2 attachments to dir, but the old copies in sqlite couldn't all be deleted (read-only)") {
+	if code != 1 || !strings.Contains(e, "Moved 3 attachments to dir, but the old copies in sqlite couldn't all be deleted (read-only)") {
 		t.Fatalf("%d %q", code, e)
 	}
 	if s := readSetting(t, dataDir, "blob_store"); s != "dir" || !movePending(dataDir) {
@@ -769,7 +770,7 @@ func TestMoveSnapshotsBeforeTheSwitch(t *testing.T) {
 	db.QueryRow(`SELECT value FROM settings WHERE key = 'blob_store'`).Scan(&store)
 	db.QueryRow(`SELECT count(*) FROM blobs WHERE key LIKE 'attachments/%'`).Scan(&blobsIn)
 	db.Close()
-	if store != "sqlite" || blobsIn != 2 {
+	if store != "sqlite" || blobsIn != 3 {
 		t.Fatalf("the snapshot records %q with %d files", store, blobsIn)
 	}
 	if code, out, _ := runCLI(t, "backup", "list"); code != 0 || !strings.Contains(out, filepath.Base(snaps[0])) {
@@ -818,7 +819,7 @@ func TestMoveSnapshotFailureSwitchesNothing(t *testing.T) {
 		t.Fatalf("the old storage must still boot: %v", err)
 	}
 	moveSnapshot = saved
-	if code, out, e := runCLI(t, "attachment", "move", "--to", "dir", "--delete-old"); code != 0 || !strings.Contains(out, "2 copied by an earlier run") {
+	if code, out, e := runCLI(t, "attachment", "move", "--to", "dir", "--delete-old"); code != 0 || !strings.Contains(out, "3 copied by an earlier run") {
 		t.Fatalf("%d %q %q", code, out, e)
 	}
 }
@@ -1054,5 +1055,49 @@ func TestMoveNamesAProbeLeftBehind(t *testing.T) {
 			!strings.Contains(err.Error(), "by hand") {
 			t.Fatalf("%s: %v", c.name, err)
 		}
+	}
+}
+
+// VAQ-6: a draft's pending file moves with the rest: copied, checked and
+// switched, and --delete-old removes its old copy.
+func TestAttachmentsMoveCarriesPending(t *testing.T) {
+	dataDir, want := movedFrom(t, "dir")
+	instance := readSetting(t, dataDir, "instance_id")
+	id := idgen.New()
+	key := blobs.AttachmentKey(instance, id)
+	if err := backendStore(t, dataDir, "dir", "").Put(t.Context(), key, strings.NewReader("pasted"), 6, "image/png"); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(dataDir, "vaquero.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO pending_attachments (id, draft_id, project_id, uploaded_by, name, content_type, size, blob_key, created_at)
+		SELECT ?, ?, (SELECT id FROM projects ORDER BY id LIMIT 1), (SELECT id FROM actors ORDER BY id LIMIT 1), 'pasted.png', 'image/png', 6, ?, '2026-11-25T12:00:00.000Z'`,
+		id, idgen.New(), key); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	code, out, e := runCLI(t, "attachment", "move", "--to", "sqlite", "--delete-old")
+	if code != 0 {
+		t.Fatalf("%d %q %q", code, out, e)
+	}
+	if n := len(want) + 1; !strings.Contains(out, "Moved "+strconv.Itoa(n)+" attachments to sqlite") {
+		t.Fatalf("%q", out)
+	}
+	rc, _, err := backendStore(t, dataDir, "sqlite", "").Get(t.Context(), key)
+	if err != nil {
+		t.Fatalf("the pending file wasn't copied: %v", err)
+	}
+	b, _ := io.ReadAll(rc)
+	rc.Close()
+	if string(b) != "pasted" {
+		t.Fatalf("copied %q", b)
+	}
+	if n := dirObjects(t, filepath.Join(dataDir, "attachments")); n != 0 {
+		t.Fatalf("%d objects left in the directory", n)
+	}
+	if s := readSetting(t, dataDir, "blob_store"); s != "sqlite" {
+		t.Fatalf("blob_store %q", s)
 	}
 }

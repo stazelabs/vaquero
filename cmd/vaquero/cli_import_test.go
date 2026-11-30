@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -162,7 +163,7 @@ func TestRoundTrip(t *testing.T) {
 			if code != 0 {
 				t.Fatalf("%d %q", code, e)
 			}
-			if want := "Imported 2 projects, 9 tickets and 2 attachments into " + backend + importTail; out != want {
+			if want := "Imported 2 projects, 10 tickets and 3 attachments into " + backend + importTail; out != want {
 				t.Fatalf("got %q, want %q", out, want)
 			}
 			if left := importLeftovers(t, dataDir); len(left) != 0 {
@@ -197,7 +198,7 @@ func TestRoundTrip(t *testing.T) {
 				if store, err = blobs.NewDir(root); err != nil {
 					t.Fatal(err)
 				}
-				if n := dirObjects(t, filepath.Join(root, "attachments", instance)); n != 2 {
+				if n := dirObjects(t, filepath.Join(root, "attachments", instance)); n != 3 {
 					t.Fatalf("%d objects in the dir store", n)
 				}
 				var inDB int
@@ -694,8 +695,8 @@ func TestImportCleansUpAKilledImport(t *testing.T) {
 	if n := dirObjects(t, filepath.Join(root, "attachments", killed)); n != 0 {
 		t.Fatalf("%d objects left", n)
 	}
-	if n := dirObjects(t, root); n != 2 {
-		t.Fatalf("%d objects in the store, want the import's 2", n)
+	if n := dirObjects(t, root); n != 3 {
+		t.Fatalf("%d objects in the store, want the import's 3", n)
 	}
 	if left := importLeftovers(t, dataDir); len(left) != 0 {
 		t.Fatalf("left %v", left)
@@ -768,7 +769,7 @@ func TestImportRecordsPendingBeforeItsPuts(t *testing.T) {
 	if code, _, e := runCLI(t, "import", file); code != 0 {
 		t.Fatal(e)
 	}
-	if len(check.named) != 2 || !check.named[0] || !check.named[1] {
+	if len(check.named) != 3 || slices.Contains(check.named, false) {
 		t.Fatalf("pending named the instance at the puts: %v", check.named)
 	}
 	if left := importLeftovers(t, dataDir); len(left) != 0 {

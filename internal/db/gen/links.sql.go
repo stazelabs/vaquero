@@ -316,3 +316,59 @@ func (q *Queries) ListLinksTo(ctx context.Context, toID string) ([]ListLinksToRo
 	}
 	return items, nil
 }
+
+const listOldKeyTargets = `-- name: ListOldKeyTargets :many
+SELECT t.number, t.title, p.key AS project_key,
+       CAST(CAST(o.number AS TEXT) = CAST(?1 AS TEXT) AS BOOLEAN) AS exact
+FROM ticket_old_keys o
+JOIN tickets t ON t.id = o.ticket_id
+JOIN projects p ON p.id = t.project_id
+WHERE o.project_id = ?2
+  AND substr(CAST(o.number AS TEXT), 1, length(CAST(?3 AS TEXT))) = ?3
+ORDER BY exact DESC, o.number DESC
+LIMIT 8
+`
+
+type ListOldKeyTargetsParams struct {
+	Exact     string
+	ProjectID string
+	NumPrefix string
+}
+
+type ListOldKeyTargetsRow struct {
+	Number     int64
+	Title      string
+	ProjectKey string
+	Exact      bool
+}
+
+// Tickets that once had a number starting with num_prefix in this project,
+// before they moved away (VAQ-18): the editor's suggestions answer them
+// under the key they have now. exact is the typed number itself.
+func (q *Queries) ListOldKeyTargets(ctx context.Context, arg ListOldKeyTargetsParams) ([]ListOldKeyTargetsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOldKeyTargets, arg.Exact, arg.ProjectID, arg.NumPrefix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOldKeyTargetsRow{}
+	for rows.Next() {
+		var i ListOldKeyTargetsRow
+		if err := rows.Scan(
+			&i.Number,
+			&i.Title,
+			&i.ProjectKey,
+			&i.Exact,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

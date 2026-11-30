@@ -36,6 +36,7 @@ type upload struct {
 // may be larger, icons and avatars (VAQ-149) are smaller.
 var uploadRoutes = []upload{
 	{http.MethodPost, "/t/*/attachments", MaxUpload, "Files can be at most 10 MB.", false},
+	{http.MethodPost, "/p/*/drafts/*/attachments", MaxUpload, "Files can be at most 10 MB.", false},
 	{http.MethodPost, "/api/v1/tickets/*/attachments", MaxUpload, "Files can be at most 10 MB.", false},
 	{http.MethodPost, "/p/*/icon", MaxIconUpload, IconTooLargeMessage, true},
 	{http.MethodPut, "/api/v1/projects/*/icon", MaxIconUpload, IconTooLargeMessage, false},

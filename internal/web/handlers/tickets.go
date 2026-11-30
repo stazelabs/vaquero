@@ -19,6 +19,7 @@ import (
 	"github.com/stazelabs/vaquero/internal/board"
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/db/gen"
+	"github.com/stazelabs/vaquero/internal/idgen"
 	"github.com/stazelabs/vaquero/internal/markdown"
 	"github.com/stazelabs/vaquero/internal/readiness"
 	"github.com/stazelabs/vaquero/internal/timefmt"
@@ -130,10 +131,11 @@ func readTicketForm(r *http.Request, d Deps, p gen.Project, f *templates.TicketF
 	f.AssigneeID, f.MilestoneID = r.PostFormValue("assignee"), r.PostFormValue("milestone")
 	f.Parent, f.Tags = strings.TrimSpace(r.PostFormValue("parent")), r.PostFormValue("tags")
 	f.Tier, f.Model = r.PostFormValue("tier"), r.PostFormValue("model")
+	f.Draft = draftID(r.PostFormValue("draft"))
 	in := core.TicketInput{
 		Title: f.Title, Body: f.Body, StatusID: f.StatusID,
 		AssigneeID: f.AssigneeID, MilestoneID: f.MilestoneID, Tags: splitTags(f.Tags),
-		Tier: f.Tier, Model: f.Model,
+		Tier: f.Tier, Model: f.Model, DraftID: f.Draft,
 	}
 	errs := map[string]string{}
 	if f.Priority != "" {
@@ -156,6 +158,16 @@ func readTicketForm(r *http.Request, d Deps, p gen.Project, f *templates.TicketF
 	return in, errs
 }
 
+// draftID is the draft a create form posted when it is a draft id, else a
+// new one (VAQ-6, AD-R13): a refused create keeps the draft, so a retry
+// claims the files already uploaded.
+func draftID(posted string) string {
+	if idgen.Valid(posted) {
+		return posted
+	}
+	return idgen.New()
+}
+
 // formPage renders the ticket form with status.
 func formPage(w http.ResponseWriter, r *http.Request, d Deps, p gen.Project, f templates.TicketForm, keepMilestone string, status int) {
 	templates.LoadEventSeq(r.Context()) // before the page data is read
@@ -173,7 +185,7 @@ func TicketNew(d Deps) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		f := templates.TicketForm{Project: p, Priority: "0", Parent: r.URL.Query().Get("parent"),
+		f := templates.TicketForm{Project: p, Draft: idgen.New(), Priority: "0", Parent: r.URL.Query().Get("parent"),
 			Title: units.Clip(r.URL.Query().Get("title"), 200)}
 		if k, ok := core.ParseTicketKey(f.Parent); ok {
 			f.Parent = k.String()
@@ -342,7 +354,7 @@ func ticketView(r *http.Request, d Deps, t gen.Ticket, p gen.Project) (templates
 	for _, a := range atts {
 		at, _ := timefmt.Parse(a.CreatedAt)
 		v.Attachments = append(v.Attachments, templates.AttachmentRow{
-			ID: a.ID, Name: a.Name, URL: attachmentURL(gen.Attachment{ID: a.ID, Name: a.Name}), Size: units.SizeWords(a.Size),
+			ID: a.ID, Name: a.Name, URL: attachmentURL(gen.Attachment{ID: a.ID, Name: a.Name}), Size: units.SizeWords(a.Size), Bytes: a.Size,
 			By: a.UploaderName, Ago: timefmt.Ago(at, now, nil), CanDelete: core.CanDeleteAttachment(d.Actor, gen.Attachment{UploadedBy: a.UploadedBy}),
 			Image: api.IsInlineType(a.ContentType), Thumb: thumbURL(a.ID),
 		})

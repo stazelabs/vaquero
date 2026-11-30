@@ -43,6 +43,26 @@ func TestCSPNonceMatchesContext(t *testing.T) {
 	}
 }
 
+// Style elements may carry the request's nonce (CodeMirror injects one,
+// AD-R4); the nonce is script-src's own, 'unsafe-inline' appears nowhere and
+// the rest of the policy is unchanged.
+func TestCSPStyleNonce(t *testing.T) {
+	var nonce string
+	h := CSP(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { nonce = templ.GetNonce(r.Context()) }))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+	csp := rec.Header().Get("Content-Security-Policy")
+	want := "default-src 'self'; script-src 'self' 'nonce-" + nonce + "'; style-src 'self' 'nonce-" + nonce + "'; " +
+		"img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; " +
+		"base-uri 'none'; object-src 'none'"
+	if csp != want {
+		t.Fatalf("CSP\n got %q\nwant %q", csp, want)
+	}
+	if strings.Contains(csp, "unsafe-inline") {
+		t.Fatalf("CSP must not contain 'unsafe-inline': %q", csp)
+	}
+}
+
 func TestSecurityHeaders(t *testing.T) {
 	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})
 	rec := httptest.NewRecorder()

@@ -30,6 +30,21 @@ type component struct {
 // vendor directory (some Go installs omit $GOROOT/LICENSE), which also keeps
 // the output the same on every machine.
 var bundled = []struct{ name, version, url, file string }{
+	// The editor bundle (vendor/editor.min.js): each npm package with code in
+	// it, at scripts/editor/package-lock.json's version, its licence written
+	// by scripts/editor/build.sh (TestEditorBundleListed holds the list).
+	{"@codemirror/autocomplete", "6.20.4", "https://www.npmjs.com/package/@codemirror/autocomplete", "codemirror/@codemirror/autocomplete.txt"},
+	{"@codemirror/commands", "6.11.1", "https://www.npmjs.com/package/@codemirror/commands", "codemirror/@codemirror/commands.txt"},
+	{"@codemirror/lang-markdown", "6.5.2", "https://www.npmjs.com/package/@codemirror/lang-markdown", "codemirror/@codemirror/lang-markdown.txt"},
+	{"@codemirror/language", "6.13.1", "https://www.npmjs.com/package/@codemirror/language", "codemirror/@codemirror/language.txt"},
+	{"@codemirror/state", "6.7.6", "https://www.npmjs.com/package/@codemirror/state", "codemirror/@codemirror/state.txt"},
+	{"@codemirror/view", "6.43.15", "https://www.npmjs.com/package/@codemirror/view", "codemirror/@codemirror/view.txt"},
+	{"@lezer/common", "1.5.5", "https://www.npmjs.com/package/@lezer/common", "codemirror/@lezer/common.txt"},
+	{"@lezer/highlight", "1.2.5", "https://www.npmjs.com/package/@lezer/highlight", "codemirror/@lezer/highlight.txt"},
+	{"@lezer/markdown", "1.8.1", "https://www.npmjs.com/package/@lezer/markdown", "codemirror/@lezer/markdown.txt"},
+	{"@marijn/find-cluster-break", "1.0.4", "https://www.npmjs.com/package/@marijn/find-cluster-break", "codemirror/@marijn/find-cluster-break.txt"},
+	{"style-mod", "4.1.4", "https://www.npmjs.com/package/style-mod", "codemirror/style-mod.txt"},
+	{"w3c-keyname", "2.2.8", "https://www.npmjs.com/package/w3c-keyname", "codemirror/w3c-keyname.txt"},
 	{"Go standard library", "", "https://go.dev", "go.txt"},
 	{"htmx", "2.0.4", "https://htmx.org", "htmx.txt"},
 	{"Lucide", "1.48.0", "https://lucide.dev", "lucide.txt"},

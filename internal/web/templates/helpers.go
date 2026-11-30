@@ -116,6 +116,10 @@ type InputProps struct {
 	// Markdown marks a TextArea whose text renders as Markdown (ticket
 	// descriptions and comments): a link to the article goes under it.
 	Markdown bool
+	// Draft and Project point a MarkdownEditor's uploads at a create
+	// form's draft (AD-R16): both set, its files go to
+	// /p/{Project}/drafts/{Draft}/attachments.
+	Draft, Project string
 }
 
 func (p InputProps) id() string {
@@ -151,6 +155,36 @@ func (p InputProps) attrs() templ.Attributes {
 		return templ.Attributes{}
 	}
 	return p.Attrs
+}
+
+// editorAttrs are a MarkdownEditor's own attributes (AD-R5): its height,
+// its label's id, and the draft upload and suggestion addresses when set.
+// A box's ticket upload address comes in p.Attrs (attachAttrs).
+func editorAttrs(p InputProps) templ.Attributes {
+	a := templ.Attributes{"data-rows": p.rows()}
+	if p.Label != "" {
+		a["aria-labelledby"] = p.id() + "-label"
+	}
+	if p.Draft != "" && p.Project != "" {
+		a["data-attach-url"] = "/p/" + p.Project + "/drafts/" + p.Draft + "/attachments"
+		a["data-max-bytes"] = strconv.Itoa(core.MaxAttachment)
+	}
+	// Every body box offers tickets as a key is typed (AD-R9), with the
+	// page's project first.
+	u := "/suggest/tickets"
+	if p.Project != "" {
+		u += "?project=" + url.QueryEscape(p.Project)
+	}
+	a["data-suggest-url"] = u
+	return a
+}
+
+// keyProject is the project key of a ticket key: "VAQ" of "VAQ-12".
+func keyProject(key string) string {
+	if i := strings.LastIndex(key, "-"); i > 0 {
+		return key[:i]
+	}
+	return ""
 }
 
 // linkTargetAttrs make the link box ask for suggestions as you type.
@@ -223,6 +257,8 @@ var shortcuts = [][2]string{
 	{"x", "On a list, select or unselect the focused row"},
 	{"Shift+click", "On a list, select the rows from the last one you picked"},
 	{"s p a m l", "With rows selected, open the bulk bar's Status, Priority, Assignee, Milestone and Tags menus"},
+	{"⌘Enter / Ctrl+Enter", "In a text box, save"},
+	{"esc / Tab", "In a text box, cancel (asking if you changed it) or leave it"},
 	{"?", "This list"},
 	{"esc", "Close; on a list, clear the selection"},
 }

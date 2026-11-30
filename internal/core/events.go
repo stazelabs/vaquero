@@ -13,7 +13,9 @@ import (
 // Event kinds. Payloads, all JSON objects:
 //
 //   - project.created: {"key", "name"}. milestone.created: {"name"}.
-//     status.created: {"name", "category"}. ticket.created: {"title"}.
+//     status.created: {"name", "category"}. ticket.created:
+//     TicketCreatedPayload ({"title", "attachments"?}), attachments the
+//     draft's files the creation attached ([{"id", "name"}], VAQ-6).
 //   - *.updated: {"changes": {field: {"from", "to"}}}, only changed fields;
 //     ticket tags are sorted name lists. milestone.updated also carries
 //     {"name"}; a project key change is project.updated with a "key" change.
@@ -98,7 +100,10 @@ import (
 // otherwise fill the history): Heartbeat, which only extends a lease, and
 // TouchSession, which only says a session is alive and what it waits on
 // or does. ExpireClaims and ExpireSessions write one event per claim or
-// session they end.
+// session they end. The pending attachments' writes (AddPendingAttachment,
+// MoveDraft, DeleteStalePending, VAQ-6) write none either, by the owner's ruling: a
+// draft's file is not tracker history until CreateTicket attaches it, and
+// that creation's ticket.created names it.
 const (
 	EvProjectCreated    = "project.created"
 	EvProjectUpdated    = "project.updated"
@@ -158,6 +163,21 @@ const (
 	EvViewUpdated       = "view.updated"
 	EvViewDeleted       = "view.deleted"
 )
+
+// AttachmentRef names an attachment in an event payload.
+type AttachmentRef struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// TicketCreatedPayload is a ticket.created event's payload. Attachments
+// lists the draft's files the creation attached (VAQ-6, AD-R12) and is
+// left out when there are none, so a ticket created without them writes
+// {"title"} as before.
+type TicketCreatedPayload struct {
+	Title       string          `json:"title"`
+	Attachments []AttachmentRef `json:"attachments,omitempty"`
+}
 
 // AuditPayload is an audit.recorded event's payload.
 type AuditPayload struct {

@@ -167,6 +167,18 @@ type Milestone struct {
 	ClosedAt    sql.NullString
 }
 
+type PendingAttachment struct {
+	ID          string
+	DraftID     string
+	ProjectID   string
+	UploadedBy  string
+	Name        string
+	ContentType string
+	Size        int64
+	BlobKey     string
+	CreatedAt   string
+}
+
 type Plan struct {
 	ID        string
 	TicketID  string

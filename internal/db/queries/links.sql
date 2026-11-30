@@ -62,3 +62,17 @@ WHERE t.id <> sqlc.arg(self_id)
   AND instr(lower(t.title), lower(CAST(sqlc.arg(title) AS TEXT))) > 0
 ORDER BY home DESC, exact DESC, t.number DESC
 LIMIT 10;
+
+-- name: ListOldKeyTargets :many
+-- Tickets that once had a number starting with num_prefix in this project,
+-- before they moved away (VAQ-18): the editor's suggestions answer them
+-- under the key they have now. exact is the typed number itself.
+SELECT t.number, t.title, p.key AS project_key,
+       CAST(CAST(o.number AS TEXT) = CAST(sqlc.arg(exact) AS TEXT) AS BOOLEAN) AS exact
+FROM ticket_old_keys o
+JOIN tickets t ON t.id = o.ticket_id
+JOIN projects p ON p.id = t.project_id
+WHERE o.project_id = sqlc.arg(project_id)
+  AND substr(CAST(o.number AS TEXT), 1, length(CAST(sqlc.arg(num_prefix) AS TEXT))) = sqlc.arg(num_prefix)
+ORDER BY exact DESC, o.number DESC
+LIMIT 8;

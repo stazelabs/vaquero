@@ -1,5 +1,7 @@
 package templates
 
+import "github.com/stazelabs/vaquero/internal/web/static"
+
 // TextInput is the one single-line field: a label, then the input with id
 // "f-" + Name (or ID), then its error message.
 templ TextInput(p InputProps) {
@@ -46,6 +48,43 @@ templ TextArea(p InputProps) {
 			class={ inputClass }
 			{ p.attrs()... }
 		>{ p.Value }</textarea>
+		@FieldError(p.id()+"-error", p.Error)
+		if p.Markdown {
+			@markdownHelp()
+		}
+	</div>
+}
+
+// MarkdownEditor is the one body box (VAQ-6): TextArea's markup, which is
+// the form value and the whole editor without JavaScript, plus data-editor
+// for app.js to mount CodeMirror over it. data-editor names the bundle, so
+// a box read into a page that didn't load it (quick create's description
+// over the board) can load it then. The template holds the file glyph the
+// editor's file chips draw.
+templ MarkdownEditor(p InputProps) {
+	{{ markEditor(ctx) }}
+	<div data-editor-box>
+		if p.Label != "" {
+			<label id={ p.id() + "-label" } for={ p.id() } class={ labelClass }>{ p.Label }</label>
+		}
+		<textarea
+			id={ p.id() }
+			name={ p.Name }
+			rows={ p.rows() }
+			placeholder={ p.Placeholder }
+			required?={ p.Required }
+			if p.Error != "" {
+				aria-invalid="true"
+				aria-describedby={ p.id() + "-error" }
+			}
+			class={ inputClass }
+			data-editor={ static.URL("vendor/editor.min.js") }
+			{ editorAttrs(p)... }
+			{ p.attrs()... }
+		>{ p.Value }</textarea>
+		<template data-editor-file>
+			@IconClass("file", "h-3.5 w-3.5 shrink-0")
+		</template>
 		@FieldError(p.id()+"-error", p.Error)
 		if p.Markdown {
 			@markdownHelp()

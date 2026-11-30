@@ -52,6 +52,15 @@ func QuickCreate(d Deps) http.HandlerFunc {
 			refuse(f, errs)
 			return
 		}
+		// A project switch after pasting: the draft's files follow the form.
+		// Only a form that posted a draft can have files waiting (the More
+		// fields carry one); without, the id is fresh and the move is skipped.
+		if r.PostFormValue("draft") != "" {
+			if err := d.Core.MoveDraft(r.Context(), d.Actor.ID, in.DraftID, p.ID); err != nil {
+				invalidOrError(w, r, d, err, func(fields map[string]string) { refuse(f, fields) })
+				return
+			}
+		}
 		t, err := d.Core.CreateTicket(r.Context(), d.Actor.ID, p.ID, in)
 		if err != nil {
 			invalidOrError(w, r, d, err, func(fields map[string]string) { refuse(f, fields) })
@@ -83,7 +92,7 @@ func QuickFields(d Deps) http.HandlerFunc {
 			return
 		}
 		q := r.URL.Query()
-		f := templates.TicketForm{Project: p, Body: q.Get("body"), Priority: q.Get("priority"), Tags: q.Get("tags"), Parent: q.Get("parent")}
+		f := templates.TicketForm{Project: p, Body: q.Get("body"), Priority: q.Get("priority"), Tags: q.Get("tags"), Parent: q.Get("parent"), Draft: draftID(q.Get("draft"))}
 		if err := formChoices(r.Context(), d, p, &f, ""); err != nil {
 			serverError(w, r, d, err)
 			return

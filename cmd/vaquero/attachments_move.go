@@ -462,7 +462,7 @@ func checkCurrentSchema(r *sql.DB) error {
 }
 
 // moveState reads the instance id, the storage the database records and
-// every attachment.
+// every attachment, pending ones (a draft's) included.
 func moveState(ctx context.Context, r *sql.DB, q *gen.Queries) (instance string, from movePlace, items []moveItem, err error) {
 	setting := func(key string) (string, error) {
 		s, err := q.GetSetting(ctx, key)
@@ -480,11 +480,17 @@ func moveState(ctx context.Context, r *sql.DB, q *gen.Queries) (instance string,
 	if from.Location, err = setting(settingBlobLocation); err != nil {
 		return
 	}
+	// A new-ticket draft's pending files (VAQ-6) move with the rest: their
+	// bytes are under the same prefix, which --delete-old empties.
 	rows, err := r.QueryContext(ctx, `SELECT a.id, a.blob_key, a.content_type, a.size, p.key || '-' || t.number
 		FROM attachments a
 		JOIN tickets t ON t.id = a.ticket_id
 		JOIN projects p ON p.id = t.project_id
-		ORDER BY a.id`)
+		UNION ALL
+		SELECT a.id, a.blob_key, a.content_type, a.size, 'a draft in ' || p.key
+		FROM pending_attachments a
+		JOIN projects p ON p.id = a.project_id
+		ORDER BY 1`)
 	if err != nil {
 		return
 	}

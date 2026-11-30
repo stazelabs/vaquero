@@ -47,7 +47,9 @@
 // projects keep their ids); an export from before them loads with none.
 //
 // Left out: api_tokens, mcp_calls, sessions (0017, run Y: agent sessions
-// are presence, not records), event_tickets (derived, rebuilt on load),
+// are presence, not records), pending_attachments (0023, VAQ-6: an unsaved
+// new-ticket draft's files, not records until a ticket claims them; their
+// bytes aren't exported either), event_tickets (derived, rebuilt on load),
 // blobs (its bytes are the attachments/ entries, whatever the backend), the
 // FTS tables, goose's table, and every settings row but those in
 // ExportedSettings (an allow-list; a key in neither ExportedSettings nor

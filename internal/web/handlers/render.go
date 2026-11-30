@@ -15,7 +15,7 @@ import (
 // render writes a page with status, attaching any queued toast. An htmx
 // request leaves the toast for the next full page.
 func render(w http.ResponseWriter, r *http.Request, d Deps, status int, c templ.Component) {
-	ctx := r.Context()
+	ctx := templates.WithEditorFlag(r.Context())
 	if r.Header.Get("HX-Request") != "true" {
 		if f, ok := flash.Pop(w, r); ok {
 			ctx = flash.WithCurrent(ctx, f)
