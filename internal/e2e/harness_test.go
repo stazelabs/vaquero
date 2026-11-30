@@ -300,9 +300,17 @@ func staleNode(err error) bool {
 		strings.Contains(s, "No node with given id found")
 }
 
-// typeInto focuses the field sel matches and types text, key by key.
+// typeInto focuses the field sel matches and types text, key by key. A
+// textarea under a mounted Markdown editor (VAQ-6) is typed into through
+// the editor: focused where its cursor is, or at the end when it hasn't
+// the focus, as a click below the text would.
 func (p *page) typeInto(sel, text string) {
 	p.t.Helper()
+	if p.mountedBox(sel) {
+		eval[bool](p, `(function () { var ta = document.querySelector(`+js(sel)+`); if (!ta.vqView.hasFocus) { window.vqFocusBox(ta); } return true; })()`)
+		p.key(text)
+		return
+	}
 	var err error
 	for range 5 { // a stale node is found again, as click does
 		if err = chromedp.Do(p.ctx, focus(sel)); err == nil || !staleNode(err) {
@@ -313,6 +321,20 @@ func (p *page) typeInto(sel, text string) {
 		p.t.Fatal(err)
 	}
 	p.key(text)
+}
+
+// mountedBox reports whether sel matches a textarea the Markdown editor is
+// mounted over.
+func (p *page) mountedBox(sel string) bool {
+	p.t.Helper()
+	return eval[bool](p, `(function () { var el = document.querySelector(`+js(sel)+`); return !!el && el.matches("textarea") && !!el.vqView; })()`)
+}
+
+// boxFocused is the condition that the body box sel (a textarea, maybe
+// under a mounted editor) has the focus: the textarea itself, or its
+// editor.
+func (p *page) boxFocused(sel string) string {
+	return `(function () { var a = document.activeElement; if (!a) { return false; } if (a.matches(` + js(sel) + `)) { return true; } var ed = a.closest(".cm-editor"); return !!ed && !!ed.vqBox && ed.vqBox.matches(` + js(sel) + `); })()`
 }
 
 // rect is an element's box in viewport pixels.

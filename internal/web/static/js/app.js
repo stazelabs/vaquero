@@ -1496,11 +1496,441 @@ document.addEventListener("change", function (ev) {
   document.body.addEventListener("htmx:afterSettle", tick);
 })();
 
+// The Markdown editor (VAQ-6): CodeMirror (window.vqCM, the vendored
+// bundle) mounted over every textarea[data-editor] (AD-R5). The textarea
+// stays the form field: hidden, its value set on every change (and an
+// input event sent), its defaultValue never touched, so vqEditing and the
+// busy rule see typed text. Without the bundle the textarea is the box.
+// The text is never changed: Enter inserts a bare line break (no indent
+// copied, no trailing space removed), and nothing re-bullets or renumbers.
+// A line holding only an attachment's image shows the image, and one
+// holding only a link to an attachment a file chip, while the cursor is
+// off it (AD-R7). Uploads hold their place with "Uploading {name}…", a
+// widget that maps through edits, never text (AD-R8); a form with an
+// upload still running doesn't submit. Cmd/Ctrl+Enter submits, Escape
+// cancels through the box's Cancel or leaves the box, Tab leaves it
+// (AD-R11). window.vqFocusBox(textarea, at) focuses a body box: the
+// editor when mounted (textarea.vqView), else the textarea.
+(function () {
+  var LINE = /^\s*(!?)\[((?:\\.|[^\\\]])*)\]\((\/attachments\/([0-9A-Za-z]{26})\/[^\s)]+)\)\s*$/;
+  var CODE = /Code|HTML|Comment/;
+  var sizes = {}; // attachment id → bytes, from this page's uploads
+  var holdSeq = 0;
+  var parts = null; // the pieces every editor shares, made once
+  var waiting = [];
+  var loading = false;
+
+  function nonce() {
+    var s = document.querySelector("script[nonce]");
+    return s ? s.nonce : "";
+  }
+  // withLib runs fn once the bundle is there, loading it (src, the box's
+  // data-editor) when the page didn't: a box read into a page without one.
+  function withLib(src, fn) {
+    if (window.vqCM) {
+      fn();
+      return;
+    }
+    waiting.push(fn);
+    if (loading || !src) {
+      return;
+    }
+    loading = true;
+    var tag = document.createElement("script");
+    tag.src = src;
+    tag.nonce = nonce();
+    tag.addEventListener("load", function () {
+      var w = waiting;
+      waiting = [];
+      w.forEach(function (f) { f(); });
+    });
+    document.head.appendChild(tag);
+  }
+
+  function sizeWords(n) {
+    if (n >= 1073741824) { return (n / 1073741824).toFixed(1) + " GB"; }
+    if (n >= 1048576) { return (n / 1048576).toFixed(1) + " MB"; }
+    return Math.ceil(n / 1024) + " KB";
+  }
+  function sizeOf(id) {
+    if (sizes[id] !== undefined) {
+      return sizes[id];
+    }
+    var row = document.querySelector('#attachments [data-attachment-id="' + id + '"]');
+    var n = row ? parseInt(row.getAttribute("data-size") || "", 10) : NaN;
+    return isNaN(n) ? -1 : n;
+  }
+
+  function shared() {
+    if (parts) {
+      return parts;
+    }
+    var CM = window.vqCM;
+    var addHold = CM.StateEffect.define();
+    var dropHold = CM.StateEffect.define();
+    var Hold = CM.widget({
+      toDOM: function () {
+        var s = document.createElement("span");
+        s.className = "vq-editor-uploading";
+        s.textContent = "Uploading " + this.name + "…";
+        return s;
+      },
+      eq: function (o) { return o.id === this.id; }
+    });
+    var holds = CM.StateField.define({
+      create: function () { return CM.Decoration.none; },
+      update: function (set, tr) {
+        set = set.map(tr.changes);
+        tr.effects.forEach(function (e) {
+          if (e.is(addHold)) {
+            var d = CM.Decoration.widget({ widget: new Hold({ id: e.value.id, name: e.value.name }), side: -1, hold: e.value.id });
+            set = set.update({ add: [d.range(e.value.pos)] });
+          } else if (e.is(dropHold)) {
+            set = set.update({ filter: function (f, t, v) { return v.spec.hold !== e.value; } });
+          }
+        });
+        return set;
+      },
+      provide: function (f) { return CM.EditorView.decorations.from(f); }
+    });
+    var Img = CM.widget({
+      toDOM: function (view) {
+        var img = document.createElement("img");
+        img.className = "vq-editor-img";
+        img.loading = "lazy";
+        img.alt = this.alt;
+        img.src = this.src;
+        img.addEventListener("load", function () { view.requestMeasure(); });
+        return img;
+      },
+      eq: function (o) { return o.src === this.src && o.alt === this.alt; },
+      ignoreEvent: function () { return false; } // a click puts the cursor there, showing the Markdown
+    });
+    var Chip = CM.widget({
+      toDOM: function (view) {
+        var s = document.createElement("span");
+        s.className = "vq-editor-chip";
+        var ta = view.dom.vqBox;
+        var glyph = ta && ta.parentNode.querySelector("template[data-editor-file]");
+        if (glyph) {
+          s.appendChild(glyph.content.cloneNode(true));
+        }
+        var name = document.createElement("span");
+        name.className = "vq-editor-chip-name";
+        name.textContent = this.name;
+        s.appendChild(name);
+        var n = sizeOf(this.id);
+        if (n >= 0) {
+          var size = document.createElement("span");
+          size.className = "vq-editor-chip-size";
+          size.textContent = sizeWords(n);
+          s.appendChild(size);
+        }
+        return s;
+      },
+      eq: function (o) { return o.id === this.id && o.name === this.name; },
+      ignoreEvent: function () { return false; }
+    });
+    function onLine(sel, line) {
+      return sel.ranges.some(function (r) { return r.from <= line.to && r.to >= line.from; });
+    }
+    // The line's one image or link, found in the syntax tree (never inside
+    // code), or null.
+    function inPlace(state, tree, line) {
+      var m = LINE.exec(line.text);
+      if (!m) {
+        return null;
+      }
+      var start = line.from + line.text.search(/\S/);
+      var end = line.from + line.text.lastIndexOf(")") + 1;
+      var want = m[1] ? "Image" : "Link";
+      var found = false;
+      for (var n = tree.resolveInner(start, 1); n; n = n.parent) {
+        if (CODE.test(n.name)) {
+          return null;
+        }
+        if (n.name === want && n.from === start && n.to === end) {
+          found = true;
+        }
+      }
+      if (!found) {
+        return null;
+      }
+      var label = m[2].replace(/\\(.)/g, "$1");
+      return m[1] ? new Img({ src: m[3], alt: label }) : new Chip({ id: m[4], name: label });
+    }
+    function build(view) {
+      var st = view.state;
+      var tree = CM.syntaxTree(st);
+      var out = [];
+      var last = -1;
+      view.visibleRanges.forEach(function (r) {
+        for (var pos = r.from; pos <= r.to;) {
+          var line = st.doc.lineAt(pos);
+          pos = line.to + 1;
+          if (line.number <= last) {
+            continue;
+          }
+          last = line.number;
+          if (view.hasFocus && onLine(st.selection, line)) {
+            continue;
+          }
+          var w = inPlace(st, tree, line);
+          if (w) {
+            out.push(CM.Decoration.replace({ widget: w }).range(line.from, line.to));
+          }
+        }
+      });
+      return CM.Decoration.set(out, true);
+    }
+    var inPlacePlugin = CM.ViewPlugin.define(function (view) {
+      return {
+        decorations: build(view),
+        update: function (u) {
+          if (u.docChanged || u.viewportChanged || u.selectionSet || u.focusChanged || CM.syntaxTree(u.startState) !== CM.syntaxTree(u.state)) {
+            this.decorations = build(u.view);
+          }
+        }
+      };
+    }, { decorations: function (v) { return v.decorations; } });
+    // Enter is a bare line break: CodeMirror's own copies the line's indent
+    // and drops trailing white space, which would change the text.
+    function newline(view) {
+      view.dispatch(view.state.replaceSelection("\n"), { scrollIntoView: true, userEvent: "input" });
+      return true;
+    }
+    parts = { CM: CM, addHold: addHold, dropHold: dropHold, holds: holds, inPlace: inPlacePlugin, newline: newline };
+    return parts;
+  }
+
+  // The box's Cancel: the description's, the plan's or a comment edit's.
+  function cancelOf(ta) {
+    return ta.form ? ta.form.querySelector("[data-desc-cancel], [data-plan-cancel], [data-comment-cancel]") : null;
+  }
+
+  function mount(ta) {
+    if (ta.vqView || !ta.isConnected || !window.vqCM) {
+      return;
+    }
+    var P = shared();
+    var CM = P.CM;
+    var focused = document.activeElement === ta;
+    var attrs = { "aria-multiline": "true" };
+    ["aria-labelledby", "aria-describedby", "aria-invalid", "aria-label"].forEach(function (a) {
+      if (ta.hasAttribute(a)) {
+        attrs[a] = ta.getAttribute(a);
+      }
+    });
+    var keys = [
+      CM.Prec.highest(CM.keymap.of([
+        { key: "Mod-Enter", run: function () {
+          if (ta.form) {
+            ta.form.requestSubmit();
+          }
+          return true;
+        } },
+        { key: "Escape", run: function (view) {
+          var cancel = cancelOf(ta);
+          if (cancel) {
+            cancel.click();
+            return true;
+          }
+          if (view.dom.closest("dialog")) {
+            return false; // the dialog closes itself on esc
+          }
+          view.contentDOM.blur();
+          return true;
+        } }
+      ])),
+      CM.Prec.high(CM.keymap.of([{ key: "Enter", run: P.newline }])),
+      CM.keymap.of(CM.historyKeymap),
+      CM.keymap.of(CM.defaultKeymap)
+    ];
+    var ext = [
+      CM.EditorView.cspNonce.of(nonce()),
+      CM.history(),
+      keys,
+      CM.markdownLanguage,
+      CM.syntaxHighlighting(CM.classHighlighter),
+      CM.EditorView.lineWrapping,
+      CM.EditorView.editorAttributes.of({ class: "vq-editor", "data-rows": ta.getAttribute("data-rows") || "4" }),
+      CM.EditorView.contentAttributes.of(attrs),
+      P.holds,
+      P.inPlace,
+      CM.EditorView.updateListener.of(function (u) {
+        if (u.docChanged) {
+          ta.value = u.state.doc.toString();
+          ta.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      })
+    ];
+    if (ta.placeholder) {
+      ext.push(CM.placeholder(ta.placeholder));
+    }
+    var view = new CM.EditorView({ doc: ta.value, extensions: ext });
+    ta.parentNode.insertBefore(view.dom, ta.nextSibling);
+    ta.hidden = true;
+    ta.vqView = view;
+    view.dom.vqBox = ta;
+    ta.vqUploads = 0;
+    // vqHold holds a file's place at the cursor, on a line of its own
+    // (AD-R8): put(markdown) swaps in the server's Markdown where the place
+    // is now, or at the end when the place was deleted; drop() removes it.
+    ta.vqHold = function (name) {
+      var v = ta.vqView;
+      if (!v) {
+        return null;
+      }
+      var id = ++holdSeq;
+      var st = v.state;
+      var pos = st.selection.main.head;
+      var tx = {};
+      if (pos > 0 && st.doc.sliceString(pos - 1, pos) !== "\n") {
+        tx.changes = { from: pos, insert: "\n" };
+        pos += 1;
+        tx.selection = { anchor: pos };
+      }
+      tx.effects = P.addHold.of({ id: id, pos: pos, name: name });
+      v.dispatch(tx);
+      ta.vqUploads += 1;
+      function finish(text, file) {
+        ta.vqUploads -= 1;
+        if (file && file.id && typeof file.size === "number") {
+          sizes[file.id] = file.size;
+        }
+        var w = ta.vqView;
+        if (!w) {
+          return;
+        }
+        var at = null;
+        w.state.field(P.holds).between(0, w.state.doc.length, function (from, to, d) {
+          if (d.spec.hold === id) {
+            at = from;
+            return false;
+          }
+        });
+        var done = { effects: P.dropHold.of(id) };
+        if (text) {
+          if (at === null) {
+            var doc = w.state.doc;
+            var lead = doc.length === 0 || doc.sliceString(doc.length - 1) === "\n" ? "" : "\n";
+            done.changes = { from: doc.length, insert: lead + text };
+          } else {
+            done.changes = { from: at, insert: text };
+            var sel = w.state.selection.main;
+            if (sel.empty && sel.head === at) {
+              done.selection = { anchor: at + text.length };
+            }
+          }
+        }
+        w.dispatch(done);
+      }
+      return {
+        put: function (markdown, file) { finish(markdown, file); },
+        drop: function () { finish("", null); }
+      };
+    };
+    if (focused) {
+      window.vqFocusBox(ta);
+    }
+  }
+
+  function mountIn(root) {
+    var list = [];
+    if (root.matches && root.matches("textarea[data-editor]")) {
+      list.push(root);
+    } else if (root.querySelectorAll) {
+      list = Array.prototype.slice.call(root.querySelectorAll("textarea[data-editor]"));
+    }
+    list.forEach(function (ta) {
+      if (!ta.vqView) {
+        withLib(ta.getAttribute("data-editor"), function () { mount(ta); });
+      }
+    });
+  }
+
+  window.vqFocusBox = function (ta, at) {
+    if (!ta) {
+      return;
+    }
+    if (!ta.vqView && ta.matches("textarea[data-editor]")) {
+      mount(ta);
+    }
+    var v = ta.vqView;
+    if (v) {
+      var n = v.state.doc.length;
+      var pos = typeof at === "number" ? Math.max(0, Math.min(at, n)) : n;
+      v.dispatch({ selection: { anchor: pos }, scrollIntoView: true });
+      v.focus();
+      return;
+    }
+    var p = typeof at === "number" ? at : ta.value.length;
+    ta.focus();
+    ta.setSelectionRange(p, p);
+  };
+
+  document.addEventListener("DOMContentLoaded", function () { mountIn(document); });
+  document.addEventListener("htmx:load", function (ev) { mountIn(ev.target); });
+  document.addEventListener("htmx:beforeCleanupElement", function (ev) {
+    var ta = ev.target;
+    if (ta.vqView) {
+      ta.vqView.destroy();
+      ta.vqView = null;
+    }
+  });
+  // A click on a box's label focuses its editor: the textarea it names is
+  // hidden.
+  document.addEventListener("click", function (ev) {
+    var label = ev.target.closest ? ev.target.closest("label[for]") : null;
+    var ta = label ? document.getElementById(label.htmlFor) : null;
+    if (ta && ta.vqView) {
+      ev.preventDefault();
+      window.vqFocusBox(ta);
+    }
+  });
+  // A form reset (quick create's, on close) resets the textarea; the
+  // editor follows once it has.
+  document.addEventListener("reset", function (ev) {
+    var form = ev.target;
+    setTimeout(function () {
+      form.querySelectorAll("textarea[data-editor]").forEach(function (ta) {
+        var v = ta.vqView;
+        if (v && v.state.doc.toString() !== ta.value) {
+          v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: ta.value } });
+        }
+      });
+    }, 0);
+  });
+  // A form with an upload still running in one of its boxes doesn't
+  // submit (the Save button, Cmd/Ctrl+Enter, a confirm's resubmit): the
+  // text would go without the file. Capture, so htmx never sees it.
+  document.addEventListener("submit", function (ev) {
+    var form = ev.target;
+    if (!form.querySelectorAll) {
+      return;
+    }
+    var boxes = form.querySelectorAll("textarea[data-editor]");
+    for (var i = 0; i < boxes.length; i++) {
+      if (boxes[i].vqUploads > 0) {
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        if (window.vqToast) {
+          window.vqToast("Wait for the upload to finish.");
+        }
+        return;
+      }
+    }
+  }, true);
+})();
+
 // Attachments: paste or drop files on a [data-attach-url] text box, or drop
 // or choose them on the well, and each is uploaded to that address. In a
 // text box the file's place is held by "Uploading {name}…" at the cursor,
 // then swapped for the Markdown the server answers with (or removed, and
-// the refusal shown as a toast). Handlers sit on the document so they
+// the refusal shown as a toast). In a mounted editor the place is the
+// editor's widget (textarea.vqHold, above), never text; its paste and drop
+// are taken in the capture phase, before CodeMirror's own (which would
+// read a dropped file in as text). Handlers sit on the document so they
 // survive the live refresh that replaces the attachments section.
 (function () {
   var uploadCount = 0;
@@ -1550,24 +1980,37 @@ document.addEventListener("change", function (ev) {
       toast("Files can be at most " + Math.round(max / 1048576) + " MB.");
       return Promise.resolve();
     }
+    var hold = box && box.vqView && box.vqHold ? box.vqHold(name) : null;
     uploadCount += 1;
     var placeholder = "Uploading " + name + " (" + uploadCount + ")…";
-    if (box) { insertAtCursor(box, placeholder); }
+    if (box && !hold) { insertAtCursor(box, placeholder); }
     var form = new FormData();
     form.append("file", file, name);
     return fetch(url, { method: "POST", body: form, credentials: "same-origin" })
       .then(function (res) {
         return res.json().catch(function () { return {}; }).then(function (body) {
           if (res.ok && body.markdown) {
-            if (box) { swapPlaceholder(box, placeholder, body.markdown); }
+            if (hold) {
+              hold.put(body.markdown, body);
+            } else if (box) {
+              swapPlaceholder(box, placeholder, body.markdown);
+            }
             return;
           }
-          if (box) { swapPlaceholder(box, placeholder, ""); }
+          if (hold) {
+            hold.drop();
+          } else if (box) {
+            swapPlaceholder(box, placeholder, "");
+          }
           toast((body.error && body.error.message) || "The upload failed. Try again.");
         });
       })
       .catch(function () {
-        if (box) { swapPlaceholder(box, placeholder, ""); }
+        if (hold) {
+          hold.drop();
+        } else if (box) {
+          swapPlaceholder(box, placeholder, "");
+        }
         toast("The upload failed. Try again.");
       });
   }
@@ -1588,6 +2031,37 @@ document.addEventListener("change", function (ev) {
   function wellOf(ev) {
     return ev.target.closest ? ev.target.closest("[data-attach-well]") : null;
   }
+
+  // The textarea of the mounted editor the event is in, when it takes
+  // uploads.
+  function editorOf(ev) {
+    var ed = ev.target.closest ? ev.target.closest(".cm-editor") : null;
+    var ta = ed && ed.vqBox;
+    return ta && ta.vqView && ta.hasAttribute("data-attach-url") ? ta : null;
+  }
+  document.addEventListener("paste", function (ev) {
+    var ta = editorOf(ev);
+    var files = ev.clipboardData && ev.clipboardData.files;
+    if (!ta || !files || files.length === 0 || (ev.clipboardData.getData("text/plain") || "").trim()) { return; }
+    ev.preventDefault();
+    ev.stopPropagation();
+    uploadAll(ta, files, ta);
+  }, true);
+  document.addEventListener("dragover", function (ev) {
+    if (editorOf(ev) && hasFiles(ev)) { ev.preventDefault(); }
+  }, true);
+  document.addEventListener("drop", function (ev) {
+    var ta = editorOf(ev);
+    if (!ta || !hasFiles(ev)) { return; }
+    ev.preventDefault();
+    ev.stopPropagation();
+    var v = ta.vqView;
+    var at = v.posAtCoords({ x: ev.clientX, y: ev.clientY });
+    if (at !== null) {
+      v.dispatch({ selection: { anchor: at } });
+    }
+    uploadAll(ta, ev.dataTransfer.files, ta);
+  }, true);
 
   document.addEventListener("paste", function (ev) {
     var box = boxOf(ev);
@@ -1777,7 +2251,7 @@ document.addEventListener("change", function (ev) {
       }
       var box = document.querySelector("#ticket-desc textarea");
       if (box) {
-        box.focus();
+        window.vqFocusBox(box);
         return true;
       }
       var edit = document.querySelector("[data-desc-edit]");
@@ -1980,19 +2454,17 @@ document.addEventListener("change", function (ev) {
     // An outerHTML swap's target is the element it replaced: read the
     // part that is in the page now.
     if (target.id === "ticket-desc") {
-      var box = document.querySelector("#ticket-desc textarea");
-      if (box) {
-        box.focus();
-        box.setSelectionRange(box.value.length, box.value.length);
-      }
+      window.vqFocusBox(document.querySelector("#ticket-desc textarea"));
       return;
     }
     if (target.id === "plan") {
-      var pbox = document.querySelector("#plan [data-plan-form] textarea");
-      if (pbox) {
-        pbox.focus();
-        pbox.setSelectionRange(pbox.value.length, pbox.value.length);
-      }
+      window.vqFocusBox(document.querySelector("#plan [data-plan-form] textarea"));
+      return;
+    }
+    // A comment's Edit reads its box in: the cursor goes there.
+    if (/^c-/.test(target.id)) {
+      var cbox = document.getElementById(target.id);
+      window.vqFocusBox(cbox && cbox.querySelector("form textarea[data-editor]"));
       return;
     }
     if (target.id !== "ticket-head" || !savedFrom) {

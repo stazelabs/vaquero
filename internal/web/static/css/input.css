@@ -131,6 +131,75 @@
   .prose-vq th, .prose-vq td { @apply border border-line px-2 py-1 text-left align-top; }
 }
 
+/* The Markdown editor (VAQ-6): CodeMirror over a body box, looking like
+   the textarea it replaces. CodeMirror's own base theme is injected as an
+   unlayered style element first in the head, so these rules are unlayered
+   too and name .vq-editor.cm-editor, which outweighs its selectors. No
+   colour comes from CodeMirror: the caret, the selection and the syntax
+   classes (classHighlighter's tok-*) are the theme's tokens. */
+.vq-editor.cm-editor {
+  @apply block w-full rounded-sm border border-line bg-paper text-sm text-ink;
+}
+.vq-editor.cm-editor.cm-focused {
+  @apply border-accent outline-none ring-2 ring-accent/30;
+}
+.vq-editor.cm-editor[aria-invalid="true"],
+.vq-editor.cm-editor:has(.cm-content[aria-invalid="true"]) {
+  @apply border-danger;
+}
+.vq-editor.cm-editor .cm-scroller {
+  font-family: var(--font-sans);
+  line-height: var(--text-sm--line-height);
+}
+.vq-editor.cm-editor .cm-content {
+  @apply px-2.5 py-1.5;
+  caret-color: var(--color-ink);
+}
+.vq-editor.cm-editor .cm-line {
+  padding: 0;
+}
+.vq-editor.cm-editor .cm-placeholder {
+  @apply text-muted;
+}
+.vq-editor.cm-editor .cm-content ::selection,
+.vq-editor.cm-editor .cm-content::selection {
+  background-color: --alpha(var(--color-accent) / 25%);
+}
+/* data-rows: the box's least height, as the textarea's rows; it grows
+   with its text. 0.75rem is the content's padding. */
+.vq-editor.cm-editor[data-rows="4"] .cm-content { min-height: calc(4lh + 0.75rem); }
+.vq-editor.cm-editor[data-rows="12"] .cm-content { min-height: calc(12lh + 0.75rem); }
+.vq-editor.cm-editor[data-rows="16"] .cm-content { min-height: calc(16lh + 0.75rem); }
+@media (max-width: 639.98px) {
+  .vq-editor.cm-editor .cm-scroller { font-size: 1rem; line-height: 1.5; }
+}
+/* An attachment's image in place (AD-R7): the box's width at most, and
+   480 px tall. */
+.vq-editor .vq-editor-img {
+  display: inline-block;
+  max-width: 100%;
+  max-height: 480px;
+  vertical-align: bottom;
+  @apply rounded-sm;
+}
+.vq-editor .vq-editor-chip {
+  @apply inline-flex max-w-full items-center gap-1.5 rounded-sm border border-line bg-paper-alt px-1.5 text-xs text-ink;
+}
+.vq-editor .vq-editor-chip-name { @apply min-w-0 truncate; }
+.vq-editor .vq-editor-chip-size { @apply shrink-0 text-muted; }
+.vq-editor .vq-editor-uploading { @apply text-muted italic; }
+.vq-editor .tok-heading { @apply font-semibold; }
+.vq-editor .tok-emphasis { @apply italic; }
+.vq-editor .tok-strong { @apply font-semibold; }
+.vq-editor .tok-strikethrough { @apply line-through; }
+.vq-editor .tok-link,
+.vq-editor .tok-url { @apply text-accent; }
+.vq-editor .tok-monospace { @apply font-mono text-[0.9em]; }
+.vq-editor .tok-meta,
+.vq-editor .tok-processingInstruction,
+.vq-editor .tok-comment { @apply text-muted; }
+.vq-editor .tok-quote { @apply text-ink/70; }
+
 /* Progress bars (milestones). Chrome and Safari on macOS ignore
    accent-color on <progress> and draw the system colour, so the bar drops
    its native look and takes the theme: the track in line, the value in

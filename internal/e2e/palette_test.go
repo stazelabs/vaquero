@@ -37,14 +37,14 @@ func TestE2EPalette(t *testing.T) {
 		p.goTo("/t/WEB-1")
 		box := `#comments textarea[name="body"]`
 		// Cmd+K works inside a comment box and types nothing there.
-		p.do(focus(box))
+		p.typeInto(box, "")
 		p.keyWith(kb.ModifierMeta, "k")
 		p.until(paletteOpen)
 		if v := eval[string](p, `document.querySelector(`+js(box)+`).value`); v != "" {
 			t.Fatalf("Cmd+K typed %q", v)
 		}
 		p.key(escape)
-		p.until(paletteShut + ` && document.activeElement.matches(` + js(box) + `)`)
+		p.until(paletteShut + ` && ` + p.boxFocused(box))
 		// A slash typed there is a slash.
 		p.key("/")
 		if eval[bool](p, paletteOpen) || eval[string](p, `document.querySelector(`+js(box)+`).value`) != "/" {

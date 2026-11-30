@@ -156,8 +156,8 @@ func TestE2EQuickCreateKeys(t *testing.T) {
 	env, _ := quickWorld(t)
 	p := open(t, env, 1280, 800)
 	p.goTo("/t/WEB-1")
-	p.typeInto("#ticket-talk #f-body", "c")
-	if got := eval[string](p, `document.querySelector("#ticket-talk #f-body").value`); got != "c" {
+	p.typeInto("#ticket-talk #comment-body", "c")
+	if got := eval[string](p, `document.querySelector("#ticket-talk #comment-body").value`); got != "c" {
 		t.Fatalf("comment box %q", got)
 	}
 	if eval[bool](p, createOpen) {

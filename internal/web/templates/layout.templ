@@ -43,6 +43,7 @@ templ WallShell(title string) {
 				{ children... }
 			</main>
 			@footer()
+			@editorScript()
 		</body>
 	</html>
 }
@@ -97,8 +98,18 @@ templ ShellWith(title string, bar templ.Component) {
 			<template id="vq-toast-ok-template">
 				@toastWith("vq-toast-ok", flash.Flash{Kind: flash.Success})
 			</template>
+			@editorScript()
 		</body>
 	</html>
+}
+
+// editorScript loads the editor bundle on a page that drew a
+// MarkdownEditor (AD-R6); app.js mounts it on DOMContentLoaded, which comes
+// after every deferred script.
+templ editorScript() {
+	if editorUsed(ctx) {
+		<script src={ static.URL("vendor/editor.min.js") } nonce={ templ.GetNonce(ctx) } defer></script>
+	}
 }
 
 // toast is the flash message: it fades after a few seconds (app.js) and its

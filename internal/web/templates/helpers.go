@@ -116,6 +116,13 @@ type InputProps struct {
 	// Markdown marks a TextArea whose text renders as Markdown (ticket
 	// descriptions and comments): a link to the article goes under it.
 	Markdown bool
+	// Draft and Project point a MarkdownEditor's uploads at a create
+	// form's draft (AD-R16): both set, its files go to
+	// /p/{Project}/drafts/{Draft}/attachments.
+	Draft, Project string
+	// Suggest makes a MarkdownEditor offer tickets as a key is typed
+	// (AD-R9), with Project's tickets first.
+	Suggest bool
 }
 
 func (p InputProps) id() string {
@@ -151,6 +158,28 @@ func (p InputProps) attrs() templ.Attributes {
 		return templ.Attributes{}
 	}
 	return p.Attrs
+}
+
+// editorAttrs are a MarkdownEditor's own attributes (AD-R5): its height,
+// its label's id, and the draft upload and suggestion addresses when set.
+// A box's ticket upload address comes in p.Attrs (attachAttrs).
+func editorAttrs(p InputProps) templ.Attributes {
+	a := templ.Attributes{"data-rows": p.rows()}
+	if p.Label != "" {
+		a["aria-labelledby"] = p.id() + "-label"
+	}
+	if p.Draft != "" && p.Project != "" {
+		a["data-attach-url"] = "/p/" + p.Project + "/drafts/" + p.Draft + "/attachments"
+		a["data-max-bytes"] = strconv.Itoa(core.MaxAttachment)
+	}
+	if p.Suggest {
+		u := "/suggest/tickets"
+		if p.Project != "" {
+			u += "?project=" + url.QueryEscape(p.Project)
+		}
+		a["data-suggest-url"] = u
+	}
+	return a
 }
 
 // linkTargetAttrs make the link box ask for suggestions as you type.

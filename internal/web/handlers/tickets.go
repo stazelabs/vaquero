@@ -342,7 +342,7 @@ func ticketView(r *http.Request, d Deps, t gen.Ticket, p gen.Project) (templates
 	for _, a := range atts {
 		at, _ := timefmt.Parse(a.CreatedAt)
 		v.Attachments = append(v.Attachments, templates.AttachmentRow{
-			ID: a.ID, Name: a.Name, URL: attachmentURL(gen.Attachment{ID: a.ID, Name: a.Name}), Size: units.SizeWords(a.Size),
+			ID: a.ID, Name: a.Name, URL: attachmentURL(gen.Attachment{ID: a.ID, Name: a.Name}), Size: units.SizeWords(a.Size), Bytes: a.Size,
 			By: a.UploaderName, Ago: timefmt.Ago(at, now, nil), CanDelete: core.CanDeleteAttachment(d.Actor, gen.Attachment{UploadedBy: a.UploadedBy}),
 			Image: api.IsInlineType(a.ContentType), Thumb: thumbURL(a.ID),
 		})

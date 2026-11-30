@@ -198,6 +198,7 @@ type uploadedFile struct {
 	URL      string `json:"url"`
 	Markdown string `json:"markdown"`
 	Image    bool   `json:"image"`
+	Size     int64  `json:"size"`
 }
 
 // AttachmentUpload stores the multipart part "file" on the ticket and
@@ -231,7 +232,7 @@ func AttachmentUpload(d Deps) http.HandlerFunc {
 			return
 		}
 		api.WriteJSON(w, http.StatusCreated, uploadedFile{
-			ID: a.ID, Name: a.Name, URL: attachmentURL(a), Markdown: attachmentMarkdown(a), Image: api.IsInlineType(a.ContentType),
+			ID: a.ID, Name: a.Name, URL: attachmentURL(a), Markdown: attachmentMarkdown(a), Image: api.IsInlineType(a.ContentType), Size: a.Size,
 		})
 	}
 }

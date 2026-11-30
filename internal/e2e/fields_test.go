@@ -128,7 +128,7 @@ func TestE2ETicketFieldsLive(t *testing.T) {
 	// The page's own changes carry an open editor forward: a chip and the
 	// title saved while it is open, then the description saves.
 	p.key("e")
-	p.until(`document.activeElement && document.activeElement.matches("#ticket-desc textarea")`)
+	p.until(p.boxFocused("#ticket-desc textarea"))
 	p.typeInto(`#ticket-desc textarea`, " Mine")
 	p.openDetails(`details[data-menu="field-priority"]`)
 	p.click(`details[data-menu="field-priority"] button[value="3"]`)
@@ -150,14 +150,14 @@ func TestE2ETicketFieldsLive(t *testing.T) {
 
 	// e opens the description's editor with the text now.
 	p.key("e")
-	p.until(`document.activeElement && document.activeElement.matches("#ticket-desc textarea")`)
+	p.until(p.boxFocused("#ticket-desc textarea"))
 	p.typeInto(`#ticket-desc textarea`, " My draft")
 	// Another tab changes the priority; the head follows, the draft stays.
 	p2.goTo("/t/LIV-1")
 	p2.openDetails(`details[data-menu="field-priority"]`)
 	p2.click(`details[data-menu="field-priority"] button[value="1"]`)
 	p.until(chip("priority") + ` === "Urgent"`)
-	if !eval[bool](p, `document.querySelector("#ticket-desc textarea").value.endsWith(" My draft") && document.activeElement.matches("#ticket-desc textarea")`) {
+	if !eval[bool](p, `document.querySelector("#ticket-desc textarea").value.endsWith(" My draft") && `+p.boxFocused("#ticket-desc textarea")) {
 		t.Fatal("the draft was lost in the refresh")
 	}
 	// Its save is refused, since the ticket changed in another tab after
