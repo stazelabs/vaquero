@@ -53,9 +53,13 @@ func QuickCreate(d Deps) http.HandlerFunc {
 			return
 		}
 		// A project switch after pasting: the draft's files follow the form.
-		if err := d.Core.MoveDraft(r.Context(), d.Actor.ID, in.DraftID, p.ID); err != nil {
-			invalidOrError(w, r, d, err, func(fields map[string]string) { refuse(f, fields) })
-			return
+		// Only a form that posted a draft can have files waiting (the More
+		// fields carry one); without, the id is fresh and the move is skipped.
+		if r.PostFormValue("draft") != "" {
+			if err := d.Core.MoveDraft(r.Context(), d.Actor.ID, in.DraftID, p.ID); err != nil {
+				invalidOrError(w, r, d, err, func(fields map[string]string) { refuse(f, fields) })
+				return
+			}
 		}
 		t, err := d.Core.CreateTicket(r.Context(), d.Actor.ID, p.ID, in)
 		if err != nil {

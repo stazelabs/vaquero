@@ -101,7 +101,7 @@ import (
 // TouchSession, which only says a session is alive and what it waits on
 // or does. ExpireClaims and ExpireSessions write one event per claim or
 // session they end. The pending attachments' writes (AddPendingAttachment,
-// DeleteStalePending, VAQ-6) write none either, by the owner's ruling: a
+// MoveDraft, DeleteStalePending, VAQ-6) write none either, by the owner's ruling: a
 // draft's file is not tracker history until CreateTicket attaches it, and
 // that creation's ticket.created names it.
 const (

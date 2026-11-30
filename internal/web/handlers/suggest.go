@@ -27,10 +27,11 @@ type suggestion struct {
 	Title string `json:"title"`
 }
 
-// SuggestTickets answers the Markdown editor's ticket suggestions (AD-R10):
-// ?q= is "KEY-" and a number prefix or title words, ?project= the page's
-// project (kept for the page's sake; the key decides the project). A key that names no project, in any
-// state, or a malformed q answers an empty list. Reads only.
+// SuggestTickets answers the Markdown editor's ticket suggestions (AD-R10).
+// ?q= is "KEY-" and a number prefix or title words. ?project= is the page's
+// project, kept for the page's sake: the key decides the project. A key
+// that names no project, in any state, or a malformed q answers an empty
+// list. Reads only.
 func SuggestTickets(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
