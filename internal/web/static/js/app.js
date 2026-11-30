@@ -3310,7 +3310,7 @@ document.addEventListener("change", function (ev) {
       return;
     }
     var q = new URLSearchParams();
-    ["body", "priority", "tags", "parent"].forEach(function (n) {
+    ["body", "priority", "tags", "parent", "draft"].forEach(function (n) {
       var el = keep ? f.querySelector("[name=" + n + "]") : null;
       if (el && el.value) { q.set(n, el.value); }
     });

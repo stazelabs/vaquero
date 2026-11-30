@@ -247,3 +247,43 @@ func TestQuickCreateDraft(t *testing.T) {
 		t.Fatalf("%d", res.Status)
 	}
 }
+
+// Switching project in quick create after pasting: the fields are asked
+// for again with the draft, and creating in the other project moves the
+// draft's files there and claims them (the body's links keep working).
+func TestQuickCreateSwitchProjectCarriesDraft(t *testing.T) {
+	e := webtest.New(t)
+	project(t, e)
+	if _, err := e.Deps.Core.CreateProject(bg, e.Deps.Actor.ID, core.ProjectInput{Key: "OTH", Name: "Other"}); err != nil {
+		t.Fatal(err)
+	}
+	c := e.Client()
+	draft := formDraft(t, c.Get("/p/VAQ/new/fields").Body)
+	u := uploadOK(t, c.Upload("/p/VAQ/drafts/"+draft+"/attachments", "shot.png", "image/png", pngBytes))
+
+	r := c.Get("/p/OTH/new/fields?draft=" + draft + "&body=" + url.QueryEscape(u.Markdown))
+	if got := formDraft(t, r.Body); got != draft {
+		t.Fatalf("the fields minted a new draft: %s", got)
+	}
+	contains(t, r.Body, `data-attach-url="/p/OTH/drafts/`+draft+`/attachments"`, "shot.png")
+
+	res := c.PostHX("/tickets/new", url.Values{"project": {"OTH"}, "title": {"Switched"}, "more": {"1"}, "body": {u.Markdown}, "draft": {draft}})
+	if res.Status != http.StatusNoContent {
+		t.Fatalf("%d %s", res.Status, res.Body)
+	}
+	tk, err := e.Deps.R.GetAttachment(bg, u.ID)
+	if err != nil {
+		t.Fatalf("not claimed in the other project: %v", err)
+	}
+	if _, err := e.Deps.R.GetPendingAttachment(bg, u.ID); err == nil {
+		t.Fatal("still pending")
+	}
+	got, err := e.Deps.R.GetTicket(bg, tk.TicketID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := e.Deps.R.GetProjectByKey(bg, "OTH")
+	if err != nil || got.ProjectID != p.ID {
+		t.Fatalf("ticket in %s, want OTH: %v", got.ProjectID, err)
+	}
+}

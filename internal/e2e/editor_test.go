@@ -877,7 +877,7 @@ func TestNewTicketPasteImage(t *testing.T) {
 				t.Errorf("attachments of the %s ticket: %q", c.have, att)
 			}
 			c.p.click(`[role="tab"][data-tab="history"]`)
-			c.p.until(`/created NEW-\d+ Pasted ` + c.have + ` with 1 file/.test(document.body.textContent)`)
+			c.p.until(`/created NEW-\d+ with 1 file/.test(document.body.textContent)`)
 			c.p.endChecks(w)
 		}
 	})

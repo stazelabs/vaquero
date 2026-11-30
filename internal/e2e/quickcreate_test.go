@@ -5,6 +5,7 @@ package e2e
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stazelabs/vaquero/internal/core"
@@ -224,4 +225,41 @@ func TestE2EQuickCreateLayout(t *testing.T) {
 			})
 		}
 	}
+}
+
+// TestE2EQuickCreatePasteAcrossProjects (VAQ-6, AD-R16): an image pasted
+// into quick create's description, then the project switched, still creates
+// the ticket with its file in the new project: the description shows the
+// image and the Attachments list holds it.
+func TestE2EQuickCreatePasteAcrossProjects(t *testing.T) {
+	img := bytesOf(galleryPNG(t, 40, 20))
+	eachSize(t, func(t *testing.T, w int64, sc string) {
+		env, _ := quickWorld(t)
+		p := openSized(t, env, w, sc)
+		p.goTo("/p/WEB")
+		p.key("c")
+		p.until(createOpen)
+		p.click(`[data-create-more]`)
+		p.mounted(`#qc-body`)
+		p.typeInto(`#qc-body`, "")
+		p.pasteFile(`#qc-body`, "quick.png", "image/png", img)
+		p.until(`/\!\[quick\.png\]\(\/attachments\/[0-9A-Z]{26}\/quick\.png\)/.test(document.querySelector("#qc-body").value)`)
+		draft := eval[string](p, `document.querySelector('#vq-create-form input[name="draft"]').value`)
+		n := p.srv.requests("GET /p/OTH/new/fields")
+		eval[bool](p, `(function () { var s = document.getElementById("qc-project"); s.value = "OTH"; s.dispatchEvent(new Event("change", {bubbles: true})); return true; })()`)
+		p.srv.waitRequests(t, "GET /p/OTH/new/fields", n)
+		p.until(`document.querySelector("#qc-body").value.indexOf("/attachments/") >= 0 && document.querySelector("#qc-body").getAttribute("data-attach-url").indexOf("/p/OTH/drafts/") === 0`)
+		if got := eval[string](p, `document.querySelector('#vq-create-form input[name="draft"]').value`); got != draft {
+			t.Fatalf("the draft changed on the switch: %q then %q", draft, got)
+		}
+		p.typeInto(`#qc-title`, "Across")
+		p.click(`#vq-create-form button[type="submit"]`)
+		p.until(createShut)
+		p.goTo("/t/OTH-1")
+		p.until(`!!document.querySelector('#ticket-desc img[src^="/attachments/"]')`)
+		if att := eval[string](p, `document.querySelector("#attachments").textContent`); !strings.Contains(att, "quick.png") {
+			t.Errorf("attachments: %q", att)
+		}
+		p.endChecks(w)
+	})
 }

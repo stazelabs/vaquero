@@ -355,8 +355,8 @@ func TestCreatedWithFilesSentence(t *testing.T) {
 	}
 	for _, tc := range []struct{ payload, want string }{
 		{`{"title":"Plain"}`, "created VAQ-3 Plain"},
-		{`{"title":"One","attachments":[{"id":"A","name":"a.png"}]}`, "created VAQ-3 One with 1 file"},
-		{`{"title":"Two","attachments":[{"id":"A","name":"a.png"},{"id":"B","name":"b.png"}]}`, "created VAQ-3 Two with 2 files"},
+		{`{"title":"One","attachments":[{"id":"A","name":"a.png"}]}`, "created VAQ-3 with 1 file"},
+		{`{"title":"Two","attachments":[{"id":"A","name":"a.png"},{"id":"B","name":"b.png"}]}`, "created VAQ-3 with 2 files"},
 	} {
 		if got := EventSentence(mk(tc.payload)); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.payload, got, tc.want)

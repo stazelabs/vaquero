@@ -213,7 +213,7 @@ templ TicketFormPage(f TicketForm) {
 			<div class="space-y-4 lg:col-span-2">
 				@TextInput(InputProps{Name: "title", Label: "Title", Value: f.Title, Required: true, Error: f.Errors["title"]})
 				@descriptionField(f, "f-", 12)
-				<p class="text-sm text-muted">Paste or drop files into the description; they are attached when you create the ticket.</p>
+				<p class="text-sm text-muted">Paste or drop files into the description to attach them.</p>
 			</div>
 			<div class="space-y-4">
 				@sideFields(f, "f-")

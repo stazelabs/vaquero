@@ -53,7 +53,7 @@ func TestDeleteButtonOnlyForUploaderOrOwner(t *testing.T) {
 func TestNewTicketFormTakesDraftFiles(t *testing.T) {
 	_, c := attachEnv(t)
 	body := c.Get("/p/VAQ/new").Body
-	contains(t, body, "they are attached when you create the ticket", `data-attach-url="/p/VAQ/drafts/`, `name="draft"`)
+	contains(t, body, "Paste or drop files into the description to attach them.", `data-attach-url="/p/VAQ/drafts/`, `name="draft"`)
 	lacks(t, body, "Attach files after creating the ticket.")
 	// The description edited in place can attach.
 	contains(t, c.Get("/t/VAQ-1?edit=description").Body, `id="f-body"`, `data-attach-url="/t/VAQ-1/attachments"`)

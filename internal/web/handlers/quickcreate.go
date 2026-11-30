@@ -52,6 +52,11 @@ func QuickCreate(d Deps) http.HandlerFunc {
 			refuse(f, errs)
 			return
 		}
+		// A project switch after pasting: the draft's files follow the form.
+		if err := d.Core.MoveDraft(r.Context(), d.Actor.ID, in.DraftID, p.ID); err != nil {
+			invalidOrError(w, r, d, err, func(fields map[string]string) { refuse(f, fields) })
+			return
+		}
 		t, err := d.Core.CreateTicket(r.Context(), d.Actor.ID, p.ID, in)
 		if err != nil {
 			invalidOrError(w, r, d, err, func(fields map[string]string) { refuse(f, fields) })
