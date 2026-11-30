@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alexedwards/scs/v2"
+
 	"github.com/stazelabs/vaquero/internal/config"
 	"github.com/stazelabs/vaquero/internal/db/dbtest"
 	"github.com/stazelabs/vaquero/internal/timefmt"
@@ -252,4 +254,44 @@ func TestStoreSlideThrottle(t *testing.T) {
 			t.Error("expired session still signed in")
 		}
 	})
+}
+
+func TestCookieSideBound(t *testing.T) {
+	m, _ := newManager(t, hostedCfg(t, "https://vq.example.com"), nil)
+	const pubHost, loopHost = "vq.example.com", "127.0.0.1:7999"
+	signIn := func(host string) *http.Cookie {
+		cs := do(t, m, host, nil, func(r *http.Request) { _ = m.SignIn(nil, r, "a1") })
+		return cs[0]
+	}
+	pub, loop := signIn(pubHost), signIn(loopHost)
+	replay := func(c *http.Cookie, name, host string) {
+		t.Helper()
+		do(t, m, host, []*http.Cookie{{Name: name, Value: c.Value}}, func(r *http.Request) {
+			if m.SignedIn(r, "") || m.ActorID(r) != "" {
+				t.Errorf("%s token signed in as %s on %s", c.Name, name, host)
+			}
+		})
+	}
+	replay(loop, "__Host-vq_signin", pubHost)
+	replay(pub, "vq_signin", loopHost)
+	// Each still works on its own side.
+	do(t, m, pubHost, []*http.Cookie{pub}, func(r *http.Request) {
+		if !m.SignedIn(r, "") || m.ActorID(r) != "a1" {
+			t.Error("public sign-in lost")
+		}
+	})
+	do(t, m, loopHost, []*http.Cookie{loop}, func(r *http.Request) {
+		if !m.SignedIn(r, "") {
+			t.Error("loopback sign-in lost")
+		}
+	})
+}
+
+func TestSessionTimes(t *testing.T) {
+	m, _ := newManager(t, hostedCfg(t, "https://vq.example.com"), nil)
+	for _, sm := range []*scs.SessionManager{m.secure, m.loopback} {
+		if sm.Lifetime != 90*24*time.Hour || sm.IdleTimeout != 30*24*time.Hour {
+			t.Errorf("lifetime %v idle %v", sm.Lifetime, sm.IdleTimeout)
+		}
+	}
 }

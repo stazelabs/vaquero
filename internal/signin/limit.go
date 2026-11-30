@@ -1,6 +1,7 @@
 package signin
 
 import (
+	"context"
 	"sync"
 	"time"
 )
@@ -9,14 +10,18 @@ import (
 // for is treated as over its limit.
 const maxAddrs = 10000
 
-// Limiter limits wrong passwords: perAddr failures from one address and
-// total from all of them within window. Ask Allow before checking a
-// password and call Fail after a wrong one; a right password does not
-// reset anything.
+// maxChecks is how many password checks may run at once; each costs 64 MiB.
+const maxChecks = 2
+
+// Limiter limits password tries: perAddr from one address and total from all
+// of them within window. Try reserves a try at once, so a parallel burst
+// cannot all pass before any is counted; Refund gives one back after a
+// right password. Check caps the checks running at once.
 type Limiter struct {
 	perAddr, total int
 	window         time.Duration
 	now            func() time.Time
+	slots          chan struct{}
 
 	mu    sync.Mutex
 	addrs map[string][]time.Time
@@ -28,7 +33,8 @@ func NewLimiter(perAddr, total int, window time.Duration, now func() time.Time) 
 	if now == nil {
 		now = time.Now
 	}
-	return &Limiter{perAddr: perAddr, total: total, window: window, now: now, addrs: map[string][]time.Time{}}
+	return &Limiter{perAddr: perAddr, total: total, window: window, now: now,
+		slots: make(chan struct{}, maxChecks), addrs: map[string][]time.Time{}}
 }
 
 func (l *Limiter) recent(ts []time.Time, now time.Time) []time.Time {
@@ -40,8 +46,9 @@ func (l *Limiter) recent(ts []time.Time, now time.Time) []time.Time {
 	return ts[i:]
 }
 
-// Allow reports whether addr may try a password now.
-func (l *Limiter) Allow(addr string) bool {
+// Try reserves a try for addr and reports whether it may go ahead. A try
+// that is refused is not counted. Call Refund when the password was right.
+func (l *Limiter) Try(addr string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
@@ -54,35 +61,52 @@ func (l *Limiter) Allow(addr string) bool {
 	if len(ts) == 0 {
 		delete(l.addrs, addr)
 		known = false
-	} else {
-		l.addrs[addr] = ts
 	}
 	if len(ts) >= l.perAddr {
+		l.addrs[addr] = ts
 		return false
 	}
 	if !known && len(l.addrs) >= maxAddrs {
 		l.sweep(now)
-		return len(l.addrs) < maxAddrs
+		if len(l.addrs) >= maxAddrs {
+			return false
+		}
 	}
+	l.addrs[addr] = append(ts, now)
+	l.all = append(l.all, now)
 	return true
 }
 
-// Fail records a wrong password from addr.
-func (l *Limiter) Fail(addr string) {
+// Refund gives back the latest try Try reserved for addr.
+func (l *Limiter) Refund(addr string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	now := l.now()
-	l.all = append(l.recent(l.all, now), now)
-	if _, known := l.addrs[addr]; !known && len(l.addrs) >= maxAddrs {
-		l.sweep(now)
-		if len(l.addrs) >= maxAddrs {
-			return // Allow already refuses what it has no room for
+	if ts := l.addrs[addr]; len(ts) > 0 {
+		if ts = ts[:len(ts)-1]; len(ts) == 0 {
+			delete(l.addrs, addr)
+		} else {
+			l.addrs[addr] = ts
+		}
+		if n := len(l.all); n > 0 {
+			l.all = l.all[:n-1]
 		}
 	}
-	l.addrs[addr] = append(l.recent(l.addrs[addr], now), now)
 }
 
-// sweep drops the addresses whose failures have all expired.
+// Check runs fn, a password check, with at most two running at once, waiting
+// for a place until ctx ends. When ctx ends first it returns ctx.Err() and
+// does not run fn.
+func (l *Limiter) Check(ctx context.Context, fn func() bool) (bool, error) {
+	select {
+	case l.slots <- struct{}{}:
+	case <-ctx.Done():
+		return false, ctx.Err()
+	}
+	defer func() { <-l.slots }()
+	return fn(), nil
+}
+
+// sweep drops the addresses whose tries have all expired.
 func (l *Limiter) sweep(now time.Time) {
 	for a, ts := range l.addrs {
 		if len(l.recent(ts, now)) == 0 {

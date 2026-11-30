@@ -16,8 +16,12 @@ import (
 const (
 	keyActor    = "actor_id"
 	keySignedIn = "signed_in_at"
+	keySide     = "side"
 
-	lifetime = 30 * 24 * time.Hour
+	sidePublic   = "public"
+	sideLoopback = "loopback"
+
+	lifetime = 90 * 24 * time.Hour
 	idle     = 30 * 24 * time.Hour
 
 	// SecureCookie is the cookie's name on the public https Host.
@@ -79,6 +83,17 @@ func (m *Manager) Secure(r *http.Request) bool {
 	return m.cfg.PublicHTTPS() && hostOf(r) == m.cfg.PublicHost()
 }
 
+// side names which cookie r's Host uses. A session records the side that
+// signed it in and is refused on the other, so a token set on a loopback
+// Host (plain http, visible to any local server) never signs in on the
+// public one.
+func (m *Manager) side(r *http.Request) string {
+	if m.Secure(r) {
+		return sidePublic
+	}
+	return sideLoopback
+}
+
 // pick is the manager for r's Host. HostCheck refuses any other Host, so one
 // that is not the public https one is treated as loopback.
 func (m *Manager) pick(r *http.Request) *scs.SessionManager {
@@ -105,6 +120,7 @@ func (m *Manager) SignIn(_ http.ResponseWriter, r *http.Request, actorID string)
 		return err
 	}
 	sm.Put(ctx, keyActor, actorID)
+	sm.Put(ctx, keySide, m.side(r))
 	sm.Put(ctx, keySignedIn, timefmt.Format(m.now()))
 	return nil
 }
@@ -121,7 +137,7 @@ func (m *Manager) SignOut(r *http.Request) error {
 func (m *Manager) SignedIn(r *http.Request, validAfter string) bool {
 	sm := m.pick(r)
 	ctx := r.Context()
-	if sm.GetString(ctx, keyActor) == "" {
+	if sm.GetString(ctx, keyActor) == "" || sm.GetString(ctx, keySide) != m.side(r) {
 		return false
 	}
 	at := sm.GetString(ctx, keySignedIn)
@@ -133,7 +149,11 @@ func (m *Manager) SignedIn(r *http.Request, validAfter string) bool {
 
 // ActorID is the signed-in actor's id, or "".
 func (m *Manager) ActorID(r *http.Request) string {
-	return m.pick(r).GetString(r.Context(), keyActor)
+	sm := m.pick(r)
+	if sm.GetString(r.Context(), keySide) != m.side(r) {
+		return ""
+	}
+	return sm.GetString(r.Context(), keyActor)
 }
 
 // peer is the address of the other end of the connection.

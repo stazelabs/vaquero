@@ -22,7 +22,7 @@ func ClientIP(r *http.Request, cfg config.Config) string {
 			}
 		}
 		if a, err := netip.ParseAddr(strings.TrimSpace(v)); err == nil {
-			return a.Unmap().String()
+			return a.Unmap().WithZone("").String()
 		}
 	}
 	return peer(r)

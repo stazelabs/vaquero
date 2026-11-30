@@ -16,11 +16,14 @@
 // Domain, so a browser sends it nowhere else. On a loopback Host the cookie
 // is vq_signin and not Secure, so the owner can sign in at the address the
 // laptop uses. Neither cookie is sent to the other's host, and the public one
-// is never weakened. Both are HttpOnly and SameSite=Lax.
+// is never weakened. A session also records which side signed it in and is
+// refused on the other, because the loopback cookie travels over plain http
+// and any local server could read and replay it. Both are HttpOnly and SameSite=Lax.
 //
-// What ends a sign-in. Signing out destroys the row. A session ends 30 days
+// What ends a sign-in. Signing out destroys the row. A session ends 90 days
 // after it began (Lifetime) or after 30 days without a request (IdleTimeout,
-// slid at most once an hour so a page view does not write). The token is
+// slid at most once an hour so a page view does not write), so use keeps a
+// sign-in alive for up to 90 days. The token is
 // renewed at sign-in, so a token set before it is no use afterwards. A
 // password change or "Sign out of every browser" deletes every row and stamps
 // users.sessions_valid_after; SignedIn then refuses a session whose
