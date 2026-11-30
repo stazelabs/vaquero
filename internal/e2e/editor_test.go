@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/chromedp/cdproto/domdebugger"
 	"github.com/chromedp/cdproto/emulation"
@@ -879,5 +880,102 @@ func TestNewTicketPasteImage(t *testing.T) {
 			c.p.until(`/created NEW-\d+ Pasted ` + c.have + ` with 1 file/.test(document.body.textContent)`)
 			c.p.endChecks(w)
 		}
+	})
+}
+
+// press and lift are a mouse button's two halves at x, y, sent apart.
+func (p *page) press(x, y float64, typ input.DispatchMouseEventType) {
+	p.t.Helper()
+	if _, err := chromedp.Call(p.ctx, input.DispatchMouseEvent, input.DispatchMouseEventParams{
+		Type: typ, X: x, Y: y, Button: input.MouseButtonLeft, Buttons: 1, ClickCount: 1,
+	}); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+// TestE2EPressHoldsLiveSwaps (fix round 2): a live part's refresh that
+// comes back while a button is held down anywhere on the page waits until
+// it is let go. Swapped in between press and release, it moved the page
+// under the pointer, the release landed elsewhere and the click was lost:
+// a comment's Edit pressed as the attachments above it refreshed opened
+// nothing (TestEditorPasteImageShowsInPlace's comment edit).
+func TestE2EPressHoldsLiveSwaps(t *testing.T) {
+	img := galleryPNG(t, 40, 20)
+	eachSize(t, func(t *testing.T, w int64, sc string) {
+		env, _, cid := editorFixture(t, "PRS", "Text.")
+		p := openSized(t, env, w, sc)
+		noStream(p)
+		p.goTo("/t/PRS-1")
+		p.click(`[role="tab"][data-tab="comments"]`)
+		edit := `#c-` + cid + ` [data-comment-edit]`
+		eval[bool](p, `(document.querySelector(`+js(edit)+`).scrollIntoView({block: "center"}), true)`)
+		// The attachments grow by a gallery while their refresh is held.
+		for i := range 3 {
+			if r := env.Client().Upload("/t/PRS-1/attachments", fmt.Sprintf("g%d.png", i), "image/png", img); r.Status != 201 {
+				t.Fatalf("upload %d", r.Status)
+			}
+		}
+		release := p.srv.holdWhen(t, func(r *http.Request) bool {
+			return r.Method == "GET" && r.URL.Path == "/t/PRS-1" && r.Header.Get("HX-Request") == "true"
+		})
+		eval[bool](p, `(htmx.trigger(document.getElementById("attachments"), "vq:change"), true)`)
+		p.until(inFlight(`document.getElementById("attachments")`))
+		r := p.rect(edit)
+		p.press(r.cx(), r.Top+r.Height/2, input.DispatchMouseEventTypeMousePressed)
+		release()
+		p.until(`!` + inFlight(`document.getElementById("attachments")`))
+		p.press(r.cx(), r.Top+r.Height/2, input.DispatchMouseEventTypeMouseReleased)
+		p.mounted(`#c-body-` + cid)
+		// Let go, the held refresh lands.
+		p.until(`!!document.querySelector("#attachments [data-gallery]")`)
+		p.endChecks(w)
+	})
+}
+
+// TestEditorPastedImageArrivesLoaded (fix round 2): a pasted image's
+// Markdown goes in once the image itself has loaded, so its line is drawn
+// at its full height and nothing moves after. Put in first, the image
+// loaded a moment later and grew the box, and the editor scrolled the
+// page to keep the cursor's line still: a click on the comment Edit just
+// above the box, made in that moment, landed where the link had been
+// (TestEditorPasteImageShowsInPlace's comment edit, 3 in 10).
+func TestEditorPastedImageArrivesLoaded(t *testing.T) {
+	img := bytesOf(galleryPNG(t, 40, 200))
+	eachSize(t, func(t *testing.T, w int64, sc string) {
+		env, _, _ := editorFixture(t, "LDD", "")
+		p := openSized(t, env, w, sc)
+		p.goTo("/t/LDD-1")
+		const sel = `#comment-body`
+		p.mounted(sel)
+		var asked atomic.Int32
+		release := p.srv.holdWhen(t, func(r *http.Request) bool {
+			if r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/attachments/") {
+				asked.Add(1)
+				return true
+			}
+			return false
+		})
+		p.typeInto(sel, "")
+		p.pasteFile(sel, "tall.png", "image/png", img)
+		p.srv.waitRequests(t, "POST /t/LDD-1/attachments", 0)
+		p.until(`!!document.querySelector(` + js(sel) + `)`) // a round trip, for the answer to land
+		for deadline := time.Now().Add(wait); asked.Load() == 0; {
+			if time.Now().After(deadline) {
+				t.Fatal("the image was never asked for")
+			}
+			if v := p.value(sel); strings.Contains(v, "![tall.png]") {
+				t.Fatalf("the Markdown went in before its image loaded: %q", v)
+			}
+		}
+		if v := p.value(sel); strings.Contains(v, "![tall.png]") || !eval[bool](p, inEditor(sel, ".vq-editor-uploading")) {
+			t.Fatalf("the Markdown went in before its image loaded: %q", v)
+		}
+		release()
+		p.until(`/!\[tall\.png\]/.test(document.querySelector(` + js(sel) + `).value)`)
+		p.key(enter)
+		if !eval[bool](p, `(function () { var i = document.querySelector(`+js(sel)+`).vqView.dom.querySelector("img.vq-editor-img"); return !!i && i.complete && i.naturalHeight === 200; })()`) {
+			t.Error("the image in place wasn't loaded when it was drawn")
+		}
+		p.endChecks(w)
 	})
 }

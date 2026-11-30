@@ -373,13 +373,15 @@ window.vqDragging = false;
   }
   // A live part is busy, and its refresh waits, while swapping it would
   // cost the owner something: a field in it has focus or holds unsent text
-  // (a note being typed), a pointer is down in it (a click between press
-  // and release must land on the same button), focus is in a refusal it
+  // (a note being typed), a pointer is down anywhere on the page (a click
+  // between press and release must land on the same button, and a part
+  // swapped above it would move that button away, so the click is lost),
+  // focus is in a refusal it
   // shows (data-hold), or the confirm dialog is open (its form may be in
   // the part). A busy part is flagged once
   // (data-vq-deferred), with no listener per skip; one document-level
   // check refreshes the flagged parts when they are no longer busy.
-  var pointerIn = null;
+  var pointerDown = false;
   window.vqBusy = function (el) { return busy(el); };
   function busy(el) {
     var confirm = document.getElementById("vq-confirm");
@@ -395,7 +397,7 @@ window.vqDragging = false;
     if (pal && pal.open) {
       return true; // the command palette holds the live parts too (VAQ-177)
     }
-    if (pointerIn === el) {
+    if (pointerDown) {
       return true;
     }
     // A menu open in it (the ticket page's "…" menu, a filter menu) would
@@ -471,14 +473,19 @@ window.vqDragging = false;
   document.addEventListener("toggle", recheckSoon, true); // a menu closed
   document.addEventListener("input", recheckSoon);
   window.addEventListener("focus", recheckSoon);
-  document.addEventListener("pointerdown", function (ev) {
-    pointerIn = ev.target.closest ? ev.target.closest("[data-live]") : null;
+  document.addEventListener("pointerdown", function () {
+    pointerDown = true;
   }, true);
+  // Let go (or the window left mid-press), the parts held meanwhile
+  // refresh, after the click the release makes.
   ["pointerup", "pointercancel"].forEach(function (name) {
     document.addEventListener(name, function () {
-      pointerIn = null;
+      pointerDown = false;
       recheckSoon();
     }, true);
+  });
+  window.addEventListener("blur", function () {
+    pointerDown = false;
   });
   var confirmDialog = document.getElementById("vq-confirm");
   if (confirmDialog) {
@@ -1947,7 +1954,28 @@ document.addEventListener("change", function (ev) {
         w.dispatch(done);
       }
       return {
-        put: function (markdown, file) { finish(markdown, file); },
+        // An image's Markdown goes in once the image has loaded (the
+        // widget holds the place meanwhile): its line is then drawn at its
+        // full height at once. Put in first, the image grew the box a moment
+        // later and the editor scrolled the page to keep the cursor's line
+        // still, moving what was under the pointer.
+        put: function (markdown, file) {
+          if (!file || !file.image || !file.url) {
+            finish(markdown, file);
+            return;
+          }
+          var im = new Image();
+          var done = false;
+          var go = function () {
+            if (!done) {
+              done = true;
+              finish(markdown, file);
+            }
+          };
+          im.addEventListener("load", go);
+          im.addEventListener("error", go);
+          im.src = file.url;
+        },
         drop: function () { finish("", null); }
       };
     };

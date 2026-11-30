@@ -273,9 +273,27 @@ func (p *page) key(k string) {
 	}
 }
 
-// click clicks the element sel matches, as a mouse would.
+// framed waits for the page to draw a frame (two animation frames, at most
+// 200 ms). Work a page defers to its next frame, such as an editor's scroll
+// that keeps the cursor in view, has then happened: CDP can send a click
+// within the frame a keystroke started, which no person can, and the
+// deferred scroll would then move the page between the click's press and
+// its release.
+func (p *page) framed() {
+	p.t.Helper()
+	if _, err := chromedp.Run(p.ctx, chromedp.Evaluate[bool](`new Promise(function (ok) {
+		setTimeout(function () { ok(true); }, 200);
+		requestAnimationFrame(function () { requestAnimationFrame(function () { ok(true); }); });
+	})`, chromedp.EvalAwaitPromise)); err != nil {
+		p.t.Fatalf("waiting for a frame: %v", err)
+	}
+}
+
+// click clicks the element sel matches, as a mouse would, once the page has
+// drawn what it last changed (framed).
 func (p *page) click(sel string) {
 	p.t.Helper()
+	p.framed()
 	// A live part can be swapped between finding the node and clicking it
 	// (a save's own answer, or a refresh landing then): the node id goes
 	// stale and CDP answers "Could not find node with given id". A person's
