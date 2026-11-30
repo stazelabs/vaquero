@@ -220,7 +220,7 @@ func TestLiveWallTintsWaiting(t *testing.T) {
 	if r := row("worker"); strings.Contains(r, "text-accent") || strings.Contains(r, "text-warn") {
 		t.Errorf("working row tinted: %s", r)
 	}
-	// The class the shrink rule rides on (review M5b): reverting it brings
-	// back the clipped rows below xl.
-	contains(t, livePart(t, body, "data-live-working"), "max-xl:shrink-0")
+	// The class the shrink rule rides on (review M5b, VAQ-264): below xl
+	// Working now shrinks and clips, so the stream keeps its floor.
+	contains(t, livePart(t, body, "data-live-working"), "max-xl:shrink")
 }
