@@ -68,10 +68,108 @@ func TestLocalRefusesNonLoopbackAddr(t *testing.T) {
 	}
 }
 
-func TestHostedNotYetAvailable(t *testing.T) {
+func TestHostedNeedsPublicURL(t *testing.T) {
 	_, err := FromEnv(env(map[string]string{"HOME": "/h", "VQ_MODE": "hosted"}))
-	if err == nil || !strings.Contains(err.Error(), "not available yet") {
+	if err == nil || !strings.Contains(err.Error(), "VQ_PUBLIC_URL") {
 		t.Fatalf("%v", err)
+	}
+}
+
+func hostedEnv(extra map[string]string) func(string) string {
+	m := map[string]string{"HOME": "/h", "VQ_MODE": "hosted"}
+	maps.Copy(m, extra)
+	return env(m)
+}
+
+func TestHostedPublicURL(t *testing.T) {
+	for raw, host := range map[string]string{
+		"https://vq.example.com":  "vq.example.com",
+		"https://vq.example.com/": "vq.example.com",
+		"https://VQ.Example.com":  "vq.example.com",
+		"http://127.0.0.1:7999":   "127.0.0.1",
+	} {
+		c, err := FromEnv(hostedEnv(map[string]string{"VQ_PUBLIC_URL": raw}))
+		if err != nil {
+			t.Errorf("%s: %v", raw, err)
+			continue
+		}
+		if c.PublicHost() != host || c.PublicHTTPS() != strings.HasPrefix(raw, "https") {
+			t.Errorf("%s: host %q https %v", raw, c.PublicHost(), c.PublicHTTPS())
+		}
+	}
+	const want = "VQ_PUBLIC_URL must be an https:// address (http:// only for localhost), with no path, query or user name."
+	for _, raw := range []string{
+		"http://vq.example.com", "https://u:p@x.com", "https://x.com/sub", "https://x.com/?a=1",
+		"https://x.com/#f", "https://x.com#", "vq.example.com", "ftp://x.com", "https://", "http://localhost.example.com",
+	} {
+		_, err := FromEnv(hostedEnv(map[string]string{"VQ_PUBLIC_URL": raw}))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", raw, err)
+		}
+	}
+	for _, raw := range []string{"http://localhost:7878", "http://[::1]:7878"} {
+		if _, err := FromEnv(hostedEnv(map[string]string{"VQ_PUBLIC_URL": raw})); err != nil {
+			t.Errorf("%s: %v", raw, err)
+		}
+	}
+}
+
+func TestHostedAnyAddr(t *testing.T) {
+	if _, err := FromEnv(hostedEnv(map[string]string{"VQ_PUBLIC_URL": "https://vq.example.com", "VQ_ADDR": "0.0.0.0:8080"})); err != nil {
+		t.Fatalf("hosted: %v", err)
+	}
+	if _, err := FromEnv(env(map[string]string{"HOME": "/h", "VQ_ADDR": "0.0.0.0:8080"})); err == nil {
+		t.Fatal("local mode accepted 0.0.0.0")
+	}
+}
+
+func TestHostedAllowedHosts(t *testing.T) {
+	c, err := FromEnv(hostedEnv(map[string]string{"VQ_PUBLIC_URL": "https://vq.example.com:8443"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(c.AllowedHosts(), ","); got != "localhost,127.0.0.1,::1,vq.example.com" {
+		t.Fatalf("%s", got)
+	}
+}
+
+func TestLocalUnchanged(t *testing.T) {
+	c, err := FromEnv(env(map[string]string{"HOME": "/h", "VQ_PUBLIC_URL": "https://ignored.example.com"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.PublicURL != nil || c.PublicHost() != "" || c.PublicHTTPS() {
+		t.Fatalf("%+v", c.PublicURL)
+	}
+	if got := strings.Join(c.AllowedHosts(), ","); got != "localhost,127.0.0.1,::1" {
+		t.Fatalf("%s", got)
+	}
+}
+
+func TestClientIPHeader(t *testing.T) {
+	for _, h := range []string{"X-Forwarded-For", "CF-Connecting-IP", "X-Real-IP"} {
+		c, err := FromEnv(env(map[string]string{"HOME": "/h", "VQ_CLIENT_IP_HEADER": h}))
+		if err != nil || c.ClientIPHeader != h {
+			t.Errorf("%s: %v %q", h, err, c.ClientIPHeader)
+		}
+	}
+	for _, h := range []string{"X Forwarded", "X-Forwarded-For:", "a,b", "é"} {
+		_, err := FromEnv(env(map[string]string{"HOME": "/h", "VQ_CLIENT_IP_HEADER": h}))
+		if err == nil || !strings.Contains(err.Error(), "VQ_CLIENT_IP_HEADER must be a header name, such as X-Forwarded-For.") {
+			t.Errorf("%q: %v", h, err)
+		}
+	}
+}
+
+func TestClientIPHeaderRedacted(t *testing.T) {
+	if got := Redact("VQ_PUBLIC_URL", "https://vq.example.com"); got != "https://vq.example.com" {
+		t.Fatalf("%q", got)
+	}
+	if got := Redact("VQ_CLIENT_IP_HEADER", "X-Forwarded-For"); got != "X-Forwarded-For" {
+		t.Fatalf("%q", got)
+	}
+	if got := Redact("VQ_CLIENT_IP_HEADER", ""); got != "" {
+		t.Fatalf("%q", got)
 	}
 }
 
@@ -225,8 +323,8 @@ func TestLocalReadsOnlyWhatTheCLIUses(t *testing.T) {
 	if _, err := Local(env(map[string]string{"HOME": "/h", "VQ_ADDR": "0.0.0.0:7878"})); err == nil || !strings.Contains(err.Error(), "VQ_ADDR") {
 		t.Fatalf("Local with a network address: %v", err)
 	}
-	if _, err := Local(env(map[string]string{"HOME": "/h", "VQ_MODE": "hosted"})); err == nil {
-		t.Fatal("Local accepted hosted mode")
+	if _, err := Local(env(map[string]string{"HOME": "/h", "VQ_MODE": "hosted"})); err == nil || !strings.Contains(err.Error(), "VQ_PUBLIC_URL") {
+		t.Fatalf("Local accepted hosted mode without a public URL: %v", err)
 	}
 
 	_, err = LocalWithBlobs(env(serverOnly))
