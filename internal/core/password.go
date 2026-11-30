@@ -140,8 +140,9 @@ func (c *Core) EndSignIns(ctx context.Context, by string) error {
 }
 
 // dummyHash is checked when no password is set, so that case costs what a
-// wrong password costs.
-var dummyHash, _ = hashPassword("no password is set")
+// wrong password costs. It is a fixed hash of a password no one is told,
+// with the stored parameters, not computed at start (TestDummyHash).
+const dummyHash = "$argon2id$v=19$m=65536,t=1,p=4$6RVrHlNm/fICGEWCDMA87g$y6f+Mma0muLCaf6UVMJeIHeMAnEOxyZQkh6OvOWW/bw"
 
 // CheckPassword reports whether password is the owner's, in constant time,
 // and the instant before which a signed-in browser is no longer valid
