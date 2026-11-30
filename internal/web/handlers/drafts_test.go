@@ -48,6 +48,10 @@ func TestDraftUpload(t *testing.T) {
 	if n, _ := e.Deps.R.CountAttachments(bg); n != 1 {
 		t.Fatalf("count %d", n)
 	}
+	// The admin page's Storage count agrees with the boot lock's.
+	if tot, err := e.Deps.R.AttachmentTotals(bg); err != nil || tot.Count != 1 || tot.Size != int64(len(real)) {
+		t.Fatalf("admin totals %+v %v", tot, err)
+	}
 	if events() != before {
 		t.Fatal("an upload to a draft wrote an event")
 	}

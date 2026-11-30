@@ -10,7 +10,8 @@ import (
 )
 
 const attachmentTotals = `-- name: AttachmentTotals :one
-SELECT count(*) AS count, CAST(coalesce(sum(size), 0) AS INTEGER) AS size FROM attachments
+SELECT count(*) AS count, CAST(coalesce(sum(size), 0) AS INTEGER) AS size
+FROM (SELECT size FROM attachments UNION ALL SELECT size FROM pending_attachments)
 `
 
 type AttachmentTotalsRow struct {
@@ -18,6 +19,7 @@ type AttachmentTotalsRow struct {
 	Size  int64
 }
 
+// The admin page's Storage line: drafts' files count, as in CountAttachments.
 func (q *Queries) AttachmentTotals(ctx context.Context) (AttachmentTotalsRow, error) {
 	row := q.db.QueryRowContext(ctx, attachmentTotals)
 	var i AttachmentTotalsRow
@@ -26,16 +28,16 @@ func (q *Queries) AttachmentTotals(ctx context.Context) (AttachmentTotalsRow, er
 }
 
 const countAttachments = `-- name: CountAttachments :one
-SELECT (SELECT count(*) FROM attachments) + (SELECT count(*) FROM pending_attachments)
+SELECT CAST((SELECT count(*) FROM attachments) + (SELECT count(*) FROM pending_attachments) AS INTEGER) AS count
 `
 
 // Pending attachments (a new-ticket draft's files) count: their bytes are
 // in the same store.
 func (q *Queries) CountAttachments(ctx context.Context) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countAttachments)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const getSetting = `-- name: GetSetting :one
