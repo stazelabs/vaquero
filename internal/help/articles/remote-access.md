@@ -49,7 +49,7 @@ The sign-in page has one field, the password. After you sign in, Vaquero takes y
 - A sign-in lasts 30 days from its last use, and at most 90 days.
 - "Sign out" is the arrow button at the foot of the sidebar. "Sign out of every browser" is on [your profile](/help/your-profile) page.
 - After 5 wrong tries in a minute from one address, sign-in waits a minute.
-- Sign-in also waits once there have been 30 wrong tries in a minute from anywhere. A flood of guesses from the internet can make the browser on this computer wait too; browsers already signed in keep working. Tries through the public address don't count against this computer's own sign-in at 127.0.0.1, which keeps its own 30 a minute.
+- Through the public address, sign-in also waits once there have been 30 wrong tries in a minute from anywhere. The browser on this computer, at 127.0.0.1, has its own count of 30 a minute, so a flood of guesses through the public address can't lock it out. Browsers already signed in keep working.
 
 ## Agents and the command line
 
