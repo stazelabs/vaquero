@@ -178,6 +178,7 @@ func NewRouter(d handlers.Deps) http.Handler {
 			r.Get("/new", handlers.TicketNew(d))
 			r.Get("/new/fields", handlers.QuickFields(d))
 			r.With(fs).Post("/tickets", handlers.TicketCreate(d))
+			r.Post("/drafts/{draft}/attachments", handlers.DraftAttachmentUpload(d))
 		})
 		r.Route("/t/{ticket}", func(r chi.Router) {
 			r.Get("/", handlers.TicketShow(d))

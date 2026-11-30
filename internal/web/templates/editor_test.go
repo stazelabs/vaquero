@@ -76,6 +76,12 @@ func TestMarkdownEditorMarkup(t *testing.T) {
 			t.Errorf("%s: data-rows %q, want %s", tc.path, got, tc.rows)
 		}
 		want := tc.attach
+		if tc.path == "/p/VAQ/new" { // a draft's route (VAQ-6, AD-R13)
+			if got := attr(tag, "data-attach-url"); !strings.HasPrefix(got, "/p/VAQ/drafts/") || !strings.HasSuffix(got, "/attachments") {
+				t.Errorf("%s: data-attach-url %q", tc.path, got)
+			}
+			continue
+		}
 		if tc.path == "/t/VAQ-1?edit=plan" {
 			want = attach // the plan takes uploads too (AD-R15)
 		}

@@ -83,7 +83,7 @@ func QuickFields(d Deps) http.HandlerFunc {
 			return
 		}
 		q := r.URL.Query()
-		f := templates.TicketForm{Project: p, Body: q.Get("body"), Priority: q.Get("priority"), Tags: q.Get("tags"), Parent: q.Get("parent")}
+		f := templates.TicketForm{Project: p, Body: q.Get("body"), Priority: q.Get("priority"), Tags: q.Get("tags"), Parent: q.Get("parent"), Draft: draftID(q.Get("draft"))}
 		if err := formChoices(r.Context(), d, p, &f, ""); err != nil {
 			serverError(w, r, d, err)
 			return

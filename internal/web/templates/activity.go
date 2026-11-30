@@ -293,7 +293,11 @@ func EventSentence(e EventView) string {
 		if title == "" {
 			title = e.TicketTitle
 		}
-		return "created " + e.TicketKey + " " + title
+		out := "created " + e.TicketKey + " " + title
+		if files, _ := e.Payload["attachments"].([]any); len(files) > 0 {
+			out += " with " + countLabel(int64(len(files)), "file", "files")
+		}
+		return out
 	case core.EvTicketUpdated:
 		return ticketUpdated(e)
 	case core.EvTicketMoved:

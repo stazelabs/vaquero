@@ -829,3 +829,55 @@ func TestEditorSuggestKeys(t *testing.T) {
 		p.endChecks(w)
 	})
 }
+
+// TestNewTicketPasteImage (VAQ-6, AD-R13, AD-R17): a PNG pasted into the
+// new-ticket form shows in the editor, and creating the ticket attaches it:
+// the description shows the image, the Attachments list has the file and
+// History says "with 1 file". A second tab pasting at the same time keeps
+// its own file apart (Review focus 4).
+func TestNewTicketPasteImage(t *testing.T) {
+	img := bytesOf(galleryPNG(t, 40, 20))
+	eachSize(t, func(t *testing.T, w int64, sc string) {
+		env := webtest.New(t)
+		newProject(t, env, "NEW")
+		const sel = `#f-body`
+		paste := func(p *page, name string) {
+			p.goTo("/p/NEW/new")
+			p.mounted(sel)
+			p.typeInto(sel, "")
+			p.pasteFile(sel, name, "image/png", img)
+			p.until(`/(^|\n)!\[` + name + `\]\(\/attachments\/[0-9A-Z]{26}\/` + name + `\)$/.test(document.querySelector(` + js(sel) + `).value)`)
+			p.key(enter)
+			p.until(inEditor(sel, `img.vq-editor-img[src^="/attachments/"]`))
+			p.typeInto(`#f-title`, "Pasted "+name)
+		}
+		create := func(p *page, n string) {
+			p.reloaded(func() { p.click(`main form button[type="submit"]`) }, `location.pathname === "/t/NEW-`+n+`"`)
+		}
+		p1 := openSized(t, env, w, sc)
+		p2 := openSized(t, env, w, sc)
+		paste(p1, "one.png")
+		paste(p2, "two.png")
+		d1 := eval[string](p1, `document.querySelector('input[name="draft"]').value`)
+		d2 := eval[string](p2, `document.querySelector('input[name="draft"]').value`)
+		if d1 == d2 || d1 == "" {
+			t.Fatalf("drafts %q %q", d1, d2)
+		}
+		p1.endChecks(w)
+		create(p1, "1")
+		create(p2, "2")
+		for _, c := range []struct {
+			p           *page
+			have, avoid string
+		}{{p1, "one.png", "two.png"}, {p2, "two.png", "one.png"}} {
+			c.p.until(`!!document.querySelector('#ticket-desc img[src^="/attachments/"]')`)
+			att := eval[string](c.p, `document.querySelector("#attachments").textContent`)
+			if !strings.Contains(att, c.have) || strings.Contains(att, c.avoid) {
+				t.Errorf("attachments of the %s ticket: %q", c.have, att)
+			}
+			c.p.click(`[role="tab"][data-tab="history"]`)
+			c.p.until(`/created NEW-\d+ Pasted ` + c.have + ` with 1 file/.test(document.body.textContent)`)
+			c.p.endChecks(w)
+		}
+	})
+}

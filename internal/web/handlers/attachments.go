@@ -143,39 +143,63 @@ func uploadedPart(r *http.Request) (*multipart.Part, *api.Failure) {
 // refuses or fails, the bytes are deleted again; a crash in between leaves
 // an orphan for the sweep.
 func storeUpload(ctx context.Context, d Deps, by, ticketID string, part io.Reader, filename string) (gen.Attachment, error) {
+	u, err := putUpload(ctx, d, part)
+	if err != nil {
+		return gen.Attachment{}, err
+	}
+	a, err := d.Core.AddAttachment(ctx, by, core.AttachmentInput{
+		ID: u.id, TicketID: ticketID, Name: filename, ContentType: u.ctype, BlobKey: u.key, Size: int64(len(u.data)),
+	})
+	if err != nil {
+		u.drop(ctx, d)
+		return gen.Attachment{}, err
+	}
+	if api.IsInlineType(u.ctype) {
+		makeThumb(ctx, d, a.ID, bytes.NewReader(u.data))
+	}
+	return a, nil
+}
+
+// storedBytes is an upload's bytes once they are in the blob store and
+// before any row names them.
+type storedBytes struct {
+	id, key, ctype string
+	data           []byte
+}
+
+// putUpload is the byte path of every upload, ticket or draft: it reads at
+// most core.MaxAttachment+1 bytes (errTooLarge past the limit), takes the
+// type from the bytes (never the client), and puts them under a fresh
+// id's key.
+func putUpload(ctx context.Context, d Deps, part io.Reader) (storedBytes, error) {
 	b, err := io.ReadAll(io.LimitReader(part, core.MaxAttachment+1))
 	if err != nil {
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-			return gen.Attachment{}, errTooLarge
+			return storedBytes{}, errTooLarge
 		}
-		return gen.Attachment{}, fmt.Errorf("read upload: %w", err)
+		return storedBytes{}, fmt.Errorf("read upload: %w", err)
 	}
 	if len(b) > core.MaxAttachment {
-		return gen.Attachment{}, errTooLarge
+		return storedBytes{}, errTooLarge
 	}
-	ctype := http.DetectContentType(b)
-	id := idgen.New()
-	key := attachKey(d.Instance, id)
+	u := storedBytes{id: idgen.New(), ctype: http.DetectContentType(b), data: b}
+	u.key = attachKey(d.Instance, u.id)
 	pctx, cancel := context.WithTimeout(ctx, blobs.PutTimeout(int64(len(b))))
 	defer cancel()
-	if err := d.Blobs.Put(pctx, key, bytes.NewReader(b), int64(len(b)), ctype); err != nil {
-		return gen.Attachment{}, fmt.Errorf("store upload: %w", err)
+	if err := d.Blobs.Put(pctx, u.key, bytes.NewReader(b), int64(len(b)), u.ctype); err != nil {
+		return storedBytes{}, fmt.Errorf("store upload: %w", err)
 	}
-	a, err := d.Core.AddAttachment(ctx, by, core.AttachmentInput{
-		ID: id, TicketID: ticketID, Name: filename, ContentType: ctype, BlobKey: key, Size: int64(len(b)),
-	})
-	if err != nil {
-		dctx, dcancel := context.WithTimeout(context.WithoutCancel(ctx), blobDeadline)
-		defer dcancel()
-		if derr := d.Blobs.Delete(dctx, key); derr != nil {
-			d.Logger.ErrorContext(ctx, "delete refused upload", "err", derr, "key", key)
-		}
-		return gen.Attachment{}, err
+	return u, nil
+}
+
+// drop deletes the bytes again after core refused the file; a crash
+// before it leaves an orphan for the sweep.
+func (u storedBytes) drop(ctx context.Context, d Deps) {
+	dctx, dcancel := context.WithTimeout(context.WithoutCancel(ctx), blobDeadline)
+	defer dcancel()
+	if err := d.Blobs.Delete(dctx, u.key); err != nil {
+		d.Logger.ErrorContext(ctx, "delete refused upload", "err", err, "key", u.key)
 	}
-	if api.IsInlineType(ctype) {
-		makeThumb(ctx, d, a.ID, bytes.NewReader(b))
-	}
-	return a, nil
 }
 
 // uploadFailure is the answer to a failed storeUpload, logging what the
@@ -235,6 +259,78 @@ func AttachmentUpload(d Deps) http.HandlerFunc {
 			ID: a.ID, Name: a.Name, URL: attachmentURL(a), Markdown: attachmentMarkdown(a), Image: api.IsInlineType(a.ContentType), Size: a.Size,
 		})
 	}
+}
+
+// DraftAttachmentUpload is POST /p/{key}/drafts/{draft}/attachments (VAQ-6,
+// AD-R13): a file pasted into a create form before its ticket exists. The
+// bytes are stored as any upload's, then recorded as a pending attachment
+// of the draft (no event); the answer is the ticket upload's. The bytes
+// are deleted again when core refuses.
+func DraftAttachmentUpload(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		key := strings.ToUpper(chi.URLParam(r, "key"))
+		p, err := d.R.GetProjectByKey(r.Context(), key)
+		if errors.Is(err, sql.ErrNoRows) {
+			api.WriteFailure(w, api.NotFound("No project "+key+"."))
+			return
+		}
+		if err != nil {
+			d.Logger.ErrorContext(r.Context(), "get project", "err", err)
+			api.WriteFailure(w, api.Internal())
+			return
+		}
+		part, f := uploadedPart(r)
+		if f != nil {
+			api.WriteFailure(w, f)
+			return
+		}
+		u, err := putUpload(r.Context(), d, part)
+		if err != nil {
+			api.WriteFailure(w, uploadFailure(r, d, err))
+			return
+		}
+		pa, err := d.Core.AddPendingAttachment(r.Context(), d.Actor.ID, p.ID, chi.URLParam(r, "draft"), core.AttachmentInput{
+			ID: u.id, Name: part.FileName(), ContentType: u.ctype, BlobKey: u.key, Size: int64(len(u.data)),
+		})
+		if err != nil {
+			u.drop(r.Context(), d)
+			api.WriteFailure(w, uploadFailure(r, d, err))
+			return
+		}
+		a := pendingAsAttachment(pa)
+		if api.IsInlineType(a.ContentType) {
+			makeThumb(r.Context(), d, a.ID, bytes.NewReader(u.data))
+		}
+		api.WriteJSON(w, http.StatusCreated, uploadedFile{
+			ID: a.ID, Name: a.Name, URL: attachmentURL(a), Markdown: attachmentMarkdown(a), Image: api.IsInlineType(a.ContentType), Size: a.Size,
+		})
+	}
+}
+
+// pendingAsAttachment is a draft's file in the shape the serving code
+// reads; it has no ticket.
+func pendingAsAttachment(p gen.PendingAttachment) gen.Attachment {
+	return gen.Attachment{ID: p.ID, UploadedBy: p.UploadedBy, Name: p.Name, ContentType: p.ContentType,
+		Size: p.Size, BlobKey: p.BlobKey, CreatedAt: p.CreatedAt}
+}
+
+// findAttachment is the attachment id names for this request's actor: a
+// ticket's, else the actor's own pending file (AD-R13). Anyone else's
+// pending file is sql.ErrNoRows, the same as an unknown id.
+func findAttachment(ctx context.Context, d Deps, id string) (gen.Attachment, error) {
+	id = strings.ToUpper(id)
+	a, err := d.R.GetAttachment(ctx, id)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return a, err
+	}
+	pa, err := d.R.GetPendingAttachment(ctx, id)
+	if err != nil {
+		return gen.Attachment{}, err
+	}
+	if pa.UploadedBy != d.Actor.ID {
+		return gen.Attachment{}, sql.ErrNoRows
+	}
+	return pendingAsAttachment(pa), nil
 }
 
 // AttachmentDelete removes an attachment of this ticket, then its bytes. A
@@ -313,7 +409,7 @@ func AttachmentServe(d Deps) http.HandlerFunc {
 		// r.URL.Path is decoded, so the canonical (escaped) URL compares
 		// equal to the stored name and never redirects to itself.
 		id, name, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/attachments/"), "/")
-		a, err := d.R.GetAttachment(r.Context(), strings.ToUpper(id))
+		a, err := findAttachment(r.Context(), d, id)
 		if errors.Is(err, sql.ErrNoRows) {
 			NotFound(d)(w, r)
 			return
@@ -350,7 +446,7 @@ func AttachmentThumb(d Deps) http.HandlerFunc {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Content-Security-Policy", "sandbox")
 		id := chi.URLParam(r, "id")
-		a, err := d.R.GetAttachment(r.Context(), strings.ToUpper(id))
+		a, err := findAttachment(r.Context(), d, id)
 		if errors.Is(err, sql.ErrNoRows) {
 			NotFound(d)(w, r)
 			return

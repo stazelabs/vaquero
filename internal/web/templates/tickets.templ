@@ -14,6 +14,7 @@ type TicketForm struct {
 	Title, Body, StatusID, Priority, AssigneeID string
 	Parent, MilestoneID, Tags                   string
 	Tier, Model                                 string
+	Draft                                       string
 	Statuses, Assignees, Milestones             []Option
 	Errors                                      map[string]string
 }
@@ -174,7 +175,10 @@ type ReadinessView struct {
 // component the page and quick create (and later its editor) reach it by.
 // pfx is the id prefix, so two forms on a page never share an id.
 templ descriptionField(f TicketForm, pfx string, rows int) {
-	@MarkdownEditor(InputProps{Name: "body", ID: pfx + "body", Label: "Description", Value: f.Body, Rows: rows, Placeholder: "Markdown works here.", Error: f.Errors["body"], Project: f.Project.Key, Markdown: true})
+	@MarkdownEditor(InputProps{Name: "body", ID: pfx + "body", Label: "Description", Value: f.Body, Rows: rows, Placeholder: "Markdown works here.", Error: f.Errors["body"], Project: f.Project.Key, Draft: f.Draft, Markdown: true})
+	if f.Draft != "" {
+		<input type="hidden" name="draft" value={ f.Draft }/>
+	}
 }
 
 // sideFields are the new-ticket form's other fields, shared by the form
@@ -209,7 +213,7 @@ templ TicketFormPage(f TicketForm) {
 			<div class="space-y-4 lg:col-span-2">
 				@TextInput(InputProps{Name: "title", Label: "Title", Value: f.Title, Required: true, Error: f.Errors["title"]})
 				@descriptionField(f, "f-", 12)
-				<p class="text-sm text-muted">Attach files after creating the ticket.</p>
+				<p class="text-sm text-muted">Paste or drop files into the description; they are attached when you create the ticket.</p>
 			</div>
 			<div class="space-y-4">
 				@sideFields(f, "f-")
