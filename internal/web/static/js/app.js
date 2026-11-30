@@ -1286,6 +1286,15 @@ window.vqFocusTarget = function (card) {
   document.body.addEventListener("htmx:oobAfterSwap", after);
 })();
 
+// VAQ-262: a refresh of the runs list tells the page's runs-state request
+// (outside #runs) to ask again, so its states follow the list.
+document.body.addEventListener("htmx:afterSettle", function (ev) {
+  var target = (ev.detail && ev.detail.target) || ev.target;
+  if (target && target.id === "runs") {
+    document.body.dispatchEvent(new CustomEvent("vq:runs-swapped"));
+  }
+});
+
 // Focus, the inbox and the runs pages: a live refresh replaces #focus,
 // #inbox, #runs or #run-work, and the disclosures that were open ("N more
 // ready", "M waiting", a group's "N more"; a ruling, Show plan, Answered
