@@ -51,8 +51,9 @@ type sessionRef struct {
 // SessionOrigin resolves the request's session into its core.Origin
 // (Session, SessionID), after APIToken so it knows the acting actor. A
 // Vaquero-Session naming a live session of the acting actor's attaches it;
-// else, in local mode, Vaquero-Ancestors attaches the acting actor's live
-// session whose harness pid is the nearest in the list. Anything else (an
+// else Vaquero-Ancestors attaches the acting actor's live session whose
+// harness pid is the nearest in the list (in both modes while there is one
+// user: AE-R6, VAQ-104). Anything else (an
 // unknown, ended or lapsed session, another actor's, a malformed header)
 // is ignored silently: no session, no error. mcpserver's in-process calls
 // carry the /mcp request's origin, so a bridge's session reaches its tools.

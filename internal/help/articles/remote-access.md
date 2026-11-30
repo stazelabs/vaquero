@@ -35,7 +35,11 @@ A static domain keeps `VQ_PUBLIC_URL` the same from one day to the next. Behind 
 
     VQ_CLIENT_IP_HEADER=X-Forwarded-For
 
-Some hosts name it differently, such as `Fly-Client-IP` on fly. The tunnel is only transport: the password protects everything.
+Some hosts name it differently, such as `Fly-Client-IP` on fly.
+
+Leave the Host header as the browser sent it: don't set the tunnel to rewrite it. Vaquero needs the public address as the Host to give the public side its secure sign-in.
+
+The password keeps out anyone who has the address. The tunnel service carries the traffic and ends the encrypted connection, so you trust it with everything that passes through, the password included.
 
 ## Signing in
 
@@ -45,6 +49,7 @@ The sign-in page has one field, the password. After you sign in, Vaquero takes y
 - A sign-in lasts 30 days from its last use, and at most 90 days.
 - "Sign out" is the arrow button at the foot of the sidebar. "Sign out of every browser" is on [your profile](/help/your-profile) page.
 - After 5 wrong tries in a minute from one address, sign-in waits a minute.
+- Sign-in also waits once there have been 30 wrong tries in a minute from anywhere. A flood of guesses from the internet can make the browser on this computer wait too; browsers already signed in keep working.
 
 ## Agents and the command line
 
@@ -62,7 +67,7 @@ A sign-in never opens the API, and a token never opens a page.
 
 ## Backups, export and import
 
-The password and the signed-in browsers are never exported. After importing into a hosted data directory, run `vaquero password` before the next start. Restoring a backup brings back the password as it was then. See [Your data and backups](/help/data-and-backups).
+The password and the signed-in browsers are never exported. After importing into a hosted data directory, run `vaquero password` before the next start. An import also replaces the local token and removes every other token, so remote agents and servers saved with `vaquero server new` need a new token from the API tokens page. Restoring a backup brings back the password as it was then. See [Your data and backups](/help/data-and-backups).
 
 ## Turning it off
 

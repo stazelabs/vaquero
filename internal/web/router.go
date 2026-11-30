@@ -83,9 +83,10 @@ func NewRouter(d handlers.Deps) http.Handler {
 		OneUser: true, OwnerID: d.Actor.ID, Agent: d.Core.EnsureAgent})
 	apiRoutes := chi.NewRouter()
 	apiRoutes.Route("/api/v1", func(r chi.Router) { mountAPI(r, d) })
-	// After the token: the request's agent session (Vaquero-Session, or in
-	// local mode Vaquero-Ancestors), only ever the acting actor's, joins its
-	// origin (run Y).
+	// After the token: the request's agent session (Vaquero-Session, or
+	// Vaquero-Ancestors), only ever the acting actor's, joins its origin (run
+	// Y). Ancestry runs in both modes while there is one user (AE-R6,
+	// VAQ-104).
 	session := handlers.SessionOrigin(d)
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(middleware.APIHeaders, auth, session)
