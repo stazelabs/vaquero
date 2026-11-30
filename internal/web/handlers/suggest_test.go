@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stazelabs/vaquero/internal/core"
+	"github.com/stazelabs/vaquero/internal/db/gen"
 	"github.com/stazelabs/vaquero/internal/web/webtest"
 )
 
@@ -109,6 +110,22 @@ func TestSuggestTickets(t *testing.T) {
 		})
 	}
 
+	t.Run("an old key suggests the ticket under its key now", func(t *testing.T) {
+		// OTH-1 moves to VAQ: it is VAQ-15 now and OTH-1 once was.
+		tk, err := e.Deps.R.GetTicketByNumber(bg, gen.GetTicketByNumberParams{ProjectID: o.ID, Number: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.Deps.Core.MoveTicketToProject(bg, e.Deps.Actor.ID, tk.ID, p.ID, 0); err != nil {
+			t.Fatal(err)
+		}
+		if got := suggestKeys(t, e, "OTH-1", "VAQ"); strings.Join(got, " ") != "VAQ-15" {
+			t.Errorf("OTH-1: %v", got)
+		}
+		if got := suggestKeys(t, e, "OTH-", "VAQ"); strings.Join(got, " ") != "OTH-2" {
+			t.Errorf("OTH-: %v", got)
+		}
+	})
 	t.Run("twenty matches keep eight", func(t *testing.T) {
 		if got := suggestKeys(t, e, "BIG-", "BIG"); len(got) != 8 {
 			t.Errorf("%d suggestions: %v", len(got), got)

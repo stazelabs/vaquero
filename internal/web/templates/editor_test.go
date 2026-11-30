@@ -156,3 +156,42 @@ func TestEditorScriptOnlyWhereUsed(t *testing.T) {
 		}
 	}
 }
+
+// TestEditorSuggestScoping (AD-R9): every body box asks for suggestions
+// with its own project first, the comment edit box included.
+func TestEditorSuggestScoping(t *testing.T) {
+	e := webtest.New(t)
+	ctx := t.Context()
+	if _, err := e.Deps.Core.CreateProject(ctx, e.Deps.Actor.ID, core.ProjectInput{Key: "VAQ", Name: "Vaquero"}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := e.Deps.Core.CreateProject(ctx, e.Deps.Actor.ID, core.ProjectInput{Key: "OTH", Name: "Other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tk, err := e.Deps.Core.CreateTicket(ctx, e.Deps.Actor.ID, p.ID, core.TicketInput{Title: "Boxes", Body: "Text."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cm, err := e.Deps.Core.AddComment(ctx, e.Deps.Actor.ID, tk.ID, "Hello.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := e.Client()
+	for _, tc := range []struct{ path, id string }{
+		{"/t/OTH-1?edit=description", "f-body"},
+		{"/t/OTH-1?edit=plan", "plan-body"},
+		{"/t/OTH-1", "comment-body"},
+		{"/t/OTH-1?edit=" + cm.ID, "c-body-" + cm.ID},
+		{"/p/OTH/new", "f-body"},
+	} {
+		tag, ok := boxesByID(c.Get(tc.path).Body)[tc.id]
+		if !ok {
+			t.Errorf("%s: no box #%s", tc.path, tc.id)
+			continue
+		}
+		if got := attr(tag, "data-suggest-url"); got != "/suggest/tickets?project=OTH" {
+			t.Errorf("%s: data-suggest-url %q", tc.path, got)
+		}
+	}
+}

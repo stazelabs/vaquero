@@ -14,6 +14,7 @@ import (
 	"github.com/chromedp/cdproto/domdebugger"
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/input"
+	cdppage "github.com/chromedp/cdproto/page"
 	cdpruntime "github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
@@ -593,10 +594,9 @@ func TestEditorSuggestsTickets(t *testing.T) {
 		if !in {
 			t.Errorf("the list is outside the viewport at %d px", w)
 		}
-		// CodeMirror ignores Enter for 75 ms after a list opens, as a typist
-		// who hasn't seen it yet; wait out what a person would.
-		p.until(`(function () { var n = performance.now(); if (window.vqSeen === undefined) { window.vqSeen = n; } return n - window.vqSeen > 200; })()`)
-		p.key("\r")
+		// Choosing by click: CodeMirror's click is not held back for a
+		// typist who hasn't seen the list yet, as its keys are.
+		p.click(`.vq-editor .cm-tooltip-autocomplete li`)
 		p.until(suggestTop + ` === ""`)
 		if got := p.value(box); got != "See SUG-1" {
 			t.Errorf("the box holds %q", got)
@@ -793,6 +793,38 @@ func TestEditorTakesOverTheBox(t *testing.T) {
 		p.key("X")
 		if v := p.value("#qc-body"); v != "aXb" {
 			t.Errorf("the box holds %q", v)
+		}
+		p.endChecks(w)
+	})
+}
+
+// TestEditorSuggestKeys (AD-R9, AD-R11): Enter and Tab choose the suggestion
+// and insert only the key. CodeMirror holds both back for 75 ms after a list
+// opens, so these pages set the delay to 0 through the flag app.js reads.
+func TestEditorSuggestKeys(t *testing.T) {
+	eachSize(t, func(t *testing.T, w int64, sc string) {
+		env, _, _ := editorFixture(t, "SUG", "Text.")
+		p := openSized(t, env, w, sc)
+		if _, err := chromedp.Call(p.ctx, cdppage.AddScriptToEvaluateOnNewDocument, cdppage.AddScriptToEvaluateOnNewDocumentParams{Source: "window.vqInteractionDelay = 0"}); err != nil {
+			t.Fatal(err)
+		}
+		p.goTo("/t/SUG-1")
+		const box = `#comment-body`
+		p.mounted(box)
+		p.typeInto(box, "SUG-1")
+		p.until(`/^SUG-1\s*Edit me/.test(` + suggestTop + `)`)
+		p.key("\r")
+		p.until(suggestTop + ` === ""`)
+		if got := p.value(box); got != "SUG-1" {
+			t.Errorf("Enter: the box holds %q", got)
+		}
+		p.typeInto(box, " and SUG-")
+		p.until(`/^SUG-/.test(` + suggestTop + `)`)
+		p.key("\t")
+		p.until(suggestTop + ` === ""`)
+		got := p.value(box)
+		if !strings.HasPrefix(got, "SUG-1 and SUG-") || strings.ContainsAny(got, "\t\n") {
+			t.Errorf("Tab: the box holds %q", got)
 		}
 		p.endChecks(w)
 	})

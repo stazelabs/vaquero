@@ -29,7 +29,7 @@ type suggestion struct {
 
 // SuggestTickets answers the Markdown editor's ticket suggestions (AD-R10):
 // ?q= is "KEY-" and a number prefix or title words, ?project= the page's
-// project, whose tickets come first. A key that names no project, in any
+// project (kept for the page's sake; the key decides the project). A key that names no project, in any
 // state, or a malformed q answers an empty list. Reads only.
 func SuggestTickets(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -51,13 +51,7 @@ func SuggestTickets(d Deps) http.HandlerFunc {
 			return
 		}
 		arg := gen.ListLinkTargetsParams{Key: target.Key}
-		// The page's project only orders; an unknown one loses that.
-		if home, err := d.R.GetProjectByKey(r.Context(), r.URL.Query().Get("project")); err == nil {
-			arg.HomeID = home.ID
-		} else if !errors.Is(err, sql.ErrNoRows) {
-			serverError(w, r, d, err)
-			return
-		}
+		var old []gen.ListOldKeyTargetsRow
 		rest := strings.TrimSpace(m[2])
 		if rest != "" && strings.Trim(rest, "0123456789") == "" {
 			n := strings.TrimLeft(rest, "0")
@@ -66,6 +60,11 @@ func SuggestTickets(d Deps) http.HandlerFunc {
 				return
 			}
 			arg.NumPrefix, arg.Exact = n, n
+			old, err = d.R.ListOldKeyTargets(r.Context(), gen.ListOldKeyTargetsParams{ProjectID: target.ID, NumPrefix: n, Exact: n})
+			if err != nil {
+				serverError(w, r, d, err)
+				return
+			}
 		} else {
 			arg.Title = rest
 		}
@@ -74,11 +73,26 @@ func SuggestTickets(d Deps) http.HandlerFunc {
 			serverError(w, r, d, err)
 			return
 		}
-		for _, row := range rows {
-			if len(out) == suggestMax {
-				break
+		// An old key typed in full goes first, under the key it has now;
+		// the others follow the current tickets. Each ticket once.
+		seen := map[string]bool{}
+		add := func(project string, number int64, title string) {
+			key := core.TicketKey{Project: project, Number: number}.String()
+			if len(out) < suggestMax && !seen[key] {
+				seen[key] = true
+				out = append(out, suggestion{Key: key, Title: title})
 			}
-			out = append(out, suggestion{Key: core.TicketKey{Project: row.ProjectKey, Number: row.Number}.String(), Title: row.Title})
+		}
+		for _, o := range old {
+			if o.Exact {
+				add(o.ProjectKey, o.Number, o.Title)
+			}
+		}
+		for _, row := range rows {
+			add(row.ProjectKey, row.Number, row.Title)
+		}
+		for _, o := range old {
+			add(o.ProjectKey, o.Number, o.Title)
 		}
 		api.WriteJSON(w, http.StatusOK, map[string]any{"tickets": out})
 	}

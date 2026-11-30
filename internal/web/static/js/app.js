@@ -1724,14 +1724,18 @@ document.addEventListener("change", function (ev) {
   var KEYREST = /^[A-Za-z0-9\u00c0-\uffff -]{0,40}$/;
   function suggestToken(context) {
     var line = context.state.doc.lineAt(context.pos);
-    var before = line.text.slice(Math.max(0, context.pos - line.from - 80), context.pos - line.from);
-    var base = line.from + Math.max(0, context.pos - line.from - 80);
+    // One character before the 80 looked at is context only: a token can't
+    // start at the cut, as if the cut were a word boundary.
+    var cut = Math.max(0, context.pos - line.from - 81);
+    var before = line.text.slice(cut, context.pos - line.from);
+    var lead = cut > 0 ? 1 : 0;
+    var base = line.from + cut;
     var m, best = null;
     KEYSTART.lastIndex = 0;
     while ((m = KEYSTART.exec(before)) !== null) {
       var start = m.index + m[1].length;
       var text = before.slice(start);
-      if (KEYREST.test(text.slice(m[2].length))) {
+      if (start >= lead && KEYREST.test(text.slice(m[2].length))) {
         best = { from: base + start, text: text };
       }
       KEYSTART.lastIndex = m.index + m[1].length + 1;
@@ -1861,6 +1865,9 @@ document.addEventListener("change", function (ev) {
         icons: false,
         defaultKeymap: false,
         activateOnTyping: true,
+        // CodeMirror ignores Enter and Tab for 75 ms after a list opens;
+        // a page flag lets the browser tests keep their keys honest.
+        interactionDelay: typeof window.vqInteractionDelay === "number" ? window.vqInteractionDelay : 75,
         maxRenderedOptions: 8
       }) : [],
       CM.markdownLanguage,
