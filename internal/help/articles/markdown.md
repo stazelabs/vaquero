@@ -102,6 +102,10 @@ In the history, a person's or agent's name links to Activity filtered to them, a
 
 In a description, comment or plan, typing a project's key in capitals and a hyphen, such as `VAQ-`, lists tickets: the newest of that project, or those whose number starts with what follows (`VAQ-1`), or whose title has the words you type (`VAQ-paste`). Enter, Tab or a click puts in the plain key, `VAQ-12`, and Escape closes the list and leaves you in the box. Lower case and a name that isn't a project's key, such as `UTF-8`, list nothing. What is saved is the text as typed.
 
+## While you type
+
+A description, plan or comment box shows the Markdown as you type it, with a few marks coloured. A line holding only an attachment's image shows the image, and a line holding only a link to an attachment shows a chip with the file's name; move the cursor onto the line and its Markdown shows, to change, move or delete. What is saved is the text exactly as you typed it: nothing is renumbered, re-bulleted or trimmed.
+
 ## Images and attachments
 
 An image is a link with `!` in front: `![what it shows](address)`. Only an attachment shows as an image. Pasting or dropping a file into a description or comment attaches it and writes the reference for you, an image for a picture and a link for any other file; `vaquero attachment new` prints the same reference. See [Attachments](/help/attachments).

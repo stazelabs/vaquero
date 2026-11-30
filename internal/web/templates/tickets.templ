@@ -130,8 +130,10 @@ type TicketView struct {
 	PlanNote         string
 	RefErr, RefTyped map[string]string
 	// DescNote is the stale-save sentence over an open description editor:
-	// the draft is kept, now at the current version.
-	DescNote string
+	// the draft is kept, now at the current version. DescCurrent is the
+	// description as it is now, rendered, folded under the note (AD-R14).
+	DescNote    string
+	DescCurrent template.HTML
 	// SavedFrom is the version the page's own save was made from, set on
 	// the head that answers it (data-saved-from): app.js moves an open
 	// description editor still at that version to the head's, so the
@@ -1160,7 +1162,8 @@ templ refLink(t TicketRef) {
 // CommentItem is one comment. Edit reads its form in place (GET
 // /t/{ticket}/comments/{id}/edit); Save answers the comment again and
 // Cancel reads it back from the page. Without JavaScript Edit opens the
-// page with ?edit=, and Save and Cancel go back to it.
+// page with ?edit=, and Save and Cancel go back to it. One's own comment's
+// text is a click target for its Edit (AD-R14); others' is not.
 templ CommentItem(key string, c CommentRow) {
 	<li id={ "c-" + c.ID } class={ panelClass }>
 		<p class="flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
@@ -1179,12 +1182,18 @@ templ CommentItem(key string, c CommentRow) {
 				</div>
 			</form>
 		} else {
-			<div class={ "mt-2 " + proseClass }>
-				@templ.Raw(string(c.Body))
-			</div>
+			if c.Mine {
+				<div data-click-edit={ "c-" + c.ID } class={ "mt-2 cursor-text " + proseClass }>
+					@templ.Raw(string(c.Body))
+				</div>
+			} else {
+				<div class={ "mt-2 " + proseClass }>
+					@templ.Raw(string(c.Body))
+				</div>
+			}
 			if c.Mine {
 				<div class="mt-2 flex items-center gap-4">
-					<a href={ templ.SafeURL("/t/" + key + "?edit=" + c.ID + "#c-" + c.ID) } hx-get={ "/t/" + key + "/comments/" + c.ID + "/edit" } hx-target={ "#c-" + c.ID } hx-swap="outerHTML" data-comment-edit class="text-xs text-muted hover:text-accent">Edit</a>
+					<a href={ templ.SafeURL("/t/" + key + "?edit=" + c.ID + "#c-" + c.ID) } hx-get={ "/t/" + key + "/comments/" + c.ID + "/edit" } hx-target={ "#c-" + c.ID } hx-swap="outerHTML" data-comment-edit data-edit-control class="text-xs text-muted hover:text-accent">Edit</a>
 					<form method="post" action={ templ.SafeURL("/t/" + key + "/comments/" + c.ID + "/delete") } data-confirm="Delete this comment?">
 						<button type="submit" class="text-xs text-muted hover:text-danger">Delete</button>
 					</form>
@@ -1198,7 +1207,11 @@ templ CommentItem(key string, c CommentRow) {
 // editor into it from the page (?edit=description), with the text and
 // version as they are now; Save posts the field route, which answers this
 // part (and the head, out of band, at the new version); Cancel reads the
-// text back. Paste and drop upload into the box as before.
+// text back. Paste and drop upload into the box as before. A click in the
+// rendered text opens the editor through Edit (AD-R14: data-click-edit
+// names the part, data-edit-control its Edit); an empty description is
+// one "Add a description" control. A stale save folds the description as
+// it is now under the note.
 templ TicketDesc(v TicketView) {
 	<div id="ticket-desc">
 		if v.Edit == "body" {
@@ -1206,6 +1219,16 @@ templ TicketDesc(v TicketView) {
 				<input type="hidden" name="version" value={ strconv.FormatInt(v.Ticket.Version, 10) }/>
 				if v.DescNote != "" {
 					<p role="alert" class="text-sm text-danger">{ v.DescNote }</p>
+					<details data-desc-current class="rounded-md border border-line px-3 py-2">
+						<summary class="cursor-pointer text-xs text-muted hover:text-accent">Current description</summary>
+						if v.DescCurrent == "" {
+							<p class="mt-2 text-sm text-muted">The description is empty now.</p>
+						} else {
+							<div class={ "mt-2 " + proseClass }>
+								@templ.Raw(string(v.DescCurrent))
+							</div>
+						}
+					</details>
 				}
 				@MarkdownEditor(InputProps{Name: "body", Label: "Description", Value: typed(v, "body", v.Ticket.Body), Rows: 12, Placeholder: "Markdown works here.", Error: v.FieldErr["body"], Attrs: attachAttrs(v.Key), Project: v.Project.Key, Markdown: true})
 				<p class="text-sm text-muted">Paste or drop files into the description to attach them.</p>
@@ -1215,16 +1238,19 @@ templ TicketDesc(v TicketView) {
 				</div>
 			</form>
 		} else {
-			<div class="mb-2 flex justify-end">
-				<a href={ templ.SafeURL("/t/" + v.Key + "?edit=description#description") } hx-get={ "/t/" + v.Key + "?edit=description" } hx-select="#ticket-desc" hx-target="#ticket-desc" hx-swap="outerHTML" data-desc-edit class={ btnSecondary + " gap-1.5" }>
-					@Icon("edit")
-					Edit
-				</a>
-			</div>
 			if v.Body == "" {
-				<p class="text-sm text-muted">No description.</p>
+				<a href={ templ.SafeURL("/t/" + v.Key + "?edit=description#description") } hx-get={ "/t/" + v.Key + "?edit=description" } hx-select="#ticket-desc" hx-target="#ticket-desc" hx-swap="outerHTML" data-desc-edit data-edit-control class="flex w-full items-center gap-1.5 rounded-md border border-dashed border-line px-3 py-2 text-sm text-muted hover:border-accent hover:text-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50">
+					@Icon("edit")
+					Add a description
+				</a>
 			} else {
-				<div class={ proseClass }>
+				<div class="mb-2 flex justify-end">
+					<a href={ templ.SafeURL("/t/" + v.Key + "?edit=description#description") } hx-get={ "/t/" + v.Key + "?edit=description" } hx-select="#ticket-desc" hx-target="#ticket-desc" hx-swap="outerHTML" data-desc-edit data-edit-control class={ btnSecondary + " gap-1.5" }>
+						@Icon("edit")
+						Edit
+					</a>
+				</div>
+				<div data-click-edit="ticket-desc" class={ proseClass + " cursor-text" }>
 					@templ.Raw(string(v.Body))
 				</div>
 			}

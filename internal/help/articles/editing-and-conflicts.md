@@ -12,7 +12,9 @@ Every ticket has a version number that rises each time the ticket changes. A tic
 
 If the ticket changed after your page read it (someone saved it, or a tag change in project settings), your change is refused and nothing is saved. A toast says "This ticket changed since you opened it.", and the field bar shows the ticket as it is now, so you see their change rather than overwrite it. Choose again if you still want yours. The page follows changes as they happen, so this mostly comes up when two changes land at once.
 
-A description you are writing stays open with your text when its save is refused, with "This ticket changed since you opened it." above the box until you save or cancel; it then carries the current version, so saving again replaces the other change knowingly. Open the ticket in another tab first to see what changed.
+A description you are writing stays open with your text when its save is refused, with "This ticket changed since you opened it." above the box until you save or cancel; it then carries the current version, so saving again replaces the other change knowingly. Under the note, Current description opens the description as it is now, so you can see what changed before you save. Cancel or Escape then asks "Discard your changes?" first, since your text isn't saved.
+
+The description and your own comments open when you click their text (see [Editing a ticket](/help/projects-and-tickets#editing-a-ticket)). A box you have typed in never closes without asking: Escape and Cancel ask "Discard your changes?", and changes made elsewhere meanwhile, such as an agent moving the ticket or commenting, refresh the rest of the page without touching the box, its text or its cursor.
 
 A title you are editing stays open with your text too, with the current title under it, and it stays open while other parts of the page change; Enter then replaces the title knowingly, and Escape puts back the current one.
 

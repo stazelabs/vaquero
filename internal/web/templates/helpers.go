@@ -257,6 +257,8 @@ var shortcuts = [][2]string{
 	{"x", "On a list, select or unselect the focused row"},
 	{"Shift+click", "On a list, select the rows from the last one you picked"},
 	{"s p a m l", "With rows selected, open the bulk bar's Status, Priority, Assignee, Milestone and Tags menus"},
+	{"⌘Enter / Ctrl+Enter", "In a text box, save"},
+	{"esc / Tab", "In a text box, cancel (asking if you changed it) or leave it"},
 	{"?", "This list"},
 	{"esc", "Close; on a list, clear the selection"},
 }

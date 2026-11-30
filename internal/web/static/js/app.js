@@ -633,7 +633,10 @@ window.vqDragging = false;
 // button takes the label of the button that submitted the form; Cancel,
 // Escape or a click on the backdrop close it and nothing is posted; confirm
 // submits the original form, with its original submitter. Without this
-// script the form posts directly.
+// script the form posts directly. window.vqAsk(question, okLabel,
+// onConfirm) asks in the same dialog with no form (AD-R14): onConfirm runs
+// on confirm, nothing on Cancel, Escape or the backdrop, and the focus goes
+// back where it was.
 (function () {
   var dialog = document.getElementById("vq-confirm");
   if (!dialog) {
@@ -671,6 +674,16 @@ window.vqDragging = false;
     dialog.showModal();
     cancel.focus();
   }, true);
+  window.vqAsk = function (question, okLabel, onConfirm) {
+    if (dialog.open) {
+      return;
+    }
+    pending = { ask: onConfirm, back: document.activeElement };
+    message.textContent = question;
+    ok.textContent = okLabel || "Confirm";
+    dialog.showModal();
+    cancel.focus();
+  };
   cancel.addEventListener("click", function () { dialog.close(); });
   dialog.addEventListener("click", function (ev) {
     if (ev.target !== dialog) {
@@ -691,8 +704,9 @@ window.vqDragging = false;
     }
     var p = pending;
     pending = null;
-    if (p && p.submitter && p.submitter.isConnected) {
-      p.submitter.focus({ preventScroll: true });
+    var back = p && (p.submitter || p.back);
+    if (back && back.isConnected && back !== document.body) {
+      back.focus({ preventScroll: true });
     }
   });
   ok.addEventListener("click", function () {
@@ -700,6 +714,10 @@ window.vqDragging = false;
     pending = null;
     dialog.close();
     if (!p) {
+      return;
+    }
+    if (p.ask) {
+      p.ask();
       return;
     }
     var form = p.form;
@@ -2409,6 +2427,139 @@ document.addEventListener("change", function (ev) {
   });
 })();
 
+// Click to edit (AD-R14). A click in the rendered description, or in one's
+// own comment ([data-click-edit] names its part), opens that part's editor
+// through its Edit ([data-edit-control], the same htmx GET), unless it
+// lands on or in a link, an image, a task box, a button, a summary or a
+// git name, ends a text selection in the part, or is a middle or modified
+// click. The clicked text node's text around the click (40 characters at
+// most) and the click's offset in it are kept; when the editor settles,
+// window.vqClickCaret(elt, source) finds that snippet in the source (the
+// match nearest the click's fraction of the text) and gives the cursor's
+// place, or nothing (the end) without a match or for another request.
+// A box's Cancel, and so Escape, with changes asks "Discard your
+// changes?" first (AD-R11). Changes: the text differs from what the box
+// opened with, or a refused save kept a draft there (its role="alert"
+// note). Without JavaScript nothing is clickable and Edit is a link.
+(function () {
+  var SKIP = "a, img, input, button, select, textarea, label, summary, [data-git]";
+  var CANCELS = "[data-desc-cancel], [data-plan-cancel], [data-comment-cancel]";
+  var caret = null;
+
+  function pointAt(x, y) {
+    if (document.caretPositionFromPoint) {
+      var c = document.caretPositionFromPoint(x, y);
+      return c ? { node: c.offsetNode, offset: c.offset } : null;
+    }
+    if (document.caretRangeFromPoint) {
+      var r = document.caretRangeFromPoint(x, y);
+      return r ? { node: r.startContainer, offset: r.startOffset } : null;
+    }
+    return null;
+  }
+
+  function selectedIn(el) {
+    var sel = window.getSelection ? window.getSelection() : null;
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+      return false;
+    }
+    return el.contains(sel.anchorNode) || el.contains(sel.focusNode) || sel.getRangeAt(0).intersectsNode(el);
+  }
+
+  document.addEventListener("click", function (ev) {
+    if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) {
+      return;
+    }
+    var t = ev.target && ev.target.nodeType === 1 ? ev.target : ev.target && ev.target.parentElement;
+    var el = t ? t.closest("[data-click-edit]") : null;
+    if (!el) {
+      return;
+    }
+    var skip = t.closest(SKIP);
+    if ((skip && el.contains(skip)) || selectedIn(el)) {
+      return;
+    }
+    var part = document.getElementById(el.getAttribute("data-click-edit"));
+    var control = part ? part.querySelector("[data-edit-control]") : null;
+    if (!control) {
+      return;
+    }
+    caret = { control: control, snippet: "", offset: 0, frac: 1 };
+    var at = pointAt(ev.clientX, ev.clientY);
+    if (at && at.node && at.node.nodeType === 3 && el.contains(at.node)) {
+      var text = at.node.data;
+      var o = Math.max(0, Math.min(at.offset, text.length));
+      var from = Math.max(0, o - 20);
+      var to = Math.min(text.length, o + 20);
+      var before = document.createRange();
+      before.selectNodeContents(el);
+      before.setEnd(at.node, o);
+      var all = el.textContent.length;
+      caret.snippet = text.slice(from, to);
+      caret.offset = o - from;
+      caret.frac = all ? before.toString().length / all : 0;
+    }
+    control.click();
+  });
+  // A request for that editor that fails leaves nothing to place.
+  document.body.addEventListener("htmx:afterRequest", function (ev) {
+    if (caret && ev.detail && ev.detail.elt === caret.control && !ev.detail.successful) {
+      caret = null;
+    }
+  });
+
+  window.vqClickCaret = function (elt, source) {
+    var c = caret;
+    if (!c || c.control !== elt) {
+      return undefined;
+    }
+    caret = null;
+    if (!c.snippet.trim()) {
+      return undefined;
+    }
+    var want = c.frac * source.length;
+    var best = -1;
+    for (var i = source.indexOf(c.snippet); i >= 0; i = source.indexOf(c.snippet, i + 1)) {
+      if (best < 0 || Math.abs(i - want) < Math.abs(best - want)) {
+        best = i;
+      }
+    }
+    return best < 0 ? undefined : best + c.offset;
+  };
+
+  function changed(form) {
+    var alert = !!form.querySelector('[role="alert"]');
+    return Array.prototype.some.call(form.querySelectorAll("textarea"), function (ta) {
+      return ta.value !== ta.defaultValue || (alert && ta.value !== "");
+    });
+  }
+  // Capture, before htmx's own listener on the link: a Cancel with changes
+  // goes ahead only once Discard is chosen.
+  document.addEventListener("click", function (ev) {
+    var c = ev.target && ev.target.closest ? ev.target.closest(CANCELS) : null;
+    if (!c || c.vqDiscard || !window.vqAsk) {
+      return;
+    }
+    var form = c.closest("form");
+    if (!form || !changed(form)) {
+      return;
+    }
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    window.vqAsk("Discard your changes?", "Discard", function () {
+      if (!c.isConnected) {
+        return;
+      }
+      c.vqDiscard = true;
+      try {
+        c.click();
+      } finally {
+        c.vqDiscard = false;
+      }
+    });
+  }, true);
+})();
+
 // The ticket page's edits in place (VAQ-173). The title ([data-title]):
 // a click, or Enter on it, swaps in its box ([data-title-form]); Enter
 // saves, Escape puts the title back. The description's editor is read in
@@ -2621,6 +2772,13 @@ document.addEventListener("change", function (ev) {
       putDraftBack();
     }
   });
+  // clickedAt is where a click on the text put the cursor of the editor it
+  // opened (vqClickCaret), or nothing: the end.
+  function clickedAt(ev, box) {
+    var d = ev.detail || {};
+    var elt = (d.requestConfig && d.requestConfig.elt) || d.elt;
+    return box && elt && window.vqClickCaret ? window.vqClickCaret(elt, box.value) : undefined;
+  }
   document.body.addEventListener("htmx:afterSettle", function (ev) {
     applyDraft();
     putDraftBack();
@@ -2632,7 +2790,8 @@ document.addEventListener("change", function (ev) {
     // An outerHTML swap's target is the element it replaced: read the
     // part that is in the page now.
     if (target.id === "ticket-desc") {
-      window.vqFocusBox(document.querySelector("#ticket-desc textarea"));
+      var dbox = document.querySelector("#ticket-desc textarea");
+      window.vqFocusBox(dbox, clickedAt(ev, dbox));
       return;
     }
     if (target.id === "plan") {
@@ -2642,7 +2801,8 @@ document.addEventListener("change", function (ev) {
     // A comment's Edit reads its box in: the cursor goes there.
     if (/^c-/.test(target.id)) {
       var cbox = document.getElementById(target.id);
-      window.vqFocusBox(cbox && cbox.querySelector("form textarea[data-editor]"));
+      var cta = cbox && cbox.querySelector("form textarea[data-editor]");
+      window.vqFocusBox(cta, clickedAt(ev, cta));
       return;
     }
     if (target.id !== "ticket-head" || !savedFrom) {

@@ -5,6 +5,7 @@ package e2e
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/db/gen"
+	"github.com/stazelabs/vaquero/internal/gitread/gittest"
 	"github.com/stazelabs/vaquero/internal/web/webtest"
 )
 
@@ -975,6 +977,460 @@ func TestEditorPastedImageArrivesLoaded(t *testing.T) {
 		p.key(enter)
 		if !eval[bool](p, `(function () { var i = document.querySelector(`+js(sel)+`).vqView.dom.querySelector("img.vq-editor-img"); return !!i && i.complete && i.naturalHeight === 200; })()`) {
 			t.Error("the image in place wasn't loaded when it was drawn")
+		}
+		p.endChecks(w)
+	})
+}
+
+// Click to edit (AD-R14).
+
+// wordRect is the box of the first occurrence of word in the text under
+// sel, scrolled to the middle of the viewport first.
+func (p *page) wordRect(sel, word string) rect {
+	p.t.Helper()
+	eval[bool](p, `(document.querySelector(`+js(sel)+`).scrollIntoView({block: "center"}), true)`)
+	p.framed()
+	r := eval[*rect](p, `(function () {
+		var root = document.querySelector(`+js(sel)+`);
+		var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+		for (var n = w.nextNode(); n; n = w.nextNode()) {
+			var i = n.data.indexOf(`+js(word)+`);
+			if (i >= 0) {
+				var g = document.createRange();
+				g.setStart(n, i);
+				g.setEnd(n, i + `+fmt.Sprint(len(word))+`);
+				var b = g.getBoundingClientRect();
+				return {Left: b.left, Top: b.top, Right: b.right, Bottom: b.bottom, Width: b.width, Height: b.height};
+			}
+		}
+		return null;
+	})()`)
+	if r == nil {
+		p.t.Fatalf("no %q in %s", word, sel)
+	}
+	return *r
+}
+
+// clickWord clicks the middle of word in the text under sel.
+func (p *page) clickWord(sel, word string) {
+	p.t.Helper()
+	r := p.wordRect(sel, word)
+	p.do(clickAt(r.cx(), r.Top+r.Height/2))
+}
+
+// mouse sends one mouse event at x, y with the left button.
+func (p *page) mouseAt(typ input.DispatchMouseEventType, x, y float64, buttons, mods int64) {
+	p.t.Helper()
+	if _, err := chromedp.Call(p.ctx, input.DispatchMouseEvent, input.DispatchMouseEventParams{
+		Type: typ, X: x, Y: y, Button: input.MouseButtonLeft, Buttons: buttons, ClickCount: 1, Modifiers: mods,
+	}); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+// watchEdits counts, from now, the htmx requests for an editor (an Edit
+// control's ?edit= or /edit address): window.vqEditAsks.
+func (p *page) watchEdits() {
+	p.t.Helper()
+	eval[bool](p, `(function () {
+		window.vqEditAsks = 0;
+		if (!window.vqEditsWatched) {
+			window.vqEditsWatched = true;
+			document.addEventListener("htmx:beforeRequest", function (e) {
+				var path = (e.detail && e.detail.pathInfo && e.detail.pathInfo.requestPath) || "";
+				if (/edit/.test(path)) { window.vqEditAsks++; }
+			});
+		}
+		return true;
+	})()`)
+}
+
+// openedNothing checks, once the page has drawn the click, that no editor
+// was asked for and none is open.
+func (p *page) openedNothing(what string) {
+	p.t.Helper()
+	p.framed()
+	if n := eval[int](p, `window.vqEditAsks`); n != 0 {
+		p.t.Errorf("%s asked for an editor %d times", what, n)
+	}
+	if eval[bool](p, `!!document.querySelector("#ticket-desc textarea, #ticket-talk li textarea")`) {
+		p.t.Errorf("%s opened an editor", what)
+	}
+}
+
+// head is the condition-free read of the editor over sel's cursor.
+func (p *page) head(sel string) int {
+	p.t.Helper()
+	return eval[int](p, `document.querySelector(`+js(sel)+`).vqView.state.selection.main.head`)
+}
+
+// TestClickToEditDescription (AD-R14): a click on a word of the rendered
+// description opens the editor with the cursor in that word, the match
+// nearest the click's place in the text when the words repeat; what is
+// typed there saves with Cmd+Enter, in place.
+func TestClickToEditDescription(t *testing.T) {
+	const body = "Repeat me.\n\nSecond paragraph has the target word.\n\nRepeat me."
+	eachSize(t, func(t *testing.T, w int64, sc string) {
+		env, f, _ := editorFixture(t, "CTE", body)
+		p := openSized(t, env, w, sc)
+		p.goTo("/t/CTE-1")
+		eval[bool](p, `(window.vqStayed = true, true)`)
+		const desc = `#ticket-desc textarea`
+		const text = `#ticket-desc [data-click-edit]`
+
+		// The third paragraph's "Repeat": the cursor is in the last line.
+		p.clickWord(text+` p:nth-of-type(3)`, "Repeat")
+		p.mounted(desc)
+		p.until(p.boxFocused(desc))
+		if h, at := p.head(desc), strings.LastIndex(body, "Repeat"); h < at || h > at+len("Repeat") {
+			t.Errorf("the cursor is at %d, want in the last Repeat at %d", h, at)
+		}
+		p.key(escape) // nothing typed: closes at once
+		p.until(`!document.querySelector("#ticket-desc textarea") && !!document.querySelector(` + js(text) + `)`)
+
+		p.clickWord(text+` p:nth-of-type(2)`, "target")
+		p.mounted(desc)
+		p.until(p.boxFocused(desc))
+		at := strings.Index(body, "target")
+		h := p.head(desc)
+		if h < at || h > at+len("target") {
+			t.Fatalf("the cursor is at %d, want in target at %d", h, at)
+		}
+		p.key("X")
+		p.chord(kb.ModifierMeta, "Enter", "Enter", 13)
+		want := body[:h] + "X" + body[h:]
+		p.until(`!document.querySelector("#ticket-desc textarea") && document.querySelector(` + js(text) + `).textContent.indexOf(` + js(want[strings.Index(want, "Second"):strings.Index(want, "word.")]) + `) >= 0`)
+		if got := f.now(f.tickets[0].ID).Body; got != want {
+			t.Errorf("saved %q, want %q", got, want)
+		}
+		if !eval[bool](p, `window.vqStayed === true`) {
+			t.Error("the page reloaded")
+		}
+		p.endChecks(w)
+	})
+}
+
+// TestClickToEditOwnComment (AD-R14): a click in one's own comment opens
+// its editor at the word; an agent's comment opens nothing.
+func TestClickToEditOwnComment(t *testing.T) {
+	eachSize(t, func(t *testing.T, w int64, sc string) {
+		env, f, cid := editorFixture(t, "CTC", "Text.")
+		agent, err := env.Deps.Core.EnsureAgent(context.Background(), env.Deps.Actor.ID, "builder")
+		if err != nil {
+			t.Fatal(err)
+		}
+		theirs, err := env.Deps.Core.AddComment(context.Background(), agent.ID, f.tickets[0].ID, "An agent wrote this.")
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := openSized(t, env, w, sc)
+		p.goTo("/t/CTC-1")
+		eval[bool](p, `(window.vqStayed = true, true)`)
+		p.click(`[role="tab"][data-tab="comments"]`)
+		p.watchEdits()
+		p.clickWord(`#c-`+theirs.ID, "agent")
+		p.openedNothing("a click on an agent's comment")
+
+		box := `#c-body-` + cid
+		p.clickWord(`#c-`+cid+` [data-click-edit]`, "comment")
+		p.mounted(box)
+		p.until(p.boxFocused(box))
+		at := strings.Index("My comment.", "comment")
+		h := p.head(box)
+		if h < at || h > at+len("comment") {
+			t.Fatalf("the cursor is at %d, want in comment at %d", h, at)
+		}
+		p.key("Z")
+		p.chord(kb.ModifierMeta, "Enter", "Enter", 13)
+		want := "My comment."[:h] + "Z" + "My comment."[h:]
+		p.until(`!document.querySelector(` + js(box) + `) && document.querySelector("#c-` + cid + ` [data-click-edit]").textContent.indexOf(` + js(want) + `) >= 0`)
+		if !eval[bool](p, `window.vqStayed === true`) {
+			t.Error("the page reloaded")
+		}
+		p.endChecks(w)
+	})
+}
+
+// TestClickOnLinkFollows (Review focus 5): a linked key, an image, a task
+// box, a git name before and after it resolves, a drag that selects text
+// and a Cmd+click each do what they did before, and no editor opens.
+func TestClickOnLinkFollows(t *testing.T) {
+	r := gittest.Repo(t)
+	r.WriteCommit("docs/a.md", "## Intro\n", "docs")
+	img := galleryPNG(t, 80, 40)
+	eachSize(t, func(t *testing.T, w int64, sc string) {
+		env := webtest.New(t)
+		f := newProject(t, env, "CLK")
+		ctx := context.Background()
+		dir, main := r.Dir, "main"
+		if _, err := env.Deps.Core.UpdateProject(ctx, env.Deps.Actor.ID, f.project.ID, core.ProjectPatch{RepoPath: &dir, MainBranch: &main}); err != nil {
+			t.Fatal(err)
+		}
+		tk := f.ticket("Links", "")
+		f.ticket("Other", "")
+		up := env.Client().Upload("/t/CLK-1/attachments", "pic.png", "image/png", img)
+		if up.Status != 201 {
+			t.Fatalf("upload %d", up.Status)
+		}
+		var att struct{ Markdown string }
+		if err := json.Unmarshal([]byte(up.Body), &att); err != nil {
+			t.Fatal(err)
+		}
+		body := "See CLK-2 now.\n\n" + att.Markdown + "\n\n- [ ] a task\n\nPath docs/a.md and gone docs/missing.md here.\n\nPlain words to select here."
+		if _, err := env.Deps.Core.PatchTicket(ctx, env.Deps.Actor.ID, tk.ID, core.TicketPatch{Body: &body}, 0); err != nil {
+			t.Fatal(err)
+		}
+		p := openSized(t, env, w, sc)
+		noStream(p)
+		release := p.srv.holdWhen(t, func(r *http.Request) bool { return r.URL.Path == "/p/CLK/git-links" })
+		p.goTo("/t/CLK-1")
+		p.watchEdits()
+		const text = `#ticket-desc [data-click-edit]`
+
+		// A git name still being asked about.
+		p.until(`!!document.querySelector("#ticket-desc span[data-git][data-git-asked]")`)
+		p.clickWord(`#ticket-desc span[data-git]`, "docs/a.md")
+		p.openedNothing("a click on a git name being resolved")
+		release()
+		p.until(`[...document.querySelectorAll("#ticket-desc a[title]")].some(a => a.textContent === "docs/a.md") && !!document.querySelector("#ticket-desc span[data-git-done]")`)
+		p.clickWord(`#ticket-desc span[data-git-done]`, "docs/missing.md")
+		p.openedNothing("a click on a git name that resolved to nothing")
+
+		// The image and the task box.
+		p.until(`(function () { var i = document.querySelector("#ticket-desc img"); return !!i && i.complete && i.naturalWidth > 0; })()`)
+		eval[bool](p, `(document.querySelector("#ticket-desc img").scrollIntoView({block: "center"}), true)`)
+		ir := p.rect(`#ticket-desc img`)
+		p.do(clickAt(ir.cx(), ir.Top+ir.Height/2))
+		p.openedNothing("a click on an image")
+		eval[bool](p, `(document.querySelector("#ticket-desc input[type=checkbox]").scrollIntoView({block: "center"}), true)`)
+		p.framed()
+		cr := p.rect(`#ticket-desc input[type=checkbox]`)
+		p.do(clickAt(cr.cx(), cr.Top+cr.Height/2))
+		p.openedNothing("a click on a task box")
+
+		// A drag that selects text keeps the selection.
+		last := text + ` p:last-of-type`
+		a := p.wordRect(last, "Plain")
+		b := p.wordRect(last, "select")
+		y := a.Top + a.Height/2
+		p.mouseAt(input.DispatchMouseEventTypeMouseMoved, a.Left+1, y, 0, 0)
+		p.mouseAt(input.DispatchMouseEventTypeMousePressed, a.Left+1, y, 1, 0)
+		p.mouseAt(input.DispatchMouseEventTypeMouseMoved, (a.Left+b.Right)/2, b.Top+b.Height/2, 1, 0)
+		p.mouseAt(input.DispatchMouseEventTypeMouseMoved, b.Right-1, b.Top+b.Height/2, 1, 0)
+		p.mouseAt(input.DispatchMouseEventTypeMouseReleased, b.Right-1, b.Top+b.Height/2, 0, 0)
+		p.openedNothing("a drag that selects")
+		if got := eval[string](p, `getSelection().toString()`); !strings.Contains(got, "Plain words") {
+			t.Errorf("the selection is %q", got)
+		}
+
+		// Cmd+click on plain text.
+		eval[bool](p, `(getSelection().removeAllRanges(), true)`)
+		c := p.wordRect(last, "words")
+		p.mouseAt(input.DispatchMouseEventTypeMousePressed, c.cx(), c.Top+c.Height/2, 1, int64(kb.ModifierMeta))
+		p.mouseAt(input.DispatchMouseEventTypeMouseReleased, c.cx(), c.Top+c.Height/2, 0, int64(kb.ModifierMeta))
+		p.openedNothing("a Cmd+click")
+		p.endChecks(w)
+
+		// The linked key goes to its ticket; the git link to its file.
+		p.reloaded(func() { p.clickWord(`#ticket-desc a[href="/t/CLK-2"]`, "CLK-2") }, `location.pathname === "/t/CLK-2"`)
+		p.goTo("/t/CLK-1")
+		p.until(`[...document.querySelectorAll("#ticket-desc a[title]")].some(a => a.textContent === "docs/a.md")`)
+		p.reloaded(func() { p.clickWord(`#ticket-desc a[href^="/p/CLK/files/"]`, "docs/a.md") }, `location.pathname === "/p/CLK/files/docs/a.md"`)
+	})
+}
+
+// discardAsked is the condition that #vq-confirm asks to discard.
+const discardAsked = `(function () { var d = document.getElementById("vq-confirm"); return d.open && d.querySelector("[data-confirm-message]").textContent === "Discard your changes?" && d.querySelector("[data-confirm-ok]").textContent === "Discard"; })()`
+
+// TestEscapeAsks (AD-R11, AD-R14): Escape or Cancel with changes asks
+// "Discard your changes?"; Cancel there keeps the editor and its text, and
+// the focus goes back where it was; Discard closes it and posts nothing;
+// without changes they close at once.
+func TestEscapeAsks(t *testing.T) {
+	eachSize(t, func(t *testing.T, w int64, sc string) {
+		env, f, cid := editorFixture(t, "ESC", "Text.")
+		p := openSized(t, env, w, sc)
+		p.goTo("/t/ESC-1")
+		const desc = `#ticket-desc textarea`
+		const shut = `!document.querySelector("#ticket-desc textarea") && !document.getElementById("vq-confirm").open`
+		for _, via := range []string{"escape", "cancel"} {
+			p.click(`[data-desc-edit]`)
+			p.mounted(desc)
+			p.typeInto(desc, " Typed.")
+			ask := func() {
+				if via == "escape" {
+					p.key(escape)
+				} else {
+					p.click(`[data-desc-cancel]`)
+				}
+				p.until(discardAsked)
+			}
+			ask()
+			p.click(`#vq-confirm [data-confirm-cancel]`)
+			// The focus goes back where the question came from: the editor
+			// for Escape, the Cancel link for a click on it.
+			back := p.boxFocused(desc)
+			if via == "cancel" {
+				back = `document.activeElement.matches("[data-desc-cancel]")`
+			}
+			p.until(`!document.getElementById("vq-confirm").open && ` + back)
+			if v := p.value(desc); v != "Text. Typed." {
+				t.Fatalf("%s: Cancel left %q", via, v)
+			}
+			ask()
+			p.click(`#vq-confirm [data-confirm-ok]`)
+			p.until(shut)
+			if n := p.srv.requests("POST /t/ESC-1/fields"); n != 0 {
+				t.Fatalf("%s: Discard posted %d times", via, n)
+			}
+			if got := f.now(f.tickets[0].ID).Body; got != "Text." {
+				t.Fatalf("%s: saved %q", via, got)
+			}
+			// Without changes: closed at once.
+			p.click(`[data-desc-edit]`)
+			p.mounted(desc)
+			if via == "escape" {
+				p.until(p.boxFocused(desc))
+				p.key(escape)
+			} else {
+				p.click(`[data-desc-cancel]`)
+			}
+			p.until(shut)
+		}
+
+		// A comment being edited asks the same.
+		p.click(`[role="tab"][data-tab="comments"]`)
+		box := `#c-body-` + cid
+		p.click(`#c-` + cid + ` [data-comment-edit]`)
+		p.mounted(box)
+		p.typeInto(box, "!")
+		p.key(escape)
+		p.until(discardAsked)
+		p.click(`#vq-confirm [data-confirm-ok]`)
+		p.until(`!document.querySelector(` + js(box) + `) && !document.getElementById("vq-confirm").open`)
+		if n := p.srv.requests("POST /t/ESC-1/comments/" + cid); n != 0 {
+			t.Fatalf("Discard posted the comment %d times", n)
+		}
+		p.endChecks(w)
+	})
+}
+
+// TestEditorsSurviveRefreshes (Review focus 2, AD-R14): with the
+// description, a comment edit and the plan open and typed in, a status
+// change, a comment and a decision from elsewhere refresh the head, the
+// attachments and the decisions, and leave each editor's text, cursor and
+// focus alone. The description then saves (its stale save keeps the text,
+// with the description as it is now folded under the note), and a reload
+// shows the agent's comment and the saved text.
+func TestEditorsSurviveRefreshes(t *testing.T) {
+	eachSize(t, func(t *testing.T, w int64, sc string) {
+		env, f, cid := editorFixture(t, "SRV", "Text.")
+		ctx := context.Background()
+		tk := f.tickets[0]
+		on := true // the decisions part is drawn with the workflow on
+		if _, err := env.Deps.Core.UpdateProject(ctx, env.Deps.Actor.ID, f.project.ID, core.ProjectPatch{Workflow: &on}); err != nil {
+			t.Fatal(err)
+		}
+		p := openSized(t, env, w, sc)
+		p.goTo("/t/SRV-1")
+		const desc, plan = `#ticket-desc textarea`, `#plan textarea`
+		box := `#c-body-` + cid
+		p.click(`[data-desc-edit]`)
+		p.mounted(desc)
+		p.typeInto(desc, " Mine.")
+		p.click(`[role="tab"][data-tab="plan"]`)
+		p.click(`[data-plan-edit]`)
+		p.mounted(plan)
+		p.typeInto(plan, "Planned.")
+		p.click(`[role="tab"][data-tab="comments"]`)
+		p.click(`#c-` + cid + ` [data-comment-edit]`)
+		p.mounted(box)
+		p.typeInto(box, " Edited.")
+		p.key(kb.ArrowLeft)
+		state := `JSON.stringify([` + js(desc) + `, ` + js(plan) + `, ` + js(box) + `].map(function (s) {
+			var t = document.querySelector(s);
+			return [t.vqView === t.vqKept, t.value, t.vqView.state.selection.main.head];
+		}))`
+		eval[bool](p, `([`+js(desc)+`, `+js(plan)+`, `+js(box)+`].forEach(function (s) { var t = document.querySelector(s); t.vqKept = t.vqView; }), true)`)
+		before := eval[string](p, state)
+
+		agent, err := env.Deps.Core.EnsureAgent(ctx, env.Deps.Actor.ID, "builder")
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := f.status["Done"].ID
+		if _, err := env.Deps.Core.PatchTicket(ctx, agent.ID, tk.ID, core.TicketPatch{StatusID: &done}, 0); err != nil {
+			t.Fatal(err)
+		}
+		p.until(chip("status") + ` === "Done"`)
+		if _, err := env.Deps.Core.AddComment(ctx, agent.ID, tk.ID, "Agent says hi."); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := env.Deps.Core.AskDecision(ctx, agent.ID, core.DecisionInput{ProjectID: f.project.ID, TicketIDs: []string{tk.ID}, Kind: core.DecisionQuestion,
+			Question: "Red or blue?", Options: []core.Option{{Label: "Red"}, {Label: "Blue"}}}); err != nil {
+			t.Fatal(err)
+		}
+		p.until(`document.getElementById("ticket-decisions").textContent.indexOf("Red or blue?") >= 0`)
+		if up := env.Client().Upload("/t/SRV-1/attachments", "late.txt", "text/plain", []byte("late")); up.Status != 201 {
+			t.Fatalf("upload %d", up.Status)
+		}
+		p.until(`document.getElementById("attachments").textContent.indexOf("late.txt") >= 0`)
+		if after := eval[string](p, state); after != before {
+			t.Fatalf("the editors changed: %s, was %s", after, before)
+		}
+		if !eval[bool](p, p.boxFocused(box)) {
+			t.Error("the comment editor lost the focus")
+		}
+
+		// The description saves: stale at first, the text kept with the
+		// description as it is now folded under the note; then for real.
+		p.click(`[role="tab"][data-tab="description"]`)
+		p.click(`[data-desc-form] button[type="submit"]`)
+		p.until(`!!document.querySelector("#ticket-desc details[data-desc-current]")`)
+		if v := p.value(desc); v != "Text. Mine." {
+			t.Fatalf("the stale save left %q", v)
+		}
+		if got := eval[string](p, `document.querySelector("#ticket-desc details[data-desc-current]").textContent`); !strings.Contains(got, "Current description") || !strings.Contains(got, "Text.") {
+			t.Errorf("the fold says %q", got)
+		}
+		p.click(`[data-desc-form] button[type="submit"]`)
+		p.until(`!document.querySelector("#ticket-desc textarea")`)
+		p.goTo("/t/SRV-1")
+		p.until(`document.querySelector("#ticket-desc [data-click-edit]").textContent.indexOf("Text. Mine.") >= 0 && document.getElementById("ticket-talk").textContent.indexOf("Agent says hi.") >= 0`)
+		p.endChecks(w)
+	})
+}
+
+// TestClickToEditNoJS: without JavaScript nothing is a click target, and
+// Edit and "Add a description" go to ?edit=description.
+func TestClickToEditNoJS(t *testing.T) {
+	eachSize(t, func(t *testing.T, w int64, sc string) {
+		env, f, _ := editorFixture(t, "CNJ", "Some text.")
+		f.ticket("Empty", "")
+		p := openSized(t, env, w, sc)
+		if _, err := chromedp.Call(p.ctx, emulation.SetScriptExecutionDisabled, emulation.SetScriptExecutionDisabledParams{Value: true}); err != nil {
+			t.Fatal(err)
+		}
+		p.do(chromedp.Navigate(env.Server.URL + "/t/CNJ-1"))
+		p.do(chromedp.WaitVisible(chromedp.CSS(`#ticket-desc [data-click-edit]`)))
+		p.do(chromedp.Click(chromedp.CSS(`#ticket-desc [data-click-edit] p`), chromedp.NodeVisible))
+		if eval[bool](p, `!!document.querySelector("#ticket-desc textarea") || location.search !== ""`) {
+			t.Fatal("a click on the text did something without JavaScript")
+		}
+		p.do(chromedp.Click(chromedp.CSS(`#ticket-desc [data-edit-control]`), chromedp.NodeVisible))
+		p.do(chromedp.WaitVisible(chromedp.CSS(`#ticket-desc textarea`)))
+		if got := p.path(); got != "/t/CNJ-1?edit=description" {
+			t.Errorf("Edit went to %q", got)
+		}
+		p.do(chromedp.Navigate(env.Server.URL + "/t/CNJ-2"))
+		p.do(chromedp.WaitVisible(chromedp.CSS(`#ticket-desc [data-edit-control]`)))
+		if got := eval[string](p, `document.querySelector("#ticket-desc [data-edit-control]").textContent.trim()`); got != "Add a description" {
+			t.Errorf("the empty description says %q", got)
+		}
+		p.do(chromedp.Click(chromedp.CSS(`#ticket-desc [data-edit-control]`), chromedp.NodeVisible))
+		p.do(chromedp.WaitVisible(chromedp.CSS(`#ticket-desc textarea`)))
+		if got := p.path(); got != "/t/CNJ-2?edit=description" {
+			t.Errorf("Add a description went to %q", got)
 		}
 		p.endChecks(w)
 	})

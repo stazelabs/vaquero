@@ -105,7 +105,9 @@ func TicketFields(d Deps) http.HandlerFunc {
 			w.Header().Set("HX-Trigger", toastTrigger(staleTicket, true))
 			fieldsPart(w, r, d, conflict.Current, p, desc, func(v *templates.TicketView) {
 				if desc {
-					v.Edit, v.Typed, v.DescNote = "body", typed, staleTicket
+					// The description as it is now folds under the note
+					// (AD-R14), rendered and linked like the page's.
+					v.Edit, v.Typed, v.DescNote, v.DescCurrent = "body", typed, staleTicket, v.Body
 				} else if form.Has("title") {
 					// The title box stays open on what was typed (VAQ-253).
 					v.Edit, v.Typed = "title", typed
