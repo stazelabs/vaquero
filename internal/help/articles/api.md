@@ -119,6 +119,7 @@ The owner's [profile](/help/your-profile): the display name every answer shows, 
 
 | Request | Body |
 |---|---|
+| `PUT /api/v1/me/password` | `{"password"}`: the owner's password for hosted mode, at least 12 characters; the answer is `204`. Only the local token on the machine Vaquero runs on may call it, the one in the data directory's `token` file: a token made on the Admin page, a request naming an agent in `Vaquero-Agent` and MCP are refused with `422` and the password stays as it was. It signs every signed-in browser out |
 | `GET /api/v1/profile` | No body. The answer is `{"name", "display_name", "shown_name", "avatar"}`: `name` is the account's name, Owner; `display_name` what was chosen (`""` for none); `shown_name` what answers and pages show; `avatar` is `{"url", "etag"}`, or `null` while the initials show |
 | `PATCH /api/v1/profile` | `{"display_name"}`: up to 80 characters, no line breaks or control characters, and not a name an agent has (in any case); `""` shows Owner again. The answer is the profile |
 | `PUT /api/v1/profile/avatar` | A multipart form with a PNG, JPEG or WebP image in a part named `file`; it becomes the avatar, and the answer is the profile. Up to 256 KB: more is `413`, and another type (SVG and GIF included) is `422` |

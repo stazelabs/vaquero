@@ -80,7 +80,7 @@ func NewRouter(d handlers.Deps) http.Handler {
 	// the same API as tools, behind the same token check, calling apiRoutes
 	// in-process as the request's actor.
 	auth := middleware.APIToken(middleware.APIAuth{R: d.R, Touch: d.Touch, Now: d.Now, Logger: d.Logger,
-		Local: d.Cfg.Mode == config.ModeLocal, OwnerID: d.Actor.ID, Agent: d.Core.EnsureAgent})
+		OneUser: true, OwnerID: d.Actor.ID, Agent: d.Core.EnsureAgent})
 	apiRoutes := chi.NewRouter()
 	apiRoutes.Route("/api/v1", func(r chi.Router) { mountAPI(r, d) })
 	// After the token: the request's agent session (Vaquero-Session, or in
@@ -288,6 +288,7 @@ func mountAPI(r chi.Router, d handlers.Deps) {
 	r.NotFound(handlers.APINotFound)
 	r.MethodNotAllowed(handlers.APIMethodNotAllowed)
 	r.Get("/me", handlers.APIMe(d))
+	r.Put("/me/password", handlers.APIPasswordSet(d))
 	r.Get("/profile", handlers.APIProfile(d))
 	r.Patch("/profile", handlers.APIProfileUpdate(d))
 	r.Put("/profile/avatar", handlers.APIProfileAvatarUpload(d))

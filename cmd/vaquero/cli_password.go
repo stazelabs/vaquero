@@ -1,0 +1,159 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/stazelabs/vaquero/internal/client"
+	"github.com/stazelabs/vaquero/internal/core"
+	"github.com/stazelabs/vaquero/internal/lockfile"
+	"github.com/stazelabs/vaquero/internal/version"
+)
+
+func init() {
+	cliCommands["password"] = cmdPassword
+}
+
+// cmdPassword is `vaquero password` (VAQ-267, run AE): set the owner's
+// password, the one hosted mode signs in with. It never starts a server.
+// With the server stopped it opens this machine's database itself (like
+// backup restore: the data directory's lock, migrations, the owner) and
+// sets it in core as the owner; with one running it sends
+// PUT /api/v1/me/password with the local token. A saved remote server
+// (--server) is sent the same request with its own token and refuses it:
+// only the owner, from the machine Vaquero runs on, sets the password.
+// The prompts are "New password: " and "Again: " on stderr with echo off;
+// when stdin isn't a terminal, one line of it is the password.
+func cmdPassword(ctx context.Context, stdout, stderr io.Writer, args []string) int {
+	c := newCmd(stdout, stderr, "vaquero password")
+	if _, err := c.parse(args, 0, 0); err != nil {
+		return c.finish(err)
+	}
+	p, local, err := client.Resolve(c.server, os.Getenv)
+	if err != nil {
+		return c.finish(err)
+	}
+	agent := c.agent
+	if agent == "" {
+		agent = os.Getenv("VAQUERO_AGENT")
+	}
+	pw, err := askPassword(stderr)
+	if err != nil {
+		return c.finish(err)
+	}
+	if local {
+		cfg, err := localConfig()
+		if err != nil {
+			return c.finish(err)
+		}
+		done, err := setPasswordStopped(ctx, cfg.DataDir, cfg.DBPath, agent, pw)
+		if done || err != nil {
+			if err == nil {
+				c.passwordSet()
+			}
+			return c.finish(err)
+		}
+	}
+	c.client = &client.Client{BaseURL: p.URL, Token: p.Token, Agent: agent, Version: version.Version}
+	if err := c.call(ctx, "PUT", "/api/v1/me/password", map[string]string{"password": pw}, nil); err != nil {
+		return c.finish(err)
+	}
+	c.passwordSet()
+	return exitOK
+}
+
+// passwordSet says the password was set.
+func (c *cmd) passwordSet() {
+	c.emit(map[string]bool{"password_set": true}, func() {
+		fmt.Fprintln(c.stdout, "Password set. Other signed-in browsers were signed out.")
+	})
+}
+
+// setPasswordStopped sets the owner's password in dataDir's database when
+// no server holds the data directory. done is false, with no error, when a
+// server does: the caller asks it instead.
+func setPasswordStopped(ctx context.Context, dataDir, dbPath, agent, pw string) (done bool, err error) {
+	if err := prepareDataDir(dataDir, slog.New(slog.DiscardHandler)); err != nil {
+		return false, err
+	}
+	release, _, err := lockfile.AcquireRole(dataDir, lockfile.RoleMaintenance)
+	if errors.Is(err, lockfile.ErrLocked) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer release()
+	if agent != "" {
+		return false, message(core.PasswordRule)
+	}
+	logger := slog.New(slog.DiscardHandler)
+	w, r, err := openDB(ctx, dbPath, filepath.Join(dataDir, "backups"), localNow(), logger)
+	if err != nil {
+		return false, fmt.Errorf("database: %w", err)
+	}
+	defer func() { _ = r.Close(); _ = w.Close() }()
+	c := core.New(w, time.Now)
+	c.Logger = logger
+	owner, err := c.EnsureOwner(ctx)
+	if err != nil {
+		return false, fmt.Errorf("owner: %w", err)
+	}
+	err = c.SetPassword(core.WithOrigin(ctx, core.Origin{Surface: core.SurfaceCLI}), owner.ID, pw)
+	if inv, ok := errors.AsType[*core.Invalid](err); ok {
+		return false, message(inv.Fields["password"])
+	}
+	return err == nil, err
+}
+
+// askPassword reads the new password: on a terminal prompted twice with
+// echo off, otherwise one line of standard input (the test seam stdin
+// counts as not a terminal).
+func askPassword(stderr io.Writer) (string, error) {
+	if stdin == nil && isTerminal(int(os.Stdin.Fd())) {
+		fd := int(os.Stdin.Fd())
+		fmt.Fprint(stderr, "New password: ")
+		first, err := readTerminalLine(fd, os.Stdin)
+		fmt.Fprintln(stderr)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprint(stderr, "Again: ")
+		again, err := readTerminalLine(fd, os.Stdin)
+		fmt.Fprintln(stderr)
+		if err != nil {
+			return "", err
+		}
+		if first != again {
+			return "", message("The two passwords don't match.")
+		}
+		return first, nil
+	}
+	in := stdin
+	if in == nil {
+		in = os.Stdin
+	}
+	return readLine(bufio.NewReader(in))
+}
+
+// readLine reads up to the first newline and drops exactly one trailing
+// "\n" or "\r\n", nothing else: a password may begin or end with spaces.
+// Input that ends without a newline is the line as it is.
+func readLine(r *bufio.Reader) (string, error) {
+	line, err := r.ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", err
+	}
+	if s, ok := strings.CutSuffix(line, "\r\n"); ok {
+		return s, nil
+	}
+	return strings.TrimSuffix(line, "\n"), nil
+}

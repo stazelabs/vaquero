@@ -13,7 +13,6 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/stazelabs/vaquero/internal/api"
-	"github.com/stazelabs/vaquero/internal/config"
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/db/gen"
 	"github.com/stazelabs/vaquero/internal/timefmt"
@@ -76,8 +75,8 @@ func SessionOrigin(d Deps) func(http.Handler) http.Handler {
 func sessionLiveAfter(d Deps) string { return timefmt.Format(d.Now().Add(-core.SessionLapse)) }
 
 // resolveSession finds the request's session among the live sessions of
-// the actors accepts takes: Vaquero-Session first, then (local mode only)
-// Vaquero-Ancestors. A read that fails resolves nothing.
+// the actors accepts takes: Vaquero-Session first, then Vaquero-Ancestors,
+// in both modes. A read that fails resolves nothing.
 func resolveSession(r *http.Request, d Deps, accepts func(actorID string) bool) (sessionRef, bool) {
 	ctx := r.Context()
 	if id := strings.TrimSpace(r.Header.Get(SessionHeader)); id != "" && len(id) <= 64 {
@@ -86,9 +85,9 @@ func resolveSession(r *http.Request, d Deps, accepts func(actorID string) bool) 
 			return sessionRef{ID: s.ID, Name: s.Name, ActorID: s.ActorID, PID: s.HarnessPid}, true
 		}
 	}
-	if d.Cfg.Mode != config.ModeLocal {
-		return sessionRef{}, false
-	}
+	// Ancestry runs in both modes (AE-R6): hosted mode has one user, so a
+	// process on this machine is as much the owner's as in local mode.
+	// VAQ-104 (more users) revisits it.
 	pids, ok := parseAncestors(r.Header.Get(AncestorsHeader))
 	if !ok {
 		return sessionRef{}, false

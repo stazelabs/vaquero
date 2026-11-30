@@ -88,6 +88,7 @@ server:
   serve        run the server (the commands below start it when needed)
   version      print the release, commit and build date
   stop         stop the background server
+  password     set the owner's password, for hosted mode (prompts; or reads one line of standard input)
   logs         print the server's log (-n 100, -f to follow, --path)
   backup       list the database snapshots, restore one, or compact the database
   export       write everything to a .tar.gz (vaquero export FILE)

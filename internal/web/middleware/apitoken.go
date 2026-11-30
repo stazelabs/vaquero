@@ -44,10 +44,13 @@ type APIAuth struct {
 	Touch  Toucher      // writer, last-used only
 	Now    func() time.Time
 	Logger *slog.Logger
-	// Local is local mode: there, a request made with the owner's token
-	// (OwnerID) and a Vaquero-Agent header acts as that agent, made by
-	// Agent (core.EnsureAgent) on first use. Elsewhere the header is ignored.
-	Local   bool
+	// OneUser is true in both modes (AE-R6): the owner's token (OwnerID)
+	// with a Vaquero-Agent header acts as that agent, made by Agent
+	// (core.EnsureAgent) on first use, as it does in local mode, since
+	// hosted mode still has one user. VAQ-104 (more users) revisits this
+	// and the session ancestry: with several users the header can't name
+	// an agent of whoever holds the token.
+	OneUser bool
 	OwnerID string
 	Agent   func(ctx context.Context, by, name string) (gen.Actor, error)
 }
@@ -70,6 +73,16 @@ type apiTokenPrefixKey struct{}
 func APITokenPrefix(ctx context.Context) string {
 	p, _ := ctx.Value(apiTokenPrefixKey{}).(string)
 	return p
+}
+
+type apiTokenHashKey struct{}
+
+// APITokenHash is the stored hash (apitoken.Hash) of the request's token,
+// for the one route that accepts only the local token (AE-R2). It is empty
+// for a call that came in without one (an MCP tool's in-process request).
+func APITokenHash(ctx context.Context) string {
+	h, _ := ctx.Value(apiTokenHashKey{}).(string)
+	return h
 }
 
 // APIActor is the actor the request's token acts as.
@@ -115,7 +128,7 @@ func APIToken(a APIAuth) func(http.Handler) http.Handler {
 				api.WriteFailure(w, api.Internal())
 				return
 			}
-			if name := r.Header.Get(AgentHeader); name != "" && a.Local && a.Agent != nil && actor.ID == a.OwnerID {
+			if name := r.Header.Get(AgentHeader); name != "" && a.OneUser && a.Agent != nil && actor.ID == a.OwnerID {
 				// An agent that exists is found through the reader; the
 				// writer is for making one.
 				agent, err := a.R.GetActorByKindName(ctx, gen.GetActorByKindNameParams{Kind: "agent", Name: strings.TrimSpace(name)})
@@ -145,6 +158,7 @@ func APIToken(a APIAuth) func(http.Handler) http.Handler {
 				cancel()
 			}
 			ctx = context.WithValue(ctx, apiTokenPrefixKey{}, t.Prefix)
+			ctx = context.WithValue(ctx, apiTokenHashKey{}, t.TokenHash)
 			next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, apiActorKey{}, actor)))
 		})
 	}
