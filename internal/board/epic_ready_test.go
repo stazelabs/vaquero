@@ -3,6 +3,7 @@ package board_test
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/db/gen"
@@ -90,5 +91,38 @@ func TestEpicReadyDepthBound(t *testing.T) {
 				t.Fatalf("blocked descendant %d levels down: epic_ready %v, want %v", tc.levels, got, tc.ready)
 			}
 		})
+	}
+}
+
+// VAQ-259: an open sub-ticket, at any depth, that is assigned or claimed
+// holds the epic back; a done one doesn't; a cancelled blocker blocks
+// nothing.
+func TestEpicReadySubTicketAssignedOrClaimed(t *testing.T) {
+	e := newEnv(t)
+	epic := e.ticket(t, core.TicketInput{Title: "Epic"})                       // 1
+	child := e.ticket(t, core.TicketInput{Title: "Child", ParentID: epic.ID})  // 2
+	grand := e.ticket(t, core.TicketInput{Title: "Grand", ParentID: child.ID}) // 3
+	if !e.epicReady(t, 1) {
+		t.Fatal("before: not epic_ready")
+	}
+	if _, err := e.c.PatchTicket(ctx, e.owner.ID, grand.ID, core.TicketPatch{AssigneeID: &e.owner.ID}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if e.epicReady(t, 1) {
+		t.Fatal("assigned grandchild: epic_ready")
+	}
+	e.done(t, grand)
+	if !e.epicReady(t, 1) {
+		t.Fatal("assigned grandchild done: not epic_ready")
+	}
+	ag, err := e.c.EnsureAgent(ctx, e.owner.ID, "builder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.c.Claim(ctx, ag.ID, child.ID, 15*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if e.epicReady(t, 1) {
+		t.Fatal("claimed child: epic_ready")
 	}
 }

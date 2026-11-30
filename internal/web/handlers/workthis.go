@@ -23,8 +23,9 @@ import (
 // question naming it); plannableTargets reads it. EpicReady is an epic's
 // Ready (V-R19): the board's epic_ready (a todo, unassigned and unclaimed,
 // with open sub-tickets and nothing open blocking it, its ancestors or,
-// from outside it, its sub-tickets), and with the workflow on its own
-// readiness ready.
+// from outside it, its sub-tickets, none of them assigned or claimed), and
+// with the workflow on its own readiness ready and no open todo
+// sub-ticket with a readiness reason (VAQ-259).
 type ticketFacts struct {
 	Key, Category                         string
 	Workflow, Ready, EpicReady, Plannable bool
@@ -102,6 +103,22 @@ func ticketWork(r *http.Request, d Deps, t gen.Ticket, p gen.Project, key string
 		ok := !f.Workflow || (rd != nil && rd.Ready)
 		f.Category, f.Ready, f.EpicReady = row.StatusCategory, row.Ready && ok, row.EpicReady && ok
 		f.ClaimantID, f.Claimant, f.ClaimExpires = row.ClaimantID, row.ClaimantName, row.ClaimExpiresAt
+	}
+	if f.EpicReady && f.Workflow {
+		// VAQ-259: no open todo sub-ticket may give a readiness reason.
+		ids, err := d.R.ListOpenTodoDescendants(r.Context(), sqlNull(t.ID))
+		if err != nil {
+			return templates.WorkThis{}, err
+		}
+		subs, err := readiness.CheckAll(r.Context(), d.R, d.files(), ids)
+		if err != nil {
+			return templates.WorkThis{}, err
+		}
+		for _, sr := range subs {
+			if !sr.Ready {
+				f.EpicReady = false
+			}
+		}
 	}
 	if f.Workflow && rd != nil && readiness.PlanningWork(*rd) {
 		target := readiness.PlanTarget(*rd, key)
