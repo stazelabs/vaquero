@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -200,6 +201,68 @@ func TestEditorPasteImageShowsInPlace(t *testing.T) {
 		p.click(`[role="tab"][data-tab="description"]`)
 		p.endChecks(w)
 	})
+}
+
+// TestEditorTwoImagesTwoLines (AD-R8, AD-R43): two images dropped
+// together, and two pasted one after the other before the first is in,
+// each go in on a line of their own, in the order they came, and both
+// show in place; the saved text is the same.
+func TestEditorTwoImagesTwoLines(t *testing.T) {
+	img := bytesOf(galleryPNG(t, 40, 20))
+	const sel = `#ticket-desc textarea`
+	file := func(name string) string {
+		return `new File([` + img + `], ` + js(name) + `, {type: "image/png"})`
+	}
+	ways := []struct {
+		name string
+		send string // JavaScript run with ta, its view v and its content c
+	}{
+		{"drop", `var dt = new DataTransfer();
+			dt.items.add(` + file("a.png") + `);
+			dt.items.add(` + file("b.png") + `);
+			var r = v.coordsAtPos(v.state.doc.length);
+			c.dispatchEvent(new DragEvent("drop", {dataTransfer: dt, clientX: r.left, clientY: (r.top + r.bottom) / 2, bubbles: true, cancelable: true}));`},
+		{"paste twice", `["a.png", "b.png"].forEach(function (n) {
+				var dt = new DataTransfer();
+				dt.items.add(new File([` + img + `], n, {type: "image/png"}));
+				c.dispatchEvent(new ClipboardEvent("paste", {clipboardData: dt, bubbles: true, cancelable: true}));
+			});`},
+	}
+	for _, way := range ways {
+		t.Run(strings.ReplaceAll(way.name, " ", "-"), func(t *testing.T) {
+			eachSize(t, func(t *testing.T, w int64, sc string) {
+				env, f, _ := editorFixture(t, "TWO", "Text.")
+				p := openSized(t, env, w, sc)
+				p.goTo("/t/TWO-1")
+				p.click(`[data-desc-edit]`)
+				p.mounted(sel)
+				p.typeInto(sel, "")
+				eval[bool](p, `(function () {
+					var ta = document.querySelector(`+js(sel)+`), v = ta.vqView, c = v.contentDOM;
+					`+way.send+`
+					return true;
+				})()`)
+				p.until(`(function () { var t = document.querySelector(` + js(sel) + `); return t.vqUploads === 0 && /b\.png\)/.test(t.value) && /a\.png\)/.test(t.value); })()`)
+				lines := `^Text\.\n!\[a\.png\]\(/attachments/[0-9A-Z]{26}/a\.png\)\n!\[b\.png\]\(/attachments/[0-9A-Z]{26}/b\.png\)$`
+				if v := p.value(sel); !regexp.MustCompile(lines).MatchString(v) {
+					t.Fatalf("the box holds %q", v)
+				}
+				// The cursor off both lines: both images show.
+				eval[bool](p, `(window.vqFocusBox(document.querySelector(`+js(sel)+`), 0), true)`)
+				p.until(`document.querySelector(` + js(sel) + `).vqView.dom.querySelectorAll('img.vq-editor-img[src^="/attachments/"]').length === 2`)
+				alts := eval[string](p, `Array.prototype.map.call(document.querySelector(`+js(sel)+`).vqView.dom.querySelectorAll("img.vq-editor-img"), function (i) { return i.alt; }).join(",")`)
+				if alts != "a.png,b.png" {
+					t.Errorf("images shown %q", alts)
+				}
+				p.click(`[data-desc-form] button[type="submit"]`)
+				p.until(`!document.querySelector("#ticket-desc textarea")`)
+				if got := f.now(f.tickets[0].ID).Body; !regexp.MustCompile(lines).MatchString(got) {
+					t.Errorf("saved %q", got)
+				}
+				p.endChecks(w)
+			})
+		})
+	}
 }
 
 // TestEditorCursorShowsMarkdown (AD-R7): arrowing onto an image's line
@@ -934,13 +997,40 @@ func TestE2EPressHoldsLiveSwaps(t *testing.T) {
 	})
 }
 
-// TestEditorPastedImageArrivesLoaded (fix round 2): a pasted image's
-// Markdown goes in once the image itself has loaded, so its line is drawn
-// at its full height and nothing moves after. Put in first, the image
-// loaded a moment later and grew the box, and the editor scrolled the
-// page to keep the cursor's line still: a click on the comment Edit just
-// above the box, made in that moment, landed where the link had been
-// (TestEditorPasteImageShowsInPlace's comment edit, 3 in 10).
+// TestE2EContextMenuLetsGo: a right-button press that opens the context
+// menu, with no release after it, holds nothing: a live part's refresh
+// still lands.
+func TestE2EContextMenuLetsGo(t *testing.T) {
+	img := galleryPNG(t, 40, 20)
+	eachSize(t, func(t *testing.T, w int64, sc string) {
+		env, _, _ := editorFixture(t, "CTX", "Text.")
+		p := openSized(t, env, w, sc)
+		noStream(p)
+		p.goTo("/t/CTX-1")
+		eval[bool](p, `(window.vqMenus = 0, document.addEventListener("contextmenu", function () { window.vqMenus++; }), true)`)
+		r := p.rect(`#ticket-desc`)
+		if _, err := chromedp.Call(p.ctx, input.DispatchMouseEvent, input.DispatchMouseEventParams{
+			Type: input.DispatchMouseEventTypeMousePressed, X: r.cx(), Y: r.Top + r.Height/2, Button: input.MouseButtonRight, Buttons: 2, ClickCount: 1,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		p.until(`window.vqMenus > 0`)
+		for i := range 3 {
+			if r := env.Client().Upload("/t/CTX-1/attachments", fmt.Sprintf("g%d.png", i), "image/png", img); r.Status != 201 {
+				t.Fatalf("upload %d", r.Status)
+			}
+		}
+		eval[bool](p, `(htmx.trigger(document.getElementById("attachments"), "vq:change"), true)`)
+		p.until(`!!document.querySelector("#attachments [data-gallery]")`)
+		p.endChecks(w)
+	})
+}
+
+// TestEditorPastedImageArrivesLoaded (fix round 2, AD-R43): a pasted
+// image's Markdown goes in only once the image itself has loaded. While
+// the image's request is held the box keeps its uploading place and no
+// Markdown; let go, the Markdown is in and the image in the editor is
+// already at its full height, so nothing grows after it is drawn.
 func TestEditorPastedImageArrivesLoaded(t *testing.T) {
 	img := bytesOf(galleryPNG(t, 40, 200))
 	eachSize(t, func(t *testing.T, w int64, sc string) {
@@ -960,7 +1050,6 @@ func TestEditorPastedImageArrivesLoaded(t *testing.T) {
 		p.typeInto(sel, "")
 		p.pasteFile(sel, "tall.png", "image/png", img)
 		p.srv.waitRequests(t, "POST /t/LDD-1/attachments", 0)
-		p.until(`!!document.querySelector(` + js(sel) + `)`) // a round trip, for the answer to land
 		for deadline := time.Now().Add(wait); asked.Load() == 0; {
 			if time.Now().After(deadline) {
 				t.Fatal("the image was never asked for")

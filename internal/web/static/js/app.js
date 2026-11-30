@@ -477,8 +477,9 @@ window.vqDragging = false;
     pointerDown = true;
   }, true);
   // Let go (or the window left mid-press), the parts held meanwhile
-  // refresh, after the click the release makes.
-  ["pointerup", "pointercancel"].forEach(function (name) {
+  // refresh, after the click the release makes. A press that opens the
+  // context menu may never see its release, so the menu lets go too.
+  ["pointerup", "pointercancel", "contextmenu"].forEach(function (name) {
     document.addEventListener(name, function () {
       pointerDown = false;
       recheckSoon();
@@ -1616,7 +1617,7 @@ document.addEventListener("change", function (ev) {
         set = set.map(tr.changes);
         tr.effects.forEach(function (e) {
           if (e.is(addHold)) {
-            var d = CM.Decoration.widget({ widget: new Hold({ id: e.value.id, name: e.value.name }), side: -1, hold: e.value.id });
+            var d = CM.Decoration.widget({ widget: new Hold({ id: e.value.id, name: e.value.name }), side: 1, hold: e.value.id });
             set = set.update({ add: [d.range(e.value.pos)] });
           } else if (e.is(dropHold)) {
             set = set.update({ filter: function (f, t, v) { return v.spec.hold !== e.value; } });
@@ -1922,6 +1923,10 @@ document.addEventListener("change", function (ev) {
     // vqHold holds a file's place at the cursor, on a line of its own
     // (AD-R8): put(markdown) swaps in the server's Markdown where the place
     // is now, or at the end when the place was deleted; drop() removes it.
+    // Places are filled in the order they were held, whichever upload
+    // answers first: a later file held at the same spot (a second paste, or
+    // the next file of a drop, while the first image loads) is then always
+    // after the earlier one's text, which a hold's side 1 keeps it after.
     ta.vqHold = function (name) {
       var v = ta.vqView;
       if (!v) {
@@ -1939,7 +1944,24 @@ document.addEventListener("change", function (ev) {
       tx.effects = P.addHold.of({ id: id, pos: pos, name: name });
       v.dispatch(tx);
       ta.vqUploads += 1;
+      var before = ta.vqHeld;
+      var release;
+      ta.vqHeld = new Promise(function (r) { release = r; });
       function finish(text, file) {
+        var go = function () {
+          try {
+            fill(text, file);
+          } finally {
+            release();
+          }
+        };
+        if (before) {
+          before.then(go);
+        } else {
+          go();
+        }
+      }
+      function fill(text, file) {
         ta.vqUploads -= 1;
         if (file && file.id && typeof file.size === "number") {
           sizes[file.id] = file.size;
@@ -1962,10 +1984,15 @@ document.addEventListener("change", function (ev) {
             var lead = doc.length === 0 || doc.sliceString(doc.length - 1) === "\n" ? "" : "\n";
             done.changes = { from: doc.length, insert: lead + text };
           } else {
-            done.changes = { from: at, insert: text };
+            // The file's own line: a break before it unless the place is
+            // at a line's start, and after it unless a line ends there.
+            var d = w.state.doc;
+            var pre = at > 0 && d.sliceString(at - 1, at) !== "\n" ? "\n" : "";
+            var post = at < d.length && d.sliceString(at, at + 1) !== "\n" ? "\n" : "";
+            done.changes = { from: at, insert: pre + text + post };
             var sel = w.state.selection.main;
             if (sel.empty && sel.head === at) {
-              done.selection = { anchor: at + text.length };
+              done.selection = { anchor: at + pre.length + text.length };
             }
           }
         }
