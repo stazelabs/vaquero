@@ -97,7 +97,7 @@ func NewRouter(d handlers.Deps) http.Handler {
 		// JSON, never the web 404 page: a token opens no page.
 		r.NotFound(handlers.APINotFound)
 		r.MethodNotAllowed(handlers.APIMethodNotAllowed)
-		r.Post("/", mcpserver.Handler(apiRoutes, d.Logger, d.MCPCalls, d.Now).ServeHTTP)
+		r.Post("/", mcpserver.Handler(apiRoutes, d.Logger, d.MCPCalls, d.Now, hosted).ServeHTTP)
 	})
 
 	r.Get("/events/stream", handlers.Stream(d))
