@@ -13,7 +13,7 @@ CLAUDE.md "Hard invariants" is the authority.
 ## Local mode
 
 - Local mode has no sign-in, so it must never be reachable from the network. `config.FromEnv` refuses a non-loopback `VQ_ADDR` in local mode; do not relax that.
-- `middleware.HostCheck` stays first after `Recover`. Its refusals are logged five a minute, then counted; logged paths are cut to 200 characters. It refuses any Host other than `localhost`, `127.0.0.1` and `::1`, which is the defence against DNS rebinding (a foreign site pointing its hostname at 127.0.0.1).
+- `middleware.HostCheck` stays first after `Recover`. Its refusals are logged five a minute, then counted; logged paths are cut to 200 characters. In local mode it refuses any Host other than `localhost`, `127.0.0.1` and `::1`, which is the defence against DNS rebinding (a foreign site pointing its hostname at 127.0.0.1). Hosted mode also accepts the public URL's host, and nothing else.
 - The data directory is mode 0700; it will hold the local API token.
 - Hosted mode (`VQ_MODE=hosted`, run AE) needs `VQ_PUBLIC_URL` and a password; it adds the public host to the Host list and signs in every web route but `/signin`, `/static/*`, `/healthz` and `/about/licenses` (`middleware.RequireSignIn`, `internal/signin`). Loopback is not exempt: a tunnel's traffic arrives over loopback. A new web route is behind the gate by default; `TestEveryWebRouteNeedsSignIn` fails on one that isn't. Don't add a public route without the owner's say-so.
 
@@ -21,7 +21,7 @@ CLAUDE.md "Hard invariants" is the authority.
 
 - `/api/v1` sits in its own chain: `APIHeaders` (no-store, `Vaquero-Version`, `Vaquero-Min-Client`) then `APIToken`. A token is a bearer credential; store only `apitoken.Hash` and the prefix, show the raw value once (the POST answer, never a redirect, URL or log).
 - Every refusal (no token, malformed, unknown, revoked) is the same 401 body and `WWW-Authenticate`; the reason is logged with the token id only. `TestAPIRefusesBadTokens` holds it.
-- The token middleware's last-used write (at most every 5 minutes) and the MCP activity log (`Deps.MCPCalls`, the `mcp_calls` table) are the only writes outside core; neither touches a tracker table.
+- The token middleware's last-used write (at most every 5 minutes) and the MCP activity log (`Deps.MCPCalls`, the `mcp_calls` table) and, in hosted mode, the session store's `web_sessions` (`internal/signin`) are the only writes outside core; none touches a tracker table.
 - Agent identity: while the owner is the only user (local and hosted mode, AE-R6), a request made with the owner's token and a `Vaquero-Agent` header acts as that agent (`core.EnsureAgent` creates it on first use; a bad name is a 400). Any other token keeps its own actor whatever the header says. With teams (VAQ-104), agents get their own tokens instead.
 
 ## MCP
