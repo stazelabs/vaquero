@@ -21,7 +21,7 @@ SQLC_VERSION        := v1.31.1
 
 .DEFAULT_GOAL := help
 
-.PHONY: help tools gen templ sqlc css notices dev build test e2e cover cover-check vet lint modernize-check modernize fmt migration db-reset ci clean fixture formula
+.PHONY: help tools gen templ sqlc css notices dev build test e2e cover cover-check vet lint modernize-check modernize fmt migration db-reset ci clean fixture formula editor
 
 help: ## Show this list (the default)
 	@echo "usage: make <target>"
@@ -54,6 +54,9 @@ icons: ## Generate the UI glyphs (internal/web/icons/ui_gen.go) from ui.json and
 	$(GO) run ./internal/web/icons/gen
 
 gen: templ sqlc icons css notices ## Run every generator (templ, sqlc, icons, css, notices); generated files are committed
+
+editor: ## Rebuild the vendored editor bundle (needs npm and the network)
+	./scripts/editor/build.sh
 
 dev: ## Run the server with hot reload on 127.0.0.1:7879 (logs to tmp/dev.log)
 	@# Only the listener on the dev port: 7878 belongs to a real vaquero, and a
