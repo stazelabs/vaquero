@@ -1516,6 +1516,7 @@ document.addEventListener("change", function (ev) {
   var CODE = /Code|HTML|Comment/;
   var sizes = {}; // attachment id → bytes, from this page's uploads
   var holdSeq = 0;
+  var mounted = []; // the textareas with a live editor
   var parts = null; // the pieces every editor shares, made once
   var waiting = [];
   var loading = false;
@@ -1543,6 +1544,13 @@ document.addEventListener("change", function (ev) {
       var w = waiting;
       waiting = [];
       w.forEach(function (f) { f(); });
+    });
+    // A load that fails leaves the boxes waiting as textareas, which they
+    // already are; the next box read in tries again.
+    tag.addEventListener("error", function () {
+      loading = false;
+      waiting = [];
+      tag.remove();
     });
     document.head.appendChild(tag);
   }
@@ -1794,8 +1802,18 @@ document.addEventListener("change", function (ev) {
     }
     var P = shared();
     var CM = P.CM;
+    // A box typed in before the bundle came keeps its text (the doc), the
+    // focus and its cursor.
     var focused = document.activeElement === ta;
+    var start = ta.selectionStart;
     var attrs = { "aria-multiline": "true" };
+    // A hidden required field can't be focused to say it is empty, so it
+    // would stop its form's submit with no message: the editor says it is
+    // required, and the server decides.
+    if (ta.required) {
+      ta.required = false;
+      attrs["aria-required"] = "true";
+    }
     ["aria-labelledby", "aria-describedby", "aria-invalid", "aria-label"].forEach(function (a) {
       if (ta.hasAttribute(a)) {
         attrs[a] = ta.getAttribute(a);
@@ -1867,6 +1885,7 @@ document.addEventListener("change", function (ev) {
     ta.hidden = true;
     ta.vqView = view;
     view.dom.vqBox = ta;
+    mounted.push(ta);
     ta.vqUploads = 0;
     // vqHold holds a file's place at the cursor, on a line of its own
     // (AD-R8): put(markdown) swaps in the server's Markdown where the place
@@ -1926,11 +1945,41 @@ document.addEventListener("change", function (ev) {
       };
     };
     if (focused) {
-      window.vqFocusBox(ta);
+      window.vqFocusBox(ta, start);
+    }
+  }
+
+  function unmount(ta) {
+    if (ta.vqView) {
+      ta.vqView.destroy();
+      ta.vqView = null;
+    }
+    var i = mounted.indexOf(ta);
+    if (i >= 0) {
+      mounted.splice(i, 1);
+    }
+  }
+  // unmountIn destroys every editor in root (root itself included): the
+  // one helper every path that removes a box goes through, so no view
+  // outlives its box with its window and document listeners. An htmx swap
+  // runs it for each element it cleans up; other code that clears a part
+  // holding a box sends vq:unmount on it first (quick create's More
+  // fields). A box removed any other way is caught at the next mount.
+  function unmountIn(root) {
+    if (root.matches && root.matches("textarea[data-editor]")) {
+      unmount(root);
+    }
+    if (root.querySelectorAll) {
+      root.querySelectorAll("textarea[data-editor]").forEach(unmount);
     }
   }
 
   function mountIn(root) {
+    mounted.slice().forEach(function (ta) {
+      if (!ta.isConnected) {
+        unmount(ta);
+      }
+    });
     var list = [];
     if (root.matches && root.matches("textarea[data-editor]")) {
       list.push(root);
@@ -1967,12 +2016,11 @@ document.addEventListener("change", function (ev) {
   document.addEventListener("DOMContentLoaded", function () { mountIn(document); });
   document.addEventListener("htmx:load", function (ev) { mountIn(ev.target); });
   document.addEventListener("htmx:beforeCleanupElement", function (ev) {
-    var ta = ev.target;
-    if (ta.vqView) {
-      ta.vqView.destroy();
-      ta.vqView = null;
+    if (ev.target.matches && ev.target.matches("textarea[data-editor]")) {
+      unmount(ev.target);
     }
   });
+  document.addEventListener("vq:unmount", function (ev) { unmountIn(ev.target); });
   // A click on a box's label focuses its editor: the textarea it names is
   // hidden.
   document.addEventListener("click", function (ev) {
@@ -3222,6 +3270,7 @@ document.addEventListener("change", function (ev) {
     btn.setAttribute("aria-expanded", on ? "true" : "false");
     btn.textContent = on ? "Fewer fields" : "More fields";
     if (!on) {
+      box.dispatchEvent(new CustomEvent("vq:unmount", { bubbles: true })); // its editor goes with it
       box.innerHTML = "";
       return;
     }
@@ -3304,7 +3353,11 @@ document.addEventListener("change", function (ev) {
     var cfg = ev.detail && ev.detail.requestConfig;
     if (cfg && cfg.verb === "post" && cfg.path === "/tickets/new") {
       var bad = document.querySelector("#vq-create-form [aria-invalid=true]");
-      if (bad) { bad.focus(); }
+      if (bad && bad.matches("textarea[data-editor]")) {
+        window.vqFocusBox(bad);
+      } else if (bad) {
+        bad.focus();
+      }
       fullLink();
     }
   });

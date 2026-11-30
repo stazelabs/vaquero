@@ -306,6 +306,9 @@ func staleNode(err error) bool {
 // the focus, as a click below the text would.
 func (p *page) typeInto(sel, text string) {
 	p.t.Helper()
+	// A body box is typed into once its editor is mounted: the bundle may
+	// still be loading (quick create's description over a page without it).
+	p.until(`(function () { var el = document.querySelector(` + js(sel) + `); return !el || !el.matches("textarea[data-editor]") || !!el.vqView; })()`)
 	if p.mountedBox(sel) {
 		eval[bool](p, `(function () { var ta = document.querySelector(`+js(sel)+`); if (!ta.vqView.hasFocus) { window.vqFocusBox(ta); } return true; })()`)
 		p.key(text)

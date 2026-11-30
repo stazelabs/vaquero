@@ -8,10 +8,13 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/chromedp/cdproto/domdebugger"
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/input"
+	cdpruntime "github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 
@@ -632,6 +635,164 @@ func TestEditorSuggestsTickets(t *testing.T) {
 		}
 		if got := p.value(box); got != "SUG-" {
 			t.Errorf("the box holds %q", got)
+		}
+		p.endChecks(w)
+	})
+}
+
+// listeners is how many event listeners the expression's object (window,
+// document) has, as DevTools counts them.
+func (p *page) listeners(expr string) int {
+	p.t.Helper()
+	obj, err := chromedp.Call(p.ctx, cdpruntime.Evaluate, cdpruntime.EvaluateParams{Expression: expr})
+	if err != nil || obj.Result == nil {
+		p.t.Fatalf("evaluate %s: %v", expr, err)
+	}
+	ls, err := chromedp.Call(p.ctx, domdebugger.GetEventListeners, domdebugger.GetEventListenersParams{ObjectID: obj.Result.ObjectID})
+	if err != nil {
+		p.t.Fatalf("listeners of %s: %v", expr, err)
+	}
+	return len(ls.Listeners)
+}
+
+// TestEditorQuickCreateNoLeak (fix round 1): quick create's More fields
+// cleared on a reopen destroys the editor in them; one editor is left, and
+// the window's and document's listeners don't grow.
+func TestEditorQuickCreateNoLeak(t *testing.T) {
+	eachSize(t, func(t *testing.T, w int64, sc string) {
+		env, _ := shortcutsFixture(t)
+		p := openSized(t, env, w, sc)
+		p.goTo("/p/WEB")
+		cycle := func() {
+			p.key("c")
+			p.until(createOpen)
+			p.click(`[data-create-more]`)
+			p.mounted("#qc-body")
+			p.typeInto("#qc-body", "x")
+			p.key(escape)
+			p.until(createShut)
+		}
+		cycle()
+		eval[bool](p, `(window.vqOldBox = document.getElementById("qc-body"), true)`)
+		win, doc := p.listeners("window"), p.listeners("document")
+		for range 3 {
+			cycle()
+		}
+		if n := eval[int](p, `document.querySelectorAll(".cm-editor").length`); n != 1 {
+			t.Errorf("%d editors on the page", n)
+		}
+		if eval[bool](p, `!!window.vqOldBox.vqView`) {
+			t.Error("the cleared box's editor wasn't destroyed")
+		}
+		if got := p.listeners("window"); got != win {
+			t.Errorf("window listeners %d, then %d", win, got)
+		}
+		if got := p.listeners("document"); got != doc {
+			t.Errorf("document listeners %d, then %d", doc, got)
+		}
+		p.endChecks(w)
+	})
+}
+
+// TestEditorRequiredBoxSubmits (fix round 1): a required box under an
+// editor doesn't block its form's submit (a hidden required textarea
+// can't be focused to show its message); the content element says it is
+// required.
+func TestEditorRequiredBoxSubmits(t *testing.T) {
+	eachSize(t, func(t *testing.T, w int64, sc string) {
+		env, _, _ := editorFixture(t, "REQ", "")
+		p := openSized(t, env, w, sc)
+		p.goTo("/t/REQ-1")
+		p.mounted("#comment-body")
+		eval[bool](p, `(function () {
+			var f = document.createElement("form");
+			f.id = "req-form";
+			var ta = document.createElement("textarea");
+			ta.id = "req-box";
+			ta.name = "body";
+			ta.required = true;
+			ta.setAttribute("data-editor", document.getElementById("comment-body").getAttribute("data-editor"));
+			f.appendChild(ta);
+			f.addEventListener("submit", function (ev) { ev.preventDefault(); window.vqReqSubmitted = true; });
+			document.querySelector("main").appendChild(f);
+			f.dispatchEvent(new CustomEvent("htmx:load", {bubbles: true}));
+			return true;
+		})()`)
+		p.mounted("#req-box")
+		if !eval[bool](p, `document.querySelector("#req-box").vqView.contentDOM.getAttribute("aria-required") === "true"`) {
+			t.Error("the editor doesn't say it is required")
+		}
+		// Empty: the server decides what an empty body means.
+		eval[bool](p, `(document.getElementById("req-form").requestSubmit(), true)`)
+		p.until(`window.vqReqSubmitted === true`)
+		p.endChecks(w)
+	})
+}
+
+// TestEditorBundleFails (fix round 1): when the editor bundle doesn't load
+// on demand, quick create's description stays a textarea that takes text;
+// the next box tries the load again, and mounts.
+func TestEditorBundleFails(t *testing.T) {
+	eachSize(t, func(t *testing.T, w int64, sc string) {
+		env, _ := shortcutsFixture(t)
+		// The bundle's connection drops, as an unreachable server's would.
+		var drop atomic.Bool
+		drop.Store(true)
+		env.Wrap(func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if drop.Load() && strings.HasSuffix(r.URL.Path, "/editor.min.js") {
+					if c, _, err := http.NewResponseController(w).Hijack(); err == nil {
+						c.Close()
+						return
+					}
+				}
+				next.ServeHTTP(w, r)
+			})
+		})
+		p := openSized(t, env, w, sc)
+		p.goTo("/p/WEB")
+		p.key("c")
+		p.until(createOpen)
+		p.click(`[data-create-more]`)
+		p.until(`!!document.getElementById("qc-body")`)
+		p.do(focus("#qc-body"))
+		p.key("plain")
+		if v := p.value("#qc-body"); v != "plain" || eval[bool](p, `document.getElementById("qc-body").hidden`) {
+			t.Fatalf("the box holds %q", v)
+		}
+		drop.Store(false)
+		p.key(escape)
+		p.until(createShut)
+		p.key("c")
+		p.until(createOpen)
+		p.click(`[data-create-more]`)
+		p.mounted("#qc-body")
+		p.endChecks(w)
+	})
+}
+
+// TestEditorTakesOverTheBox (fix round 1): quick create's description
+// takes text before the bundle has loaded; once the editor mounts it
+// holds that text, the focus and the cursor where it was.
+func TestEditorTakesOverTheBox(t *testing.T) {
+	eachSize(t, func(t *testing.T, w int64, sc string) {
+		env, _ := shortcutsFixture(t)
+		p := openSized(t, env, w, sc)
+		release := p.srv.holdWhen(t, func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/editor.min.js") })
+		p.goTo("/p/WEB")
+		p.key("c")
+		p.until(createOpen)
+		p.click(`[data-create-more]`)
+		p.until(`!!document.getElementById("qc-body")`)
+		p.do(focus("#qc-body"))
+		p.key("ab")
+		eval[bool](p, `(document.getElementById("qc-body").setSelectionRange(1, 1), true)`)
+		release()
+		p.mounted("#qc-body")
+		p.until(p.boxFocused("#qc-body") + ` && document.activeElement.matches(".cm-content")`)
+		p.key("X")
+		if v := p.value("#qc-body"); v != "aXb" {
+			t.Errorf("the box holds %q", v)
 		}
 		p.endChecks(w)
 	})
