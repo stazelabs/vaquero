@@ -11,9 +11,11 @@ import (
 	"github.com/stazelabs/vaquero/internal/web/webtest"
 )
 
-// VAQ-264: below xl the wall's stream keeps its heading and a few lines, and
-// Working now clips at its bottom; what waits on the owner stays inside
-// Working now's visible box, and the page doesn't scroll.
+// VAQ-264: below xl the wall's stream keeps its heading and three lines, and
+// Working now clips at its bottom, waiting sessions first. The waiting
+// sessions are created last, so the sort, not creation order, puts them on
+// top; what waits on the owner stays inside Working now's visible box, and
+// the page doesn't scroll.
 func TestE2EWallBelowXLKeepsStream(t *testing.T) {
 	env := webtest.New(t)
 	ctx := context.Background()
@@ -31,7 +33,7 @@ func TestE2EWallBelowXLKeepsStream(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if i < 3 {
+		if i >= 11 {
 			if _, err := env.Deps.Core.TouchSession(ctx, a.ID, ss.Session.ID, core.SessionState{Waiting: &in}); err != nil {
 				t.Fatal(err)
 			}
@@ -43,15 +45,18 @@ func TestE2EWallBelowXLKeepsStream(t *testing.T) {
 			pg.goTo("/live?wall=1")
 			pg.until(visible(`[data-live-stream]`))
 			pg.until(`document.querySelectorAll('[data-live-working] [data-session-state="terminal"]').length === 3`)
-			pg.until(`document.querySelectorAll('[data-stream-line]').length > 0`)
+			pg.until(`document.querySelectorAll('[data-stream-line]').length >= 3`)
 			if !eval[bool](pg, `(function () {
 				var sec = document.querySelector("[data-live-stream]").getBoundingClientRect();
 				var h = document.querySelector("#live-stream").getBoundingClientRect();
-				var l = document.querySelector("[data-stream-line]").getBoundingClientRect();
-				return h.height > 0 && h.top >= 0 && h.bottom <= window.innerHeight &&
-					l.height > 0 && l.top >= sec.top - 1 && l.bottom <= sec.bottom + 1 && l.bottom <= window.innerHeight;
+				var lines = Array.from(document.querySelectorAll("[data-stream-line]")).slice(0, 3);
+				return h.height > 0 && h.top >= 0 && h.bottom <= window.innerHeight && lines.length === 3 &&
+					lines.every(function (el) {
+						var l = el.getBoundingClientRect();
+						return l.height > 0 && l.top >= sec.top - 1 && l.bottom <= sec.bottom + 1 && l.bottom <= window.innerHeight;
+					});
 			})()`) {
-				t.Fatal("the stream's heading or first line is outside the viewport")
+				t.Fatal("the stream's heading or its first three lines are outside the stream or the viewport")
 			}
 			if !eval[bool](pg, `(function () {
 				var sec = document.querySelector("[data-live-working]").getBoundingClientRect();
