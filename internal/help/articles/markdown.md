@@ -98,6 +98,10 @@ When the project has a repository, repo paths (`docs/spec.md`, with `#heading` f
 
 In the history, a person's or agent's name links to Activity filtered to them, and the keys in each line link too.
 
+## Suggestions for ticket keys
+
+In a description, comment or plan, typing a project's key in capitals and a hyphen, such as `VAQ-`, lists tickets: the newest of that project, or those whose number starts with what follows (`VAQ-1`), or whose title has the words you type (`VAQ-paste`). Enter, Tab or a click puts in the plain key, `VAQ-12`, and Escape closes the list and leaves you in the box. Lower case and a name that isn't a project's key, such as `UTF-8`, list nothing. What is saved is the text as typed.
+
 ## Images and attachments
 
 An image is a link with `!` in front: `![what it shows](address)`. Only an attachment shows as an image. Pasting or dropping a file into a description or comment attaches it and writes the reference for you, an image for a picture and a link for any other file; `vaquero attachment new` prints the same reference. See [Attachments](/help/attachments).

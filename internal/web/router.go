@@ -99,6 +99,7 @@ func NewRouter(d handlers.Deps) http.Handler {
 		r.Get("/inbox", handlers.Inbox(d))
 		r.Get("/inbox/count", handlers.InboxCount(d))
 		r.Get("/now/fragment", handlers.NowFragment(d))
+		r.Get("/suggest/tickets", handlers.SuggestTickets(d))
 		r.Post("/inbox/{id}/answer", handlers.InboxAnswer(d))
 		r.Post("/inbox/{id}/withdraw", handlers.InboxWithdraw(d))
 		r.Post("/inbox/{id}/go", handlers.InboxGo(d))

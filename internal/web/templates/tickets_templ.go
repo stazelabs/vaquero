@@ -202,7 +202,7 @@ func descriptionField(f TicketForm, pfx string, rows int) templ.Component {
 			templ_7745c5c3_Var1 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = MarkdownEditor(InputProps{Name: "body", ID: pfx + "body", Label: "Description", Value: f.Body, Rows: rows, Placeholder: "Markdown works here.", Error: f.Errors["body"], Markdown: true}).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = MarkdownEditor(InputProps{Name: "body", ID: pfx + "body", Label: "Description", Value: f.Body, Rows: rows, Placeholder: "Markdown works here.", Error: f.Errors["body"], Project: f.Project.Key, Markdown: true}).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -3818,7 +3818,7 @@ func ticketTalk(v TicketView) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = MarkdownEditor(InputProps{Name: "body", ID: "comment-body", Label: "Add a comment", Value: v.CommentBody, Rows: 4, Placeholder: "Markdown works here.", Error: v.CommentErr, Attrs: attachAttrs(v.Key), Markdown: true}).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = MarkdownEditor(InputProps{Name: "body", ID: "comment-body", Label: "Add a comment", Value: v.CommentBody, Rows: 4, Placeholder: "Markdown works here.", Error: v.CommentErr, Attrs: attachAttrs(v.Key), Project: v.Project.Key, Markdown: true}).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -5018,7 +5018,7 @@ func planEditor(v TicketView) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = MarkdownEditor(InputProps{Name: "body", ID: "plan-body", Label: "Plan", Value: typed(v, "plan", planRaw(v.Plan)), Rows: 16, Placeholder: "Markdown works here.", Error: v.FieldErr["plan"], Attrs: attachAttrs(v.Key), Markdown: true}).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = MarkdownEditor(InputProps{Name: "body", ID: "plan-body", Label: "Plan", Value: typed(v, "plan", planRaw(v.Plan)), Rows: 16, Placeholder: "Markdown works here.", Error: v.FieldErr["plan"], Attrs: attachAttrs(v.Key), Project: v.Project.Key, Markdown: true}).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -6364,7 +6364,7 @@ func CommentItem(key string, c CommentRow) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = MarkdownEditor(InputProps{Name: "body", ID: "c-body-" + c.ID, Label: "Edit comment", Value: c.Raw, Rows: 4, Error: c.Err, Attrs: attachAttrs(key), Markdown: true}).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = MarkdownEditor(InputProps{Name: "body", ID: "c-body-" + c.ID, Label: "Edit comment", Value: c.Raw, Rows: 4, Error: c.Err, Attrs: attachAttrs(key), Project: keyProject(key), Markdown: true}).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -6659,7 +6659,7 @@ func TicketDesc(v TicketView) templ.Component {
 					return templ_7745c5c3_Err
 				}
 			}
-			templ_7745c5c3_Err = MarkdownEditor(InputProps{Name: "body", Label: "Description", Value: typed(v, "body", v.Ticket.Body), Rows: 12, Placeholder: "Markdown works here.", Error: v.FieldErr["body"], Attrs: attachAttrs(v.Key), Markdown: true}).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = MarkdownEditor(InputProps{Name: "body", Label: "Description", Value: typed(v, "body", v.Ticket.Body), Rows: 12, Placeholder: "Markdown works here.", Error: v.FieldErr["body"], Attrs: attachAttrs(v.Key), Project: v.Project.Key, Markdown: true}).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

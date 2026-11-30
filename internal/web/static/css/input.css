@@ -188,6 +188,30 @@
 .vq-editor .vq-editor-chip-name { @apply min-w-0 truncate; }
 .vq-editor .vq-editor-chip-size { @apply shrink-0 text-muted; }
 .vq-editor .vq-editor-uploading { @apply text-muted italic; }
+/* The ticket suggestions (AD-R9): CodeMirror's tooltip in theme tokens,
+   never wider than the viewport. */
+.vq-editor .cm-tooltip.cm-tooltip-autocomplete {
+  @apply rounded-md border border-line bg-paper text-sm text-ink;
+  max-width: calc(100vw - 2rem);
+}
+.vq-editor .cm-tooltip-autocomplete > ul {
+  font-family: inherit;
+  max-width: calc(100vw - 2rem);
+  min-width: 14rem;
+  @apply max-h-60;
+}
+.vq-editor .cm-tooltip-autocomplete > ul > li {
+  @apply flex items-baseline gap-2 px-2 py-1 text-ink;
+}
+.vq-editor .cm-tooltip-autocomplete > ul > li[aria-selected] {
+  @apply bg-accent text-paper;
+}
+.vq-editor .cm-tooltip-autocomplete .cm-completionLabel { @apply shrink-0 font-mono text-xs; }
+.vq-editor .cm-tooltip-autocomplete .cm-completionDetail {
+  @apply min-w-0 truncate not-italic text-muted;
+  margin-left: 0;
+}
+.vq-editor .cm-tooltip-autocomplete > ul > li[aria-selected] .cm-completionDetail { @apply text-paper; }
 .vq-editor .tok-heading { @apply font-semibold; }
 .vq-editor .tok-emphasis { @apply italic; }
 .vq-editor .tok-strong { @apply font-semibold; }

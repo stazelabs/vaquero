@@ -1708,6 +1708,86 @@ document.addEventListener("change", function (ev) {
     return ta.form ? ta.form.querySelector("[data-desc-cancel], [data-plan-cancel], [data-comment-cancel]") : null;
   }
 
+  // Ticket suggestions (AD-R9): typing a key's prefix and what follows it
+  // ("VAQ-1", "VAQ-paste im") asks /suggest/tickets, debounced, and lists
+  // the tickets. Choosing one puts in the plain key. Lower case, code and
+  // a finished "VAQ-12 " open nothing; titles go in as text, never HTML.
+  var KEYSTART = /(^|[\s(])([A-Z][A-Z0-9]{0,9}-)/g;
+  var KEYREST = /^[A-Za-z0-9\u00c0-\uffff -]{0,40}$/;
+  function suggestToken(context) {
+    var line = context.state.doc.lineAt(context.pos);
+    var before = line.text.slice(Math.max(0, context.pos - line.from - 80), context.pos - line.from);
+    var base = line.from + Math.max(0, context.pos - line.from - 80);
+    var m, best = null;
+    KEYSTART.lastIndex = 0;
+    while ((m = KEYSTART.exec(before)) !== null) {
+      var start = m.index + m[1].length;
+      var text = before.slice(start);
+      if (KEYREST.test(text.slice(m[2].length))) {
+        best = { from: base + start, text: text };
+      }
+      KEYSTART.lastIndex = m.index + m[1].length + 1;
+    }
+    if (!best || /^[A-Z0-9]+-[0-9]+\s/.test(best.text)) {
+      return null;
+    }
+    var node = window.vqCM.syntaxTree(context.state).resolveInner(context.pos, -1);
+    for (; node; node = node.parent) {
+      if (CODE.test(node.name)) {
+        return null;
+      }
+    }
+    return best;
+  }
+  function suggestSource(url) {
+    var timer = null;
+    var ctl = null;
+    var pending = null;
+    return function (context) {
+      var tok = suggestToken(context);
+      if (!tok) {
+        return null;
+      }
+      if (pending) {
+        pending(null);
+      }
+      clearTimeout(timer);
+      if (ctl) {
+        ctl.abort();
+      }
+      return new Promise(function (resolve) {
+        pending = resolve;
+        context.addEventListener("abort", function () {
+          clearTimeout(timer);
+          if (ctl) {
+            ctl.abort();
+          }
+          resolve(null);
+        });
+        timer = setTimeout(function () {
+          ctl = new AbortController();
+          fetch(url + (url.indexOf("?") < 0 ? "?" : "&") + "q=" + encodeURIComponent(tok.text), { signal: ctl.signal, headers: { Accept: "application/json" } })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (a) {
+              pending = null;
+              if (!a || !a.tickets || !a.tickets.length) {
+                resolve(null);
+                return;
+              }
+              resolve({
+                from: tok.from,
+                filter: false,
+                options: a.tickets.map(function (t) {
+                  return { label: t.key, detail: t.title, apply: t.key };
+                })
+              });
+            })
+            .catch(function () { resolve(null); });
+        }, 150);
+      });
+    };
+  }
+
   function mount(ta) {
     if (ta.vqView || !ta.isConnected || !window.vqCM) {
       return;
@@ -1721,8 +1801,10 @@ document.addEventListener("change", function (ev) {
         attrs[a] = ta.getAttribute(a);
       }
     });
+    var accept = CM.completionKeymap.filter(function (b) { return b.key === "Enter"; })[0];
     var keys = [
       CM.Prec.highest(CM.keymap.of([
+        { key: "Tab", run: function (view) { return accept.run(view); } },
         { key: "Mod-Enter", run: function () {
           if (ta.form) {
             ta.form.requestSubmit();
@@ -1730,6 +1812,9 @@ document.addEventListener("change", function (ev) {
           return true;
         } },
         { key: "Escape", run: function (view) {
+          if (view.dom.querySelector(".cm-tooltip-autocomplete")) {
+            return CM.closeCompletion(view); // the list closes first
+          }
           var cancel = cancelOf(ta);
           if (cancel) {
             cancel.click();
@@ -1750,6 +1835,16 @@ document.addEventListener("change", function (ev) {
       CM.EditorView.cspNonce.of(nonce()),
       CM.history(),
       keys,
+      // The list's own keys but Escape, which keys above takes: it asks
+      // whether a list is showing before it cancels or leaves the box.
+      CM.Prec.highest(CM.keymap.of(CM.completionKeymap.filter(function (b) { return b.key !== "Escape"; }))),
+      ta.getAttribute("data-suggest-url") ? CM.autocompletion({
+        override: [suggestSource(ta.getAttribute("data-suggest-url"))],
+        icons: false,
+        defaultKeymap: false,
+        activateOnTyping: true,
+        maxRenderedOptions: 8
+      }) : [],
       CM.markdownLanguage,
       CM.syntaxHighlighting(CM.classHighlighter),
       CM.EditorView.lineWrapping,

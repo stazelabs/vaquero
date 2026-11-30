@@ -120,9 +120,6 @@ type InputProps struct {
 	// form's draft (AD-R16): both set, its files go to
 	// /p/{Project}/drafts/{Draft}/attachments.
 	Draft, Project string
-	// Suggest makes a MarkdownEditor offer tickets as a key is typed
-	// (AD-R9), with Project's tickets first.
-	Suggest bool
 }
 
 func (p InputProps) id() string {
@@ -172,14 +169,22 @@ func editorAttrs(p InputProps) templ.Attributes {
 		a["data-attach-url"] = "/p/" + p.Project + "/drafts/" + p.Draft + "/attachments"
 		a["data-max-bytes"] = strconv.Itoa(core.MaxAttachment)
 	}
-	if p.Suggest {
-		u := "/suggest/tickets"
-		if p.Project != "" {
-			u += "?project=" + url.QueryEscape(p.Project)
-		}
-		a["data-suggest-url"] = u
+	// Every body box offers tickets as a key is typed (AD-R9), with the
+	// page's project first.
+	u := "/suggest/tickets"
+	if p.Project != "" {
+		u += "?project=" + url.QueryEscape(p.Project)
 	}
+	a["data-suggest-url"] = u
 	return a
+}
+
+// keyProject is the project key of a ticket key: "VAQ" of "VAQ-12".
+func keyProject(key string) string {
+	if i := strings.LastIndex(key, "-"); i > 0 {
+		return key[:i]
+	}
+	return ""
 }
 
 // linkTargetAttrs make the link box ask for suggestions as you type.

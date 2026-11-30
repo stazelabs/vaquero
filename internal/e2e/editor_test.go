@@ -562,3 +562,77 @@ func TestEditorInQuickCreate(t *testing.T) {
 		p.endChecks(w)
 	})
 }
+
+// suggestTop is the first suggestion's text (key, then title), "" when no
+// list is open.
+const suggestTop = `(function () { var li = document.querySelector(".vq-editor .cm-tooltip-autocomplete li"); return li ? li.textContent : ""; })()`
+
+// TestEditorSuggestsTickets (AD-R9, AD-R10): typing a key's prefix lists
+// tickets, Enter puts in the plain key, "UTF-8" opens nothing, Escape closes
+// the list and keeps the box, and the list stays inside the viewport.
+func TestEditorSuggestsTickets(t *testing.T) {
+	eachSize(t, func(t *testing.T, w int64, sc string) {
+		env, f, _ := editorFixture(t, "SUG", "Text.")
+		for i := 2; i <= 12; i++ {
+			f.ticket(fmt.Sprintf("Filler %d", i), "Todo")
+		}
+		p := openSized(t, env, w, sc)
+		p.goTo("/t/SUG-1")
+		const box = `#comment-body`
+		p.mounted(box)
+
+		p.typeInto(box, "See SUG-1")
+		p.until(`/^SUG-1\s*Edit me/.test(` + suggestTop + `)`)
+		in := eval[bool](p, `(function () {
+			var r = document.querySelector(".vq-editor .cm-tooltip-autocomplete").getBoundingClientRect();
+			return r.left >= 0 && r.right <= window.innerWidth;
+		})()`)
+		if !in {
+			t.Errorf("the list is outside the viewport at %d px", w)
+		}
+		// CodeMirror ignores Enter for 75 ms after a list opens, as a typist
+		// who hasn't seen it yet; wait out what a person would.
+		p.until(`(function () { var n = performance.now(); if (window.vqSeen === undefined) { window.vqSeen = n; } return n - window.vqSeen > 200; })()`)
+		p.key("\r")
+		p.until(suggestTop + ` === ""`)
+		if got := p.value(box); got != "See SUG-1" {
+			t.Errorf("the box holds %q", got)
+		}
+		p.reloaded(func() { p.chord(kb.ModifierMeta, "Enter", "Enter", 13) }, `true`)
+		p.until(`!!document.querySelector('#comments a[href="/t/SUG-1"]')`)
+
+		// Not a key of any project: the answer is empty, the list stays shut.
+		p.mounted(box)
+		eval[bool](p, `(function () {
+			var of = window.fetch;
+			window.vqSugDone = false;
+			window.fetch = function () {
+				var pr = of.apply(this, arguments);
+				pr.then(function (r) { return r.clone().json(); }).then(function () { setTimeout(function () { window.vqSugDone = true; }, 50); });
+				return pr;
+			};
+			return true;
+		})()`)
+		p.typeInto(box, "UTF-8")
+		p.until(`window.vqSugDone`)
+		if got := eval[string](p, suggestTop); got != "" {
+			t.Errorf("UTF-8 opened %q", got)
+		}
+		for range 5 {
+			p.key(kb.Backspace)
+		}
+
+		// Escape closes the list and the box keeps its focus and text.
+		p.typeInto(box, "SUG-")
+		p.until(`/^SUG-/.test(` + suggestTop + `)`)
+		p.key(escape)
+		p.until(suggestTop + ` === ""`)
+		if !eval[bool](p, p.boxFocused(box)) {
+			t.Error("Escape left the box")
+		}
+		if got := p.value(box); got != "SUG-" {
+			t.Errorf("the box holds %q", got)
+		}
+		p.endChecks(w)
+	})
+}
