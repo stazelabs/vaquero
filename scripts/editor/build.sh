@@ -16,7 +16,9 @@ meta=$(mktemp)
 trap 'rm -f "$meta"' EXIT
 
 cd "$here"
-npm ci --no-audit --no-fund
+# No install scripts run: esbuild's binary comes from its platform package
+# (an optional dependency), and its postinstall only checks it.
+npm ci --no-audit --no-fund --ignore-scripts
 ./node_modules/.bin/esbuild entry.js --bundle --minify --format=iife --global-name=vqCM \
   --target=es2020 --legal-comments=none --metafile="$meta" \
   --banner:js="/*! Vaquero editor: CodeMirror 6 (MIT); licences at /about/licenses */" \
@@ -29,14 +31,19 @@ node -e '
 const fs = require("fs"), path = require("path");
 const [meta, lic] = process.argv.slice(1);
 const m = JSON.parse(fs.readFileSync(meta, "utf8"));
-const used = new Set();
+// name -> its directory; the last node_modules in a path names the
+// package, so a nested copy is credited to itself, not to its parent.
+const used = new Map();
 for (const o of Object.values(m.outputs))
   for (const [file, v] of Object.entries(o.inputs)) {
-    const r = file.match(/node_modules\/((@[^/]+\/)?[^/]+)\//);
-    if (r && v.bytesInOutput > 0) used.add(r[1]);
+    const r = file.match(/^(.*node_modules\/((@[^/]+\/)?[^/]+))\//);
+    if (!r || v.bytesInOutput === 0) continue;
+    if (used.has(r[2]) && used.get(r[2]) !== r[1])
+      throw new Error("two copies of " + r[2] + " bundled: " + used.get(r[2]) + " and " + r[1]);
+    used.set(r[2], r[1]);
   }
-for (const name of [...used].sort()) {
-  const dir = path.join("node_modules", name);
+for (const name of [...used.keys()].sort()) {
+  const dir = used.get(name);
   const file = fs.readdirSync(dir).find((f) => /^licen[cs]e/i.test(f));
   if (!file) throw new Error("no licence file in " + dir);
   const dest = path.join(lic, name + ".txt");

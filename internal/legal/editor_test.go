@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -19,7 +20,12 @@ const (
 	editorLicences = "vendor/codemirror"
 	// maxEditorBundle is AD-R1's cap on the minified editor bundle.
 	maxEditorBundle = 600 * 1024
+	// npmURL starts every npm package's notice URL (scripts/notices).
+	npmURL = "https://www.npmjs.com/package/"
 )
+
+// exactVersion is a pinned version: not a range, tag or URL.
+var exactVersion = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 
 // Every npm package bundled into the editor (a dependency in
 // package-lock.json, not a dev one, with code in the bundle) has a notice at
@@ -38,7 +44,7 @@ func TestEditorBundleListed(t *testing.T) {
 	}
 	for _, m := range []map[string]string{pkg.Deps, pkg.Dev} {
 		for name, v := range m {
-			if strings.ContainsAny(v, "^~<>=*|x ") {
+			if !exactVersion.MatchString(v) {
 				t.Errorf("scripts/editor/package.json: %s is %q: pin an exact version", name, v)
 			}
 		}
@@ -98,8 +104,8 @@ func TestEditorBundleListed(t *testing.T) {
 		}
 	}
 	// Every notice of an npm package is for one still bundled.
-	for name := range have {
-		if strings.HasPrefix(name, "@codemirror/") || strings.HasPrefix(name, "@lezer/") {
+	for name, c := range have {
+		if strings.HasPrefix(c.URL, npmURL) {
 			if !slices.Contains(shipped, name) {
 				t.Errorf("%s has a notice but isn't bundled", name)
 			}
