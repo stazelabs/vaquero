@@ -26,14 +26,16 @@ func (q *Queries) AttachmentTotals(ctx context.Context) (AttachmentTotalsRow, er
 }
 
 const countAttachments = `-- name: CountAttachments :one
-SELECT count(*) FROM attachments
+SELECT (SELECT count(*) FROM attachments) + (SELECT count(*) FROM pending_attachments)
 `
 
+// Pending attachments (a new-ticket draft's files) count: their bytes are
+// in the same store.
 func (q *Queries) CountAttachments(ctx context.Context) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countAttachments)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const getSetting = `-- name: GetSetting :one

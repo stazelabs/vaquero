@@ -94,23 +94,9 @@ func (c *Core) AddAttachment(ctx context.Context, by string, in AttachmentInput)
 		if err != nil {
 			return notFound(err, "get ticket")
 		}
-		f := fields{}
-		name := CleanName(in.Name)
-		switch {
-		case in.Size < 1:
-			f.add("file", "That file is empty.")
-		case in.Size > MaxAttachment:
-			f.add("file", "Files can be at most 10 MB.")
-		}
-		if in.BlobKey == "" {
-			f.add("file", "That file was not stored.")
-		}
-		if err := f.err(); err != nil {
+		name, ctype, err := checkFile(in)
+		if err != nil {
 			return err
-		}
-		ctype := strings.TrimSpace(in.ContentType)
-		if ctype == "" {
-			ctype = "application/octet-stream"
 		}
 		now := timefmt.Format(c.Now())
 		id := in.ID
@@ -124,21 +110,58 @@ func (c *Core) AddAttachment(ctx context.Context, by string, in AttachmentInput)
 		if err != nil {
 			return fmt.Errorf("create attachment: %w", err)
 		}
-		if c.BlobStore != "" {
-			if _, err := q.GetSetting(ctx, settingBlobStore); errors.Is(err, sql.ErrNoRows) {
-				if err := q.PutSetting(ctx, gen.PutSettingParams{Key: settingBlobStore, Value: c.BlobStore, UpdatedAt: now}); err != nil {
-					return fmt.Errorf("record blob store: %w", err)
-				}
-				if err := q.PutSetting(ctx, gen.PutSettingParams{Key: settingBlobLocation, Value: c.BlobLocation, UpdatedAt: now}); err != nil {
-					return fmt.Errorf("record blob location: %w", err)
-				}
-			} else if err != nil {
-				return fmt.Errorf("get blob store: %w", err)
-			}
+		if err := c.recordBlobStore(ctx, q, now); err != nil {
+			return err
 		}
 		return c.emit(ctx, q, by, EvAttachmentAdded, t.ProjectID, t.ID, map[string]string{"attachment_id": a.ID, "name": a.Name})
 	})
 	return a, err
+}
+
+// checkFile is the check every stored file passes, on a ticket or pending
+// (AddAttachment, AddPendingAttachment): not empty, at most MaxAttachment,
+// its bytes stored. It returns the cleaned name and the content type.
+func checkFile(in AttachmentInput) (name, ctype string, err error) {
+	f := fields{}
+	switch {
+	case in.Size < 1:
+		f.add("file", "That file is empty.")
+	case in.Size > MaxAttachment:
+		f.add("file", "Files can be at most 10 MB.")
+	}
+	if in.BlobKey == "" {
+		f.add("file", "That file was not stored.")
+	}
+	if err := f.err(); err != nil {
+		return "", "", err
+	}
+	ctype = strings.TrimSpace(in.ContentType)
+	if ctype == "" {
+		ctype = "application/octet-stream"
+	}
+	return CleanName(in.Name), ctype, nil
+}
+
+// recordBlobStore records the backend (Core.BlobStore) and its location
+// (Core.BlobLocation) in settings with the first stored file, so a later
+// change of either is caught (serve's checkBlobBackend).
+func (c *Core) recordBlobStore(ctx context.Context, q *gen.Queries, now string) error {
+	if c.BlobStore == "" {
+		return nil
+	}
+	if _, err := q.GetSetting(ctx, settingBlobStore); !errors.Is(err, sql.ErrNoRows) {
+		if err != nil {
+			return fmt.Errorf("get blob store: %w", err)
+		}
+		return nil
+	}
+	if err := q.PutSetting(ctx, gen.PutSettingParams{Key: settingBlobStore, Value: c.BlobStore, UpdatedAt: now}); err != nil {
+		return fmt.Errorf("record blob store: %w", err)
+	}
+	if err := q.PutSetting(ctx, gen.PutSettingParams{Key: settingBlobLocation, Value: c.BlobLocation, UpdatedAt: now}); err != nil {
+		return fmt.Errorf("record blob location: %w", err)
+	}
+	return nil
 }
 
 // CanDeleteAttachment reports whether actor may remove a: its uploader or

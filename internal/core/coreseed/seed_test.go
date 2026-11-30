@@ -13,7 +13,8 @@ import (
 // The seed carries every event payload shape this release writes, so the
 // upgrade fixture made from it does too: a description edit with its
 // before and after text, a tag rename naming its tickets, a reorder, and
-// the owner's profile (a display name and an avatar, VAQ-149).
+// the owner's profile (a display name and an avatar, VAQ-149), and a
+// ticket created with a draft's file (VAQ-6).
 func TestSeedCarriesThisReleasesPayloads(t *testing.T) {
 	d := dbtest.New(t)
 	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
@@ -58,6 +59,9 @@ func TestSeedCarriesThisReleasesPayloads(t *testing.T) {
 			AND json_array_length(json_extract(payload, '$.changes.name')) = 2`,
 		"a view deleted": `SELECT count(*) FROM events WHERE kind = 'view.deleted'
 			AND json_extract(payload, '$.view_id') NOT IN (SELECT id FROM views)`,
+		"a ticket created with its draft's file": `SELECT count(*) FROM events WHERE kind = 'ticket.created'
+			AND json_array_length(json_extract(payload, '$.attachments')) = 1
+			AND json_extract(payload, '$.attachments[0].id') IN (SELECT id FROM attachments WHERE name = 'pasted.png')`,
 		"a held answer's event": `SELECT count(*) FROM events WHERE kind = 'decision.answered'
 			AND json_extract(payload, '$.held') = 1 AND json_extract(payload, '$.kind') = 'question'`,
 	} {

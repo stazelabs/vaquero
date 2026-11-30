@@ -60,7 +60,7 @@ func TestAPIExportOwnerOnly(t *testing.T) {
 		}
 		n++
 	}
-	if n != 2 {
+	if n != 3 {
 		t.Fatalf("%d attachments in the archive", n)
 	}
 
@@ -137,8 +137,8 @@ func TestAPIExportHead(t *testing.T) {
 	e.Deps.Blobs = counted
 	e.Rebuild()
 	res := head(tok, "")
-	if g, s := counted.gets.Load(), counted.stats.Load(); g != 0 || s != 2 {
-		t.Errorf("HEAD made %d reads and %d stats, want 0 and 2 (one per attachment)", g, s)
+	if g, s := counted.gets.Load(), counted.stats.Load(); g != 0 || s != 3 {
+		t.Errorf("HEAD made %d reads and %d stats, want 0 and 3 (one per attachment)", g, s)
 	}
 	if res.StatusCode != 200 || res.Header.Get("Content-Type") != "application/gzip" ||
 		res.Header.Get("Content-Disposition") != `attachment; filename="vaquero-20261118-120000.tar.gz"` {
@@ -148,8 +148,8 @@ func TestAPIExportHead(t *testing.T) {
 	if r := e.Client().API("GET", "/api/v1/export", tok, nil); r.Status != 200 {
 		t.Fatalf("GET: %d", r.Status)
 	}
-	if n := counted.gets.Load(); n != 2 {
-		t.Errorf("GET read the store %d times, want 2 (each file once)", n)
+	if n := counted.gets.Load(); n != 3 {
+		t.Errorf("GET read the store %d times, want 3 (each file once)", n)
 	}
 	if res := head(tok, "builder"); res.StatusCode != 403 {
 		t.Fatalf("agent: %d", res.StatusCode)
@@ -221,8 +221,8 @@ func TestExportHasNoThumbs(t *testing.T) {
 			t.Error("export.json names a thumbnail key")
 		}
 	}
-	if len(names) != 4 || !slices.Contains(names, "attachments/"+u.ID) {
-		t.Fatalf("want export.json and three files: %v", names)
+	if len(names) != 5 || !slices.Contains(names, "attachments/"+u.ID) {
+		t.Fatalf("want export.json and four files: %v", names)
 	}
 	for _, n := range names {
 		if strings.Contains(n, "thumb") {

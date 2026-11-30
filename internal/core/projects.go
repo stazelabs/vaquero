@@ -411,6 +411,7 @@ func (c *Core) DeleteProject(ctx context.Context, by, projectID, confirm string)
 			{"comments", q.DeleteProjectComments},
 			{"work log", q.DeleteProjectWorkLog},
 			{"attachments", q.DeleteProjectAttachments},
+			{"pending attachments", q.DeleteProjectPendingAttachments},
 			{"links", q.DeleteProjectLinks},
 			{"references", q.DeleteProjectRefs},
 			{"icon", q.DeleteProjectIcon},

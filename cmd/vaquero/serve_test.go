@@ -385,6 +385,28 @@ func TestServeRefusesBackendChange(t *testing.T) {
 	}
 }
 
+// VAQ-6: a draft's pending file is an attachment to the lock: with only
+// one, a changed VQ_BLOB_STORE is refused.
+func TestBlobBackendCountsPending(t *testing.T) {
+	dir := t.TempDir()
+	if err := bootOnce(t, dir, map[string]string{"VQ_BLOB_STORE": "sqlite"}); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(dir, "vaquero.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO pending_attachments (id, draft_id, project_id, uploaded_by, name, content_type, size, blob_key, created_at)
+		VALUES ('a1', 'd1', 'p1', 'u1', 'x.png', 'image/png', 1, 'attachments/i/a1', '2026-01-01T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	err = bootOnce(t, dir, map[string]string{"VQ_BLOB_STORE": "dir"})
+	if want := "Attachments are stored in sqlite; VQ_BLOB_STORE is dir. Set it back to sqlite."; err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("%v", err)
+	}
+}
+
 func TestServeAllowsBackendChangeWhenEmpty(t *testing.T) {
 	dir := t.TempDir()
 	if err := bootOnce(t, dir, map[string]string{"VQ_BLOB_STORE": "sqlite"}); err != nil {

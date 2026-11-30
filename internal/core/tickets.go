@@ -26,6 +26,7 @@ type TicketInput struct {
 	Tags        []string // names; created as needed
 	Tier        string   // one of Tiers, "" for none
 	Model       string   // an exact model id, "" for the tier map's choice
+	DraftID     string   // the new-ticket form's draft: its pending files are attached (CreateTicket only)
 }
 
 // positionStep spaces tickets within a status column so later drags can
@@ -222,7 +223,9 @@ func (c *Core) nextPosition(ctx context.Context, q *gen.Queries, statusID string
 	return max + positionStep, nil
 }
 
-// CreateTicket adds a ticket to a project, numbering it next.
+// CreateTicket adds a ticket to a project, numbering it next. With
+// in.DraftID it also attaches that draft's pending files (by's, in this
+// project; see AddPendingAttachment), in the same transaction and event.
 func (c *Core) CreateTicket(ctx context.Context, by, projectID string, in TicketInput) (gen.Ticket, error) {
 	return c.createTicket(ctx, by, projectID, 0, in)
 }
@@ -291,7 +294,13 @@ func (c *Core) createTicket(ctx context.Context, by, projectID string, number in
 				return fmt.Errorf("tag ticket: %w", err)
 			}
 		}
-		return c.emit(ctx, q, by, EvTicketCreated, p.ID, t.ID, map[string]string{"title": t.Title})
+		payload := TicketCreatedPayload{Title: t.Title}
+		if number == 0 { // ImportTicket takes no draft
+			if payload.Attachments, err = claimDraft(ctx, q, by, p.ID, t.ID, in.DraftID); err != nil {
+				return err
+			}
+		}
+		return c.emit(ctx, q, by, EvTicketCreated, p.ID, t.ID, payload)
 	})
 	return t, err
 }

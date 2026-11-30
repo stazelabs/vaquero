@@ -29,6 +29,61 @@ func (q *Queries) AttachmentByBlobKey(ctx context.Context, blobKey string) (Atta
 	return i, err
 }
 
+const claimPendingAttachments = `-- name: ClaimPendingAttachments :many
+INSERT INTO attachments (id, ticket_id, uploaded_by, name, content_type, size, blob_key, created_at)
+SELECT p.id, ?1, p.uploaded_by, p.name, p.content_type, p.size, p.blob_key, p.created_at
+FROM pending_attachments p
+WHERE p.draft_id = ?2 AND p.uploaded_by = ?3 AND p.project_id = ?4
+ORDER BY p.created_at, p.id
+RETURNING id, ticket_id, uploaded_by, name, content_type, size, blob_key, created_at
+`
+
+type ClaimPendingAttachmentsParams struct {
+	TicketID   string
+	DraftID    string
+	UploadedBy string
+	ProjectID  string
+}
+
+// A draft's rows, the same actor's in the same project, become the new
+// ticket's attachments, each keeping its id, blob key and created_at.
+func (q *Queries) ClaimPendingAttachments(ctx context.Context, arg ClaimPendingAttachmentsParams) ([]Attachment, error) {
+	rows, err := q.db.QueryContext(ctx, claimPendingAttachments,
+		arg.TicketID,
+		arg.DraftID,
+		arg.UploadedBy,
+		arg.ProjectID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Attachment{}
+	for rows.Next() {
+		var i Attachment
+		if err := rows.Scan(
+			&i.ID,
+			&i.TicketID,
+			&i.UploadedBy,
+			&i.Name,
+			&i.ContentType,
+			&i.Size,
+			&i.BlobKey,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createAttachment = `-- name: CreateAttachment :one
 INSERT INTO attachments (id, ticket_id, uploaded_by, name, content_type, size, blob_key, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, ticket_id, uploaded_by, name, content_type, size, blob_key, created_at
@@ -70,12 +125,75 @@ func (q *Queries) CreateAttachment(ctx context.Context, arg CreateAttachmentPara
 	return i, err
 }
 
+const createPendingAttachment = `-- name: CreatePendingAttachment :one
+
+INSERT INTO pending_attachments (id, draft_id, project_id, uploaded_by, name, content_type, size, blob_key, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, draft_id, project_id, uploaded_by, name, content_type, size, blob_key, created_at
+`
+
+type CreatePendingAttachmentParams struct {
+	ID          string
+	DraftID     string
+	ProjectID   string
+	UploadedBy  string
+	Name        string
+	ContentType string
+	Size        int64
+	BlobKey     string
+	CreatedAt   string
+}
+
+// Pending attachments (AD-R12): a new-ticket draft's files, waiting for
+// CreateTicket to claim them. Written only by core, with no event.
+func (q *Queries) CreatePendingAttachment(ctx context.Context, arg CreatePendingAttachmentParams) (PendingAttachment, error) {
+	row := q.db.QueryRowContext(ctx, createPendingAttachment,
+		arg.ID,
+		arg.DraftID,
+		arg.ProjectID,
+		arg.UploadedBy,
+		arg.Name,
+		arg.ContentType,
+		arg.Size,
+		arg.BlobKey,
+		arg.CreatedAt,
+	)
+	var i PendingAttachment
+	err := row.Scan(
+		&i.ID,
+		&i.DraftID,
+		&i.ProjectID,
+		&i.UploadedBy,
+		&i.Name,
+		&i.ContentType,
+		&i.Size,
+		&i.BlobKey,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const deleteAttachment = `-- name: DeleteAttachment :exec
 DELETE FROM attachments WHERE id = ?
 `
 
 func (q *Queries) DeleteAttachment(ctx context.Context, id string) error {
 	_, err := q.db.ExecContext(ctx, deleteAttachment, id)
+	return err
+}
+
+const deleteDraftPending = `-- name: DeleteDraftPending :exec
+DELETE FROM pending_attachments
+WHERE draft_id = ?1 AND uploaded_by = ?2 AND project_id = ?3
+`
+
+type DeleteDraftPendingParams struct {
+	DraftID    string
+	UploadedBy string
+	ProjectID  string
+}
+
+func (q *Queries) DeleteDraftPending(ctx context.Context, arg DeleteDraftPendingParams) error {
+	_, err := q.db.ExecContext(ctx, deleteDraftPending, arg.DraftID, arg.UploadedBy, arg.ProjectID)
 	return err
 }
 
@@ -88,6 +206,42 @@ func (q *Queries) DeleteProjectAttachments(ctx context.Context, projectID string
 	return err
 }
 
+const deleteProjectPendingAttachments = `-- name: DeleteProjectPendingAttachments :exec
+DELETE FROM pending_attachments WHERE project_id = ?
+`
+
+func (q *Queries) DeleteProjectPendingAttachments(ctx context.Context, projectID string) error {
+	_, err := q.db.ExecContext(ctx, deleteProjectPendingAttachments, projectID)
+	return err
+}
+
+const deleteStalePending = `-- name: DeleteStalePending :many
+DELETE FROM pending_attachments WHERE created_at < ? RETURNING blob_key
+`
+
+func (q *Queries) DeleteStalePending(ctx context.Context, createdAt string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, deleteStalePending, createdAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var blob_key string
+		if err := rows.Scan(&blob_key); err != nil {
+			return nil, err
+		}
+		items = append(items, blob_key)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getAttachment = `-- name: GetAttachment :one
 SELECT id, ticket_id, uploaded_by, name, content_type, size, blob_key, created_at FROM attachments WHERE id = ?
 `
@@ -98,6 +252,27 @@ func (q *Queries) GetAttachment(ctx context.Context, id string) (Attachment, err
 	err := row.Scan(
 		&i.ID,
 		&i.TicketID,
+		&i.UploadedBy,
+		&i.Name,
+		&i.ContentType,
+		&i.Size,
+		&i.BlobKey,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getPendingAttachment = `-- name: GetPendingAttachment :one
+SELECT id, draft_id, project_id, uploaded_by, name, content_type, size, blob_key, created_at FROM pending_attachments WHERE id = ?
+`
+
+func (q *Queries) GetPendingAttachment(ctx context.Context, id string) (PendingAttachment, error) {
+	row := q.db.QueryRowContext(ctx, getPendingAttachment, id)
+	var i PendingAttachment
+	err := row.Scan(
+		&i.ID,
+		&i.DraftID,
+		&i.ProjectID,
 		&i.UploadedBy,
 		&i.Name,
 		&i.ContentType,
@@ -158,4 +333,25 @@ func (q *Queries) ListTicketAttachments(ctx context.Context, ticketID string) ([
 		return nil, err
 	}
 	return items, nil
+}
+
+const pendingByBlobKey = `-- name: PendingByBlobKey :one
+SELECT id, draft_id, project_id, uploaded_by, name, content_type, size, blob_key, created_at FROM pending_attachments WHERE blob_key = ?
+`
+
+func (q *Queries) PendingByBlobKey(ctx context.Context, blobKey string) (PendingAttachment, error) {
+	row := q.db.QueryRowContext(ctx, pendingByBlobKey, blobKey)
+	var i PendingAttachment
+	err := row.Scan(
+		&i.ID,
+		&i.DraftID,
+		&i.ProjectID,
+		&i.UploadedBy,
+		&i.Name,
+		&i.ContentType,
+		&i.Size,
+		&i.BlobKey,
+		&i.CreatedAt,
+	)
+	return i, err
 }

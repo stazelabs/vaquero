@@ -552,3 +552,93 @@ func TestStopWaitsForARunningFetch(t *testing.T) {
 		t.Fatal("Stop returned with git still running")
 	}
 }
+
+// pendingWorld is a project with one pending file (bytes, preview and row)
+// uploaded age ago, and a sweeper over a store that fails deletes of
+// failKey.
+func pendingWorld(t *testing.T, age time.Duration) (s *sweep.Sweeper, store *listSpy, d dbtest.DB, p gen.PendingAttachment, now *time.Time) {
+	t.Helper()
+	d = dbtest.New(t)
+	at := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
+	now = &at
+	clock := func() time.Time { return *now }
+	c := core.New(d.W, clock)
+	owner, _ := c.EnsureOwner(bg)
+	proj, _ := c.CreateProject(bg, owner.ID, core.ProjectInput{Key: "VAQ", Name: "Vaquero"})
+	store = &listSpy{Store: blobs.NewSQLite(d.W, d.R, clock)}
+	was := at
+	at = at.Add(-age)
+	id := idgen.New()
+	for _, k := range []string{blobs.AttachmentKey("inst", id), blobs.ThumbKey("inst", id)} {
+		if err := store.Put(bg, k, strings.NewReader("abc"), 3, "image/png"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var err error
+	p, err = c.AddPendingAttachment(bg, owner.ID, proj.ID, idgen.New(), core.AttachmentInput{ID: id, Name: "a.png", ContentType: "image/png", Size: 3, BlobKey: blobs.AttachmentKey("inst", id)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at = was
+	s = &sweep.Sweeper{Core: c, DB: d.W, Logger: slog.New(slog.DiscardHandler), Now: clock, Blobs: store, Instance: "inst"}
+	return s, store, d, p, now
+}
+
+func storeKeys(t *testing.T, store *listSpy) string {
+	t.Helper()
+	var ks []string
+	_ = store.Store.List(bg, "", func(k string, _ time.Time) error { ks = append(ks, k); return nil })
+	return strings.Join(ks, " ")
+}
+
+// Review focus 4: a draft's file two hours old is past OrphanAge but its
+// pending row references it: the orphan pass keeps its bytes and preview.
+func TestSweepKeepsPendingFromOrphanPass(t *testing.T) {
+	s, store, d, p, _ := pendingWorld(t, 2*time.Hour)
+	if _, err := s.Tick(bg); err != nil {
+		t.Fatal(err)
+	}
+	want := p.BlobKey + " " + blobs.ThumbKey("inst", p.ID)
+	if got := storeKeys(t, store); got != want {
+		t.Fatalf("left %q, want %q", got, want)
+	}
+	if _, err := d.RQ.GetPendingAttachment(bg, p.ID); err != nil {
+		t.Fatalf("row: %v", err)
+	}
+}
+
+// A draft older than PendingKeep goes: row, bytes and preview. A byte
+// delete that fails is logged and left for the orphan pass, which finds
+// it unreferenced once the row is gone.
+func TestSweepDeletesStaleDrafts(t *testing.T) {
+	s, store, d, p, _ := pendingWorld(t, 25*time.Hour)
+	if _, err := s.Tick(bg); err != nil {
+		t.Fatal(err)
+	}
+	if got := storeKeys(t, store); got != "" {
+		t.Fatalf("left %q", got)
+	}
+	if _, err := d.RQ.GetPendingAttachment(bg, p.ID); err == nil {
+		t.Fatal("the stale row stays")
+	}
+
+	s, store, d, p, now := pendingWorld(t, 25*time.Hour)
+	store.failKey = p.BlobKey
+	if _, err := s.Tick(bg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.RQ.GetPendingAttachment(bg, p.ID); err == nil {
+		t.Fatal("the stale row stays")
+	}
+	if got := storeKeys(t, store); got != p.BlobKey {
+		t.Fatalf("left %q", got)
+	}
+	store.failKey = ""
+	*now = now.Add(sweep.OrphanAge)
+	if _, err := s.Tick(bg); err != nil {
+		t.Fatal(err)
+	}
+	if got := storeKeys(t, store); got != "" {
+		t.Fatalf("the orphan pass left %q", got)
+	}
+}

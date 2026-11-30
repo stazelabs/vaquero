@@ -2,7 +2,8 @@
 // can hold, through internal/core: projects, statuses, a milestone, tickets
 // with sub-tickets, tags (one renamed), a description edit, a reorder,
 // comments (one edited, one deleted), links, an agent with a claim, tokens
-// (one revoked), two attachments, the agent workflow on with its own tier
+// (one revoked), three attachments (one pasted into a new ticket's draft,
+// attached when the ticket was created), the agent workflow on with its own tier
 // map, a ticket with a tier and a model, a change with full provenance, a
 // plan with two revisions, decisions (a ruling, and a group plan approval
 // answered by relay, with its approvals; a held question and a held plan
@@ -323,6 +324,19 @@ func Seed(ctx context.Context, c *core.Core, q *gen.Queries, store blobs.Store, 
 		Kind: "hygiene", Commit: "0123abc", Note: "Dead code and layering.",
 		Tickets: []string{core.TicketKey{Project: vaq.Key, Number: done.Number}.String()},
 	}); err != nil {
+		return err
+	}
+	// A ticket created from a new-ticket draft with one pasted file
+	// (VAQ-6): its ticket.created lists the file.
+	draft, fileID := idgen.New(), idgen.New()
+	key := blobs.AttachmentKey(instance, fileID)
+	if err := store.Put(ctx, key, bytes.NewReader(tinyPNG), int64(len(tinyPNG)), "image/png"); err != nil {
+		return err
+	}
+	if _, err := c.AddPendingAttachment(ctx, by, vaq.ID, draft, core.AttachmentInput{ID: fileID, Name: "pasted.png", ContentType: "image/png", BlobKey: key, Size: int64(len(tinyPNG))}); err != nil {
+		return err
+	}
+	if _, err := newTicket(core.TicketInput{Title: "Pasted a screenshot", Body: "![pasted.png](/attachments/" + fileID + "/pasted.png)", DraftID: draft}); err != nil {
 		return err
 	}
 	// Archived last: an archived project takes no new tickets or links.
