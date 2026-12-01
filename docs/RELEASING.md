@@ -28,6 +28,8 @@ The tag is pushed before goreleaser runs. If goreleaser fails, fix the cause and
 
 If only "Publish the Homebrew formula" fails (an expired `HOMEBREW_TAP_TOKEN` is the usual cause), the release itself is out; don't run the release workflow again, which would fail in goreleaser on the existing release. Renew the token, then in Actions run "formula" from `main` with the same tag, like `v0.1.0`. It downloads the release's `checksums.txt`, renders the formula from the template as it was at the tag, and writes it to the tap; its "Publish the Homebrew formula" step says `Formula/vaquero.rb updated`. A run that finds the tap already holding this release's formula says `The tap already holds the v0.1.0 formula; nothing changed.` and leaves it alone, so running it again is safe.
 
+If only "Build and push the image" fails (or the formula step failed first, so no image was built), the release is out and its image is missing: `fly deploy --image ghcr.io/stazelabs/vaquero:VERSION` can't pull it. Don't run the release workflow again. In Actions run "image" from `main` with the same tag. It downloads the release's Linux archives and runs `scripts/build-image.sh`, the script the release workflow runs too, from the Dockerfile as it was at the tag. It also moves `:latest` to that version, so run it for the newest release only.
+
 ## Rules
 
 - Never edit or delete a released version's fixture in `testdata/upgrade`; never edit a migration that shipped.

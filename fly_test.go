@@ -44,9 +44,7 @@ func TestReleaseWorkflowPublishesTheImage(t *testing.T) {
 	w := read(t, ".github/workflows/release.yml")
 	for _, want := range []string{
 		"packages: write",
-		"ghcr.io/stazelabs/vaquero:$v",
-		"ghcr.io/stazelabs/vaquero:latest",
-		"--platform linux/amd64,linux/arm64",
+		"scripts/build-image.sh",
 		"registry: ghcr.io",
 		"docker/login-action@",
 		"docker/setup-buildx-action@",
@@ -61,6 +59,53 @@ func TestReleaseWorkflowPublishesTheImage(t *testing.T) {
 	}
 	if strings.Contains(w, "dockers:") || strings.Contains(read(t, ".goreleaser.yaml"), "dockers") {
 		t.Error("the image is built by the workflow from the archives, not by goreleaser")
+	}
+}
+
+// The build script holds the image's tags and platforms; the release
+// workflow and the manual image workflow (for a release whose image failed)
+// both run it, and the image workflow has only the dispatch trigger, one
+// write permission and pinned actions.
+func TestImageBuildIsSharedAndManual(t *testing.T) {
+	sc := read(t, "scripts/build-image.sh")
+	for _, want := range []string{
+		"ghcr.io/stazelabs/vaquero:$v", "ghcr.io/stazelabs/vaquero:latest", "--platform linux/amd64,linux/arm64",
+	} {
+		if !strings.Contains(sc, want) {
+			t.Errorf("build-image.sh lacks %q", want)
+		}
+	}
+	st, err := os.Stat("scripts/build-image.sh")
+	if err != nil || st.Mode()&0o111 == 0 {
+		t.Fatalf("scripts/build-image.sh isn't executable: %v", err)
+	}
+	w := read(t, ".github/workflows/image.yml")
+	for _, want := range []string{
+		"workflow_dispatch:", "tag:", "packages: write", "scripts/build-image.sh", "registry: ghcr.io",
+		"gh release download", "docker/login-action@", "docker/setup-buildx-action@",
+	} {
+		if !strings.Contains(w, want) {
+			t.Errorf("image.yml lacks %q", want)
+		}
+	}
+	var code []string
+	for l := range strings.SplitSeq(w, "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(l), "#") {
+			code = append(code, l)
+		}
+	}
+	nc := strings.Join(code, "\n")
+	if strings.Count(nc, "packages: write") != 1 || strings.Contains(nc, "pull_request") || strings.Contains(nc, "\n  push:") ||
+		strings.Contains(nc, "contents: write") {
+		t.Error("image.yml: one packages: write, no push or pull_request trigger, no contents: write")
+	}
+	for _, f := range []string{".github/workflows/release.yml", ".github/workflows/image.yml"} {
+		if !strings.Contains(read(t, f), "scripts/build-image.sh") {
+			t.Errorf("%s doesn't build through scripts/build-image.sh", f)
+		}
+	}
+	if !strings.Contains(read(t, "docs/RELEASING.md"), `run "image"`) || !strings.Contains(read(t, "internal/help/articles/hosting-on-fly.md"), `"image" workflow`) {
+		t.Error("RELEASING.md and the fly article must name the image workflow")
 	}
 }
 
@@ -101,6 +146,12 @@ func TestFlyToml(t *testing.T) {
 				t.Errorf("fly.toml holds %q: secrets go in fly secrets (%s)", bad, l)
 			}
 		}
+	}
+	if !regexp.MustCompile(`(?m)^\[build\]\n\s+image = "ghcr\.io/stazelabs/vaquero:VERSION"`).MatchString(f) {
+		t.Error(`fly.toml needs [build] image = "ghcr.io/stazelabs/vaquero:VERSION" so a launch needs no Dockerfile`)
+	}
+	if !strings.Contains(f, "--ha=false") {
+		t.Error("fly.toml's header must say to deploy with --ha=false")
 	}
 	if n := strings.Count(f, "[[mounts]]"); n != 1 {
 		t.Errorf("%d mounts, want one volume", n)

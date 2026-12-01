@@ -6,17 +6,20 @@ order: 12
 ---
 This puts [remote access](/help/remote-access) on a host that is always on, so you don't need a tunnel from your own computer. Nothing here is needed to use Vaquero on your own computer. It uses the `fly` command line and your own fly account; Vaquero never reaches it.
 
-Vaquero keeps everything in one SQLite file, so run exactly one machine with one volume. Never add a second machine: `fly scale count 1` keeps it at one.
+Vaquero keeps everything in one SQLite file, so run exactly one machine with one volume. Never add a second machine: a first deploy can make two by default, so always deploy with `--ha=false`, and check `fly machine list` shows one. If it shows two, `fly scale count 1` takes it back to one (and destroy the extra volume).
 
 ## Launching
 
-Copy `deploy/fly/fly.toml` from the Vaquero repository, then change `app`, `primary_region` and `VQ_PUBLIC_URL` (`https://APP.fly.dev`, or your own domain). Then:
+Copy `deploy/fly/fly.toml` from the Vaquero repository, then change `app`, `primary_region`, `VQ_PUBLIC_URL` (`https://APP.fly.dev`, or your own domain) and the `VERSION` in its `[build] image` line. Then:
 
     fly launch --copy-config --no-deploy
-    fly volumes create vaquero_data --size 1
-    fly deploy --image ghcr.io/stazelabs/vaquero:VERSION
+    fly volumes create vaquero_data --size 1 --region REGION
+    fly deploy --ha=false
+    fly machine list
 
-`VERSION` is a release number without the `v`, like `0.4.0`; `latest` follows the newest release, but name a version to know what you run. The image is published on GitHub's container registry. A new package starts private, so after the first release that has an image, the person who runs the releases makes it public once: on GitHub, open the package `vaquero` under the stazelabs organization, then Package settings, Change visibility, Public. Until then `fly deploy` can't pull it.
+`REGION` is the same as `primary_region`. `fly machine list` should show one machine; if it shows two, see above.
+
+`VERSION` is a release number without the `v`, like `0.4.0`; `latest` follows the newest release, but name a version to know what you run. The image is published on GitHub's container registry. A new package starts private, so after the first release that has an image, the person who runs the releases makes it public once: on GitHub, open the package `vaquero` under the stazelabs organization, then Package settings, Change visibility, Public. Until then `fly deploy` can't pull it. If a release has no image (the release's image step failed), the person who runs the releases runs the "image" workflow for that release, as RELEASING.md says.
 
 ## Settings
 
@@ -59,21 +62,27 @@ Vaquero's own snapshots, taken before anything that can't be undone, stay in `/d
 
     fly ssh console -C "/vaquero export /data/export.tar.gz"
     fly sftp get /data/export.tar.gz
+    fly ssh console -C "rm /data/export.tar.gz"
 
-An export holds neither the password nor the signed-in browsers; see [Your data and backups](/help/data-and-backups).
+If the machine has stopped, `fly machine start MACHINE_ID` first (`fly machine list` shows its id). The export holds your whole database, so delete it from the volume once it's on your computer, as above. An export holds neither the password nor the signed-in browsers; see [Your data and backups](/help/data-and-backups).
 
 ## Upgrading
 
-    fly deploy --image ghcr.io/stazelabs/vaquero:VERSION
+    fly deploy --ha=false --image ghcr.io/stazelabs/vaquero:VERSION
 
 The new server saves a snapshot of the database before it migrates. Your data stays on the volume.
 
 ## Rolling back
 
-An older Vaquero refuses a database a newer one has changed, so put the snapshot from before the upgrade back first. Restoring needs the server stopped, so stop the machine, run the restore in a one-off machine on the same volume, then deploy the older image:
+An older Vaquero refuses a database a newer one has changed, so put the snapshot from before the upgrade back first. Restoring needs the server stopped, and a fly volume stays attached to its machine, so run the restore on that machine in place of the server, then deploy the older image. First list the snapshots while the server runs, and the machine's id:
 
-    fly machine stop MACHINE_ID
-    fly machine run ghcr.io/stazelabs/vaquero:OLD --volume vaquero_data:/data --env VQ_DATA_DIR=/data --restart no /vaquero backup restore NAME
-    fly deploy --image ghcr.io/stazelabs/vaquero:OLD
+    fly ssh console -C "/vaquero backup list"
+    fly machine list
 
-`NAME` is the snapshot from just before the upgrade: `fly ssh console -C "/vaquero backup list"` lists them. Anything saved after the upgrade is gone.
+`NAME` is the snapshot from just before the upgrade. Then:
+
+    fly machine update MACHINE_ID --image ghcr.io/stazelabs/vaquero:OLD --command "backup restore NAME" --restart no
+    fly machine list
+    fly deploy --ha=false --image ghcr.io/stazelabs/vaquero:OLD
+
+The machine runs `vaquero backup restore NAME` (the image's entrypoint is `/vaquero`, so the command is its arguments) on the volume, with the same settings, and stops: wait until `fly machine list` shows it stopped, and `fly logs` says what it restored, before the deploy, which puts the server back. Anything saved after the upgrade is gone. This recipe is the one the scratch-app check verifies.
