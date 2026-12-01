@@ -1,0 +1,39 @@
+# Vaquero on fly.io (docs: Hosting on fly.io, in the app's help). Copy this
+# file, change app, primary_region and VQ_PUBLIC_URL, then `fly launch
+# --copy-config --no-deploy`, `fly volumes create vaquero_data --size 1`
+# and `fly deploy --image ghcr.io/stazelabs/vaquero:VERSION`.
+#
+# Settings only, never secrets: S3 keys and the like go in `fly secrets set`.
+# One machine, one volume: SQLite has a single writer, so never scale past 1.
+app = "your-app-name"
+primary_region = "iad"
+kill_timeout = 40 # the server drains for 30 s
+
+[env]
+  VQ_MODE = "hosted"
+  VQ_ADDR = "0.0.0.0:8080"
+  VQ_DATA_DIR = "/data"
+  VQ_PUBLIC_URL = "https://your-app-name.fly.dev"
+  VQ_CLIENT_IP_HEADER = "Fly-Client-IP"
+
+[[mounts]]
+  source = "vaquero_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/healthz"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "10s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

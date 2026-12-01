@@ -39,7 +39,7 @@ A static domain keeps `VQ_PUBLIC_URL` the same from one day to the next. Behind 
 
     VQ_CLIENT_IP_HEADER=X-Forwarded-For
 
-Some hosts name it differently, such as `Fly-Client-IP` on fly.
+Some hosts name it differently, such as `Fly-Client-IP` on fly. To run on fly.io instead of a tunnel, see [Hosting on fly.io](/help/hosting-on-fly).
 
 Leave the Host header as the browser sent it: don't set the tunnel to rewrite it. Vaquero needs the public address as the Host to give the public side its secure sign-in.
 
