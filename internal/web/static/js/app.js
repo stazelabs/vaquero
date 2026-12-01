@@ -3282,6 +3282,7 @@ document.addEventListener("change", function (ev) {
       .then(function (r) {
         // Anything but a JSON answer (a redirect to a page) is final: the
         // spans stay marked, so later swaps don't ask again.
+        if (r.status === 503) { throw new Error("busy"); } // the server is reading other repositories: names stay text, asked again at the next swap
         var json = !window.vqSignedOut(r) && r.ok && /json/.test(r.headers.get("Content-Type") || "");
         return json ? r.json() : null;
       })
@@ -3303,10 +3304,19 @@ document.addEventListener("change", function (ev) {
           }
         });
       })
-      .catch(function () { // the network failed: ask again at the next swap
+      .catch(function () { // the network failed or the server was busy: ask again at the next swap
         asked.forEach(function (o) { o.el.removeAttribute("data-git-asked"); });
       });
   }
+  // A commits section the server was too busy to read (503, Retry-After)
+  // still swaps in its note; any other 503 stays an error.
+  document.body.addEventListener("htmx:beforeSwap", function (ev) {
+    var d = ev.detail || {};
+    if (d.xhr && d.xhr.status === 503 && d.xhr.getResponseHeader("Retry-After") && d.target && d.target.id === "commits") {
+      d.shouldSwap = true;
+      d.isError = false;
+    }
+  });
   document.addEventListener("DOMContentLoaded", resolveGitLinks);
   if (document.readyState !== "loading") { resolveGitLinks(); }
   document.addEventListener("htmx:afterSettle", resolveGitLinks);

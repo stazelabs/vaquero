@@ -12,6 +12,7 @@ import (
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/gitread"
 	"github.com/stazelabs/vaquero/internal/gitread/gittest"
+	"github.com/stazelabs/vaquero/internal/web/handlers"
 	"github.com/stazelabs/vaquero/internal/web/webtest"
 )
 
@@ -311,4 +312,33 @@ func TestTicketPageGitSpans(t *testing.T) {
 	tk = ticket(t, e, p, core.TicketInput{Title: "Spans", Body: "See docs/a.md.\n"})
 	r = c.Get("/t/VAQ-" + fmt.Sprint(tk.Number))
 	contains(t, r.Body, `data-git-links="/p/VAQ/git-links"`, `data-git="path" data-git-ref="docs/a.md"`)
+}
+
+// VAQ-276: with every git slot taken, git-links and the commits routes
+// refuse at once with 503 and Retry-After, and the page keeps plain text.
+func TestGitRoutesRefuseWhenBusy(t *testing.T) {
+	e, c, tok, repo := gitWorld(t)
+	repo.WriteCommit("a.txt", "a\n", "a (VAQ-1)")
+	e.Deps.GitGate = handlers.NewGitGate(0)
+	e.Rebuild()
+
+	r := c.Get("/p/VAQ/git-links?q=" + url.QueryEscape("path:a.txt"))
+	if r.Status != 503 || r.Header.Get("Retry-After") != "2" || !strings.Contains(r.Body, `"links":{}`) {
+		t.Fatalf("git-links: %d retry %q %s", r.Status, r.Header.Get("Retry-After"), r.Body)
+	}
+	r = c.Get("/t/VAQ-1/commits")
+	if r.Status != 503 || r.Header.Get("Retry-After") != "2" || !strings.Contains(r.Body, "The repository is busy.") || strings.Contains(r.Body, "Reading commits") {
+		t.Fatalf("commits: %d retry %q %s", r.Status, r.Header.Get("Retry-After"), r.Body)
+	}
+	r = c.API("GET", "/api/v1/tickets/vaq-1/commits", tok, nil)
+	if r.Status != 503 || r.Header.Get("Retry-After") != "2" || !strings.Contains(r.Body, `"code": "busy"`) {
+		t.Fatalf("api commits: %d %s", r.Status, r.Body)
+	}
+
+	// A free gate answers as before.
+	e.Deps.GitGate = handlers.NewGitGate(handlers.MaxGitBatches)
+	e.Rebuild()
+	if r := c.Get("/p/VAQ/git-links?q=" + url.QueryEscape("path:a.txt")); r.Status != 200 {
+		t.Fatalf("free gate: %d", r.Status)
+	}
 }

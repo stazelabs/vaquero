@@ -320,6 +320,13 @@ func APITicketCommits(d Deps) http.HandlerFunc {
 		if !ok {
 			return
 		}
+		release, ok := d.GitGate.try()
+		if !ok {
+			refuseBusy(w)
+			api.WriteFailure(w, api.Fail(http.StatusServiceUnavailable, "busy", gitBusyAPI))
+			return
+		}
+		defer release()
 		repo, f := openRepo(r.Context(), d, p)
 		if f != nil {
 			api.WriteFailure(w, f)

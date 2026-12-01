@@ -221,6 +221,7 @@ Every refusal has the same shape:
 | 409 | `conflict` | The ticket changed since the `version` you sent (an edit, or a tag change in project settings), or its plan since the `revision` you sent; `current` holds the ticket, or the plan, as it is now |
 | 413 | `too_large` | The body is over 1 MiB, or an uploaded file is over 10 MB |
 | 422 | `invalid` | The change was refused; `message` says why and `fields` names the fields. Deleting an attachment you didn't upload (and aren't the owner) is a 422 with `fields.attachment`, not a 403 |
+| 503 | `busy` | The server is already reading as many repositories as it will at once (4, the ticket commits route); try again after `Retry-After`, 2 seconds |
 | 500 | `server_error` | Something broke on the server; its log has the details |
 | 500 | `missing_file` | An export found an attachment whose file is missing from storage; `message` names it and its ticket |
 | 500 | `damaged_file` | An export found an attachment whose file in storage isn't the size its record says; `message` names it and its ticket |

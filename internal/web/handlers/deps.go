@@ -101,6 +101,9 @@ type Deps struct {
 	// GitLinks keeps the git-links route's answers while main stays put
 	// (NewGitLinksCache, VAQ-226); nil keeps none.
 	GitLinks *GitLinksCache
+	// GitGate bounds the git work of the git-links and commits routes
+	// across tabs (NewGitGate(MaxGitBatches), VAQ-276); nil bounds none.
+	GitGate *GitGate
 	// RunGit reads runs' state over Git, keeping its ancestry answers; the
 	// same value as Core.RunGit. Nil makes one over Git each time.
 	RunGit *runs.Git

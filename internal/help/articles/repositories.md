@@ -53,7 +53,7 @@ Three more views read the repository, each only from a local clone and never fet
 
 They are linked from a ticket's lifecycle strip (Merged opens the newest commit, Released the release), from each row of its Commits section, which also lists the ticket's branches (named after its key, or its unmerged run's), and from a run's branch name. A name the repository doesn't have is a page that says so; a hash or name git could misread is refused before git runs.
 
-A ticket page's text names these too. After the page loads, the page asks `/p/{key}/git-links` once for every path, commit, branch and tag it names, and links the ones the repository has, so a name git doesn't know stays plain text. The answer is never kept by the browser, and the page itself runs no git.
+A ticket page's text names these too. After the page loads, the page asks `/p/{key}/git-links` once for every path, commit, branch and tag it names, and links the ones the repository has, so a name git doesn't know stays plain text. The answer is never kept by the browser, and the page itself runs no git. The server reads at most four repositories' worth of links and commits at once, across every open tab; when it is busy the page keeps the names as plain text, and the Commits section says to reload, and each asks again at the next load (the server answers `503` with `Retry-After: 2`).
 
 ## Fetching
 

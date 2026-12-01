@@ -151,6 +151,7 @@ func build(t testing.TB, opts ...func(*config.Config)) *Env {
 		Files:      readiness.NewFiles(c.Git),
 		Commits:    handlers.NewCommitsCache(),
 		GitLinks:   handlers.NewGitLinksCache(),
+		GitGate:    handlers.NewGitGate(handlers.MaxGitBatches),
 		RunGit:     c.RunGit,
 	}
 	return &Env{DB: d, Deps: deps, t: t, shutdown: shutdown, clock: clock}

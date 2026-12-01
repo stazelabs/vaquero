@@ -143,6 +143,16 @@ func GitLinks(d Deps) http.HandlerFunc {
 		defer cancel()
 		links := map[string]gitLink{}
 		if asks := parseGitLinkNames(r.URL.Query()["q"]); len(asks) > 0 {
+			release, ok := d.GitGate.try()
+			if !ok {
+				// Too many batches at once: the page keeps its names as text.
+				refuseBusy(w)
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_ = json.NewEncoder(w).Encode(map[string]any{"links": links})
+				return
+			}
+			defer release()
 			if repo, f := openRepo(ctx, d, p); f == nil {
 				if err := resolveGitLinks(ctx, d, repo, p.Key, asks, links); err != nil && r.Context().Err() == nil {
 					d.Logger.WarnContext(ctx, "git links", "project", p.Key, "err", err)
