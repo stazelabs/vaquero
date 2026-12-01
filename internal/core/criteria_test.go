@@ -157,6 +157,40 @@ func TestCreateMarksCriteria(t *testing.T) {
 	}
 }
 
+// A box ticked on a new ticket is dropped and the item starts open; only an
+// import (history) or a first take-up on an old ticket honours it.
+func TestCreateTickedBoxStartsOpen(t *testing.T) {
+	c, _, f := newFixture(t)
+	tk, err := c.CreateTicket(bg, f.Owner.ID, f.Project.ID, core.TicketInput{Title: "New", Body: "## Acceptance criteria\n- [x] Foo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tk.Body != "## Acceptance criteria\n- AC-1: Foo" || states(criteriaRows(t, c, tk.ID))[1] != "open" {
+		t.Fatalf("%q %v", tk.Body, criteriaRows(t, c, tk.ID))
+	}
+}
+
+// A save whose marked body equals the stored one writes no criteria rows.
+func TestMarkedBodyUnchangedWritesNothing(t *testing.T) {
+	c, _, f := newFixture(t)
+	if _, err := c.DB.Exec(`UPDATE tickets SET body = ? WHERE id = ?`, "## Acceptance criteria\n- AC-1: a", f.T1.ID); err != nil {
+		t.Fatal(err)
+	}
+	var before int
+	if err := c.DB.QueryRow(`SELECT count(*) FROM events`).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	next := nextAC(t, c, f.T1.ID)
+	setBody(t, c, f.Owner.ID, f.T1.ID, "## Acceptance criteria\n- AC-0: a")
+	var after int
+	if err := c.DB.QueryRow(`SELECT count(*) FROM events`).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if after != before || len(criteriaRows(t, c, f.T1.ID)) != 0 || nextAC(t, c, f.T1.ID) != next {
+		t.Fatalf("events %d→%d rows %v next %d→%d", before, after, criteriaRows(t, c, f.T1.ID), next, nextAC(t, c, f.T1.ID))
+	}
+}
+
 func TestStatusSaveNeverMarks(t *testing.T) {
 	c, d, f := newFixture(t)
 	// An unmarked body written before criteria were tracked.

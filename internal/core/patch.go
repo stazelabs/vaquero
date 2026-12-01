@@ -70,7 +70,7 @@ func (c *Core) PatchTicket(ctx context.Context, by, ticketID string, patch Ticke
 		// Only a save that changes the description marks its criteria.
 		var cc criteriaChange
 		if tf.Body != t.Body {
-			if tf.Body, cc, err = c.markCriteria(ctx, q, by, t, tf.Body); err != nil {
+			if tf.Body, cc, err = c.markCriteria(ctx, q, by, t, tf.Body, true, false); err != nil {
 				return err
 			}
 		}

@@ -289,7 +289,7 @@ func (c *Core) createTicket(ctx context.Context, by, projectID string, number in
 		if err != nil {
 			return fmt.Errorf("create ticket: %w", err)
 		}
-		if body, _, err := c.markCriteria(ctx, q, by, t, t.Body); err != nil {
+		if body, _, err := c.markCriteria(ctx, q, by, t, t.Body, number != 0, true); err != nil {
 			return err
 		} else if body != t.Body {
 			if err := q.SetCreatedTicketBody(ctx, gen.SetCreatedTicketBodyParams{Body: body, ID: t.ID}); err != nil {

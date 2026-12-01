@@ -103,21 +103,22 @@ func (cc criteriaChange) payload() criteriaChange {
 
 // markCriteria marks body's criteria for ticket t inside a save that changes
 // t's description, and keeps the criteria rows in step: new items get rows
-// (on the first take-up only, when t has no rows at all, a legacy "- [x]"
-// one is met with LegacyCheckedNote as by's note; later every new one is
-// open), items gone from the text are removed, a kept one whose text
+// (on the first take-up only, when legacy is set and t has no rows at all,
+// a legacy "- [x]" one is met with LegacyCheckedNote as by's note; later
+// every new one is open, and a ticket being created (creating) takes none
+// as met; a save whose marked body equals the stored one writes nothing), items gone from the text are removed, a kept one whose text
 // changed has it stored and, when it was met or waived, goes back to open
 // (reset): its evidence or waiver was for the old text. It sets t's next_ac and
 // returns the marked body. A body the parser can't read is stored as given,
 // its criteria left alone. The caller has checked the version and the
 // unmarked body.
-func (c *Core) markCriteria(ctx context.Context, q *gen.Queries, by string, t gen.Ticket, body string) (string, criteriaChange, error) {
+func (c *Core) markCriteria(ctx context.Context, q *gen.Queries, by string, t gen.Ticket, body string, legacy, creating bool) (string, criteriaChange, error) {
 	var cc criteriaChange
 	rows, err := q.ListCriteria(ctx, t.ID)
 	if err != nil {
 		return "", cc, fmt.Errorf("list criteria: %w", err)
 	}
-	firstTakeUp := len(rows) == 0
+	firstTakeUp := legacy && len(rows) == 0
 	stored := map[int64]gen.Criterion{}
 	var prior []criteria.Prior
 	for _, r := range rows {
@@ -130,6 +131,11 @@ func (c *Core) markCriteria(ctx context.Context, q *gen.Queries, by string, t ge
 	res := criteria.Mark(body, prior, t.NextAc)
 	if res.Unparsed {
 		return body, cc, nil
+	}
+	if !creating && res.Body == t.Body {
+		// No change to the stored text, so no event: write nothing; the
+		// take-up happens on the next real change.
+		return res.Body, cc, nil
 	}
 	if len([]rune(res.Body)) > 100000 {
 		return "", cc, invalid("body", "Keep the description under 100,000 characters.")
