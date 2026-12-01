@@ -196,8 +196,53 @@ func TestLegacyCheckedBecomesMet(t *testing.T) {
 		t.Fatalf("%+v", rows)
 	}
 	ev, err := d.RQ.ListCriterionEvidence(bg, f.T1.ID)
-	if err != nil || len(ev) != 1 || ev[0].Number != 1 || ev[0].Kind != "note" || ev[0].Target != "Checked in the text before criteria were tracked." || ev[0].By != a.ID {
+	if err != nil || len(ev) != 1 || ev[0].Number != 1 || ev[0].Kind != "note" || ev[0].Target != "Checked in the text before criteria were tracked." || ev[0].AddedBy != a.ID {
 		t.Fatalf("%+v %v", ev, err)
+	}
+}
+
+// Once a ticket tracks criteria, a checkbox is text: an agent appending
+// "- [x] X" gets an open criterion with no evidence.
+func TestCheckedAfterTakeUpIsOpen(t *testing.T) {
+	c, d, f := newFixture(t)
+	a := agent(t, c, f.Owner, "builder")
+	setBody(t, c, f.Owner.ID, f.T1.ID, "## Acceptance criteria\n\n- One")
+	tk := setBody(t, c, a.ID, f.T1.ID, "## Acceptance criteria\n\n- AC-1: One\n- [x] New thing")
+	if tk.Body != "## Acceptance criteria\n\n- AC-1: One\n- AC-2: New thing" {
+		t.Fatalf("%q", tk.Body)
+	}
+	if s := states(criteriaRows(t, c, f.T1.ID)); s[2] != "open" {
+		t.Fatal(s)
+	}
+	if ev, err := d.RQ.ListCriterionEvidence(bg, f.T1.ID); err != nil || len(ev) != 0 {
+		t.Fatalf("%+v %v", ev, err)
+	}
+	// Removed rows count too: the ticket still tracks criteria.
+	setBody(t, c, f.Owner.ID, f.T2.ID, "## Acceptance criteria\n\n- Gone")
+	setBody(t, c, f.Owner.ID, f.T2.ID, "No criteria now.")
+	setBody(t, c, a.ID, f.T2.ID, "## Acceptance criteria\n\n- [x] Back")
+	if s := states(criteriaRows(t, c, f.T2.ID)); s[1] != "removed" || s[2] != "open" {
+		t.Fatal(s)
+	}
+}
+
+// A waived criterion reworded goes back to open too: its waiver was for the
+// old text.
+func TestRewordedWaivedGoesOpen(t *testing.T) {
+	c, _, f := newFixture(t)
+	a := agent(t, c, f.Owner, "builder")
+	setBody(t, c, f.Owner.ID, f.T1.ID, "## Acceptance criteria\n\n- One")
+	if _, err := c.SetCriterion(bg, f.Owner.ID, f.T1.ID, 1, "waived", nil, "Not for v1."); err != nil {
+		t.Fatal(err)
+	}
+	setBody(t, c, a.ID, f.T1.ID, "## Acceptance criteria\n\n- AC-1: One, reworded")
+	rows := criteriaRows(t, c, f.T1.ID)
+	if rows[0].State != "open" || rows[0].MarkedBy.Valid {
+		t.Fatalf("%+v", rows[0])
+	}
+	cr, _ := lastPayload(t, c)["criteria"].(map[string]any)
+	if !slices.Equal(numbers(cr["reset"]), []int64{1}) {
+		t.Fatal(cr)
 	}
 }
 
@@ -293,7 +338,11 @@ func TestSetCriterionRules(t *testing.T) {
 	fieldErr(t, err, "evidence", "Add evidence: a test, a commit, a review or a note.")
 	_, err = c.SetCriterion(bg, a.ID, f.T1.ID, 1, "waived", nil, "Not needed.")
 	fieldErr(t, err, "state", "Only the owner waives a criterion.")
-	// The owner's token acting as an agent is that agent.
+	// Who asks is checked before what was given.
+	_, err = c.SetCriterion(bg, a.ID, f.T1.ID, 1, "waived", []core.Evidence{{Kind: "hunch", Target: "x"}}, "Not needed.")
+	fieldErr(t, err, "state", "Only the owner waives a criterion.")
+	// The owner over MCP isn't the owner acting directly. (The owner's token
+	// with Vaquero-Agent acts as that agent, which the line above covers.)
 	_, err = c.SetCriterion(core.WithOrigin(bg, core.Origin{Surface: core.SurfaceMCP}), f.Owner.ID, f.T1.ID, 1, "waived", nil, "Not needed.")
 	fieldErr(t, err, "state", "Only the owner waives a criterion.")
 	_, err = c.SetCriterion(bg, f.Owner.ID, f.T1.ID, 1, "waived", nil, "")
@@ -329,14 +378,25 @@ func TestSetCriterionRules(t *testing.T) {
 	}
 	_, err = c.SetCriterion(bg, other.ID, f.T1.ID, 1, "open", nil, "")
 	fieldErr(t, err, "state", "Only the owner or the agent that marked it reopens a criterion.")
+	_, err = c.SetCriterion(bg, a.ID, f.T1.ID, 1, "open", test, "")
+	fieldErr(t, err, "evidence", "Evidence is for met.")
 	if row, err = c.SetCriterion(bg, a.ID, f.T1.ID, 1, "open", nil, "Found a gap."); err != nil || row.State != "open" || row.MarkedBy.Valid {
 		t.Fatalf("%+v %v", row, err)
 	}
-	// Reopening an open one changes nothing.
+	// A reopening's note is the event's, not evidence.
+	if p := lastPayload(t, c); p["note"] != "Found a gap." || p["state"] != "open" {
+		t.Fatal(p)
+	}
+	// Reopening an open one with nothing changes nothing; with evidence or
+	// a note it is refused.
 	n := eventCount(t, d)
 	if _, err := c.SetCriterion(bg, a.ID, f.T1.ID, 1, "open", nil, ""); err != nil || eventCount(t, d) != n {
 		t.Fatal(err)
 	}
+	_, err = c.SetCriterion(bg, a.ID, f.T1.ID, 1, "open", test, "")
+	fieldErr(t, err, "evidence", "Evidence is for met.")
+	_, err = c.SetCriterion(bg, a.ID, f.T1.ID, 1, "open", nil, "Again.")
+	fieldErr(t, err, "note", "This criterion is open already.")
 	// The owner reopens what an agent marked, and waives with a note.
 	if _, err := c.SetCriterion(bg, other.ID, f.T1.ID, 2, "met", []core.Evidence{{Kind: "commit", Target: "ABCDEF0123"}}, ""); err != nil {
 		t.Fatal(err)
@@ -355,7 +415,7 @@ func TestSetCriterionRules(t *testing.T) {
 	for _, e := range ev {
 		kinds = append(kinds, fmt.Sprint(e.Number)+e.Kind+":"+e.Target)
 	}
-	want := []string{"1test:internal/core/criteria_test.go:TestSetCriterionRules", "1note:Found a gap.", "2commit:abcdef0123", "2note:Not needed for v1."}
+	want := []string{"1test:internal/core/criteria_test.go:TestSetCriterionRules", "2commit:abcdef0123", "2note:Not needed for v1."}
 	if !slices.Equal(kinds, want) {
 		t.Fatalf("%v", kinds)
 	}

@@ -12,7 +12,7 @@ import (
 )
 
 const addCriterionEvidence = `-- name: AddCriterionEvidence :exec
-INSERT INTO criterion_evidence (id, ticket_id, number, kind, target, by, at)
+INSERT INTO criterion_evidence (id, ticket_id, number, kind, target, added_by, added_at)
 VALUES (?, ?, ?, ?, ?, ?, ?)
 `
 
@@ -22,8 +22,8 @@ type AddCriterionEvidenceParams struct {
 	Number   int64
 	Kind     string
 	Target   string
-	By       string
-	At       string
+	AddedBy  string
+	AddedAt  string
 }
 
 func (q *Queries) AddCriterionEvidence(ctx context.Context, arg AddCriterionEvidenceParams) error {
@@ -33,8 +33,8 @@ func (q *Queries) AddCriterionEvidence(ctx context.Context, arg AddCriterionEvid
 		arg.Number,
 		arg.Kind,
 		arg.Target,
-		arg.By,
-		arg.At,
+		arg.AddedBy,
+		arg.AddedAt,
 	)
 	return err
 }
@@ -201,7 +201,7 @@ func (q *Queries) ListCriteria(ctx context.Context, ticketID string) ([]Criterio
 }
 
 const listCriterionEvidence = `-- name: ListCriterionEvidence :many
-SELECT id, ticket_id, number, kind, target, "by", at FROM criterion_evidence WHERE ticket_id = ? ORDER BY number, at, rowid
+SELECT id, ticket_id, number, kind, target, added_by, added_at FROM criterion_evidence WHERE ticket_id = ? ORDER BY number, added_at, rowid
 `
 
 // Every piece of evidence of a ticket's criteria, by number, oldest first.
@@ -220,8 +220,8 @@ func (q *Queries) ListCriterionEvidence(ctx context.Context, ticketID string) ([
 			&i.Number,
 			&i.Kind,
 			&i.Target,
-			&i.By,
-			&i.At,
+			&i.AddedBy,
+			&i.AddedAt,
 		); err != nil {
 			return nil, err
 		}

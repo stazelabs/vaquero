@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"golang.org/x/text/unicode/norm"
@@ -42,8 +43,9 @@ const (
 	EvidenceNote   = "note"
 )
 
-// LegacyCheckedNote is the evidence a "- [x]" item gets when it is first
-// marked: it was checked in the text before criteria were tracked.
+// LegacyCheckedNote is the evidence a "- [x]" item gets when its ticket's
+// criteria are first taken up: it was checked in the text before criteria
+// were tracked. Once a ticket tracks criteria, a checkbox is only text.
 const LegacyCheckedNote = "Checked in the text before criteria were tracked."
 
 // The criteria refusals, word for word.
@@ -101,9 +103,11 @@ func (cc criteriaChange) payload() criteriaChange {
 
 // markCriteria marks body's criteria for ticket t inside a save that changes
 // t's description, and keeps the criteria rows in step: new items get rows
-// (a legacy "- [x]" one met, with LegacyCheckedNote as by's note), items gone
-// from the text are removed, a kept one whose text changed has it stored
-// and, when it was met, goes back to open (reset). It sets t's next_ac and
+// (on the first take-up only, when t has no rows at all, a legacy "- [x]"
+// one is met with LegacyCheckedNote as by's note; later every new one is
+// open), items gone from the text are removed, a kept one whose text
+// changed has it stored and, when it was met or waived, goes back to open
+// (reset): its evidence or waiver was for the old text. It sets t's next_ac and
 // returns the marked body. A body the parser can't read is stored as given,
 // its criteria left alone. The caller has checked the version and the
 // unmarked body.
@@ -113,6 +117,7 @@ func (c *Core) markCriteria(ctx context.Context, q *gen.Queries, by string, t ge
 	if err != nil {
 		return "", cc, fmt.Errorf("list criteria: %w", err)
 	}
+	firstTakeUp := len(rows) == 0
 	stored := map[int64]gen.Criterion{}
 	var prior []criteria.Prior
 	for _, r := range rows {
@@ -137,7 +142,7 @@ func (c *Core) markCriteria(ctx context.Context, q *gen.Queries, by string, t ge
 	for _, it := range res.Items {
 		if added[it.Number] {
 			state, marked := CriterionOpen, sql.NullString{}
-			if it.Checked != nil && *it.Checked {
+			if firstTakeUp && it.Checked != nil && *it.Checked {
 				state, marked = CriterionMet, nullString(by)
 			}
 			if err := q.InsertCriterion(ctx, gen.InsertCriterionParams{
@@ -158,7 +163,7 @@ func (c *Core) markCriteria(ctx context.Context, q *gen.Queries, by string, t ge
 			continue
 		}
 		state, marked := r.State, r.MarkedBy
-		if criteria.Normalize(r.Text) != criteria.Normalize(it.Text) && r.State == CriterionMet {
+		if criteria.Normalize(r.Text) != criteria.Normalize(it.Text) && (r.State == CriterionMet || r.State == CriterionWaived) {
 			state, marked = CriterionOpen, sql.NullString{}
 			cc.Reset = append(cc.Reset, it.Number)
 		}
@@ -185,7 +190,7 @@ func (c *Core) markCriteria(ctx context.Context, q *gen.Queries, by string, t ge
 
 func (c *Core) addEvidence(ctx context.Context, q *gen.Queries, by, ticketID string, number int64, e Evidence, at string) error {
 	if err := q.AddCriterionEvidence(ctx, gen.AddCriterionEvidenceParams{
-		ID: idgen.New(), TicketID: ticketID, Number: number, Kind: e.Kind, Target: e.Target, By: by, At: at,
+		ID: idgen.New(), TicketID: ticketID, Number: number, Kind: e.Kind, Target: e.Target, AddedBy: by, AddedAt: at,
 	}); err != nil {
 		return fmt.Errorf("add evidence: %w", err)
 	}
@@ -249,11 +254,13 @@ func checkEvidence(ctx context.Context, q *gen.Queries, t gen.Ticket, in []Evide
 // evidence, with one criterion.updated event; the ticket's version and
 // updated_at stay. met needs at least one piece of evidence and records by
 // as who marked it (kept when it was met already); open is for the owner or
-// the actor that marked it; waived is for the owner acting directly
-// (ownerDirect), with a note. A non-empty note is stored as note evidence
-// too. A removed or unknown criterion is ErrNotFound. Reopening an open
-// criterion, or asking for the state one has with no evidence or note,
-// changes nothing.
+// the actor that marked it and takes no evidence ("Evidence is for met.");
+// waived is for the owner acting directly (ownerDirect), with a note. The
+// state and who asks are checked before the evidence. A note on
+// met or waived is stored as note evidence too; a reopening's note is only
+// in the event. A removed or unknown criterion is ErrNotFound. Reopening an
+// open criterion with nothing given, or asking for the state one has with
+// no evidence or note, changes nothing.
 func (c *Core) SetCriterion(ctx context.Context, by, ticketID string, number int64, state string, evidence []Evidence, note string) (gen.Criterion, error) {
 	var row gen.Criterion
 	err := c.tx(ctx, func(q *gen.Queries) error {
@@ -274,21 +281,26 @@ func (c *Core) SetCriterion(ctx context.Context, by, ticketID string, number int
 		case len([]rune(note)) > maxEvidenceText:
 			return invalid("note", "Keep the note under 2,000 characters.")
 		}
-		ev, err := checkEvidence(ctx, q, t, evidence)
-		if err != nil {
-			return err
-		}
+		// Who may ask, then what was given (an agent waiving hears the
+		// owner rule first).
 		marked := row.MarkedBy
 		switch state {
 		case CriterionMet:
-			if len(ev) == 0 && row.State != CriterionMet {
+			if len(evidence) == 0 && row.State != CriterionMet {
 				return invalid("evidence", msgNeedEvidence)
 			}
 			if row.State != CriterionMet {
 				marked = nullString(by)
 			}
 		case CriterionOpen:
-			if row.State != CriterionOpen {
+			if row.State == CriterionOpen {
+				if len(evidence) == 0 && note == "" {
+					return nil
+				}
+				if note != "" {
+					return invalid("note", "This criterion is open already.")
+				}
+			} else {
 				owner, err := byOwner(ctx, q, by)
 				if err != nil {
 					return err
@@ -296,6 +308,9 @@ func (c *Core) SetCriterion(ctx context.Context, by, ticketID string, number int
 				if !owner && marked.String != by {
 					return invalid("state", msgWhoReopens)
 				}
+			}
+			if len(evidence) > 0 {
+				return invalid("evidence", "Evidence is for met.")
 			}
 			marked = sql.NullString{}
 		case CriterionWaived:
@@ -311,20 +326,24 @@ func (c *Core) SetCriterion(ctx context.Context, by, ticketID string, number int
 		default:
 			return invalid("state", "Choose open, met or waived.")
 		}
-		if state == row.State && (state == CriterionOpen || len(ev) == 0 && note == "") {
+		ev, err := checkEvidence(ctx, q, t, evidence)
+		if err != nil {
+			return err
+		}
+		if state == row.State && len(ev) == 0 && note == "" {
 			return nil
 		}
 		now := timefmt.Format(c.Now())
-		if note != "" {
-			ev = append(ev, Evidence{Kind: EvidenceNote, Target: note})
+		// Evidence is what a criterion was marked met or waived with: a
+		// note is stored with it then; a reopening's note is the event's.
+		stored := ev
+		if note != "" && state != CriterionOpen {
+			stored = append(slices.Clone(ev), Evidence{Kind: EvidenceNote, Target: note})
 		}
-		for _, e := range ev {
+		for _, e := range stored {
 			if err := c.addEvidence(ctx, q, by, t.ID, number, e, now); err != nil {
 				return err
 			}
-		}
-		if note != "" {
-			ev = ev[:len(ev)-1] // the payload names the note on its own
 		}
 		if row, err = q.SetCriterionState(ctx, gen.SetCriterionStateParams{
 			State: state, MarkedBy: marked, UpdatedBy: by, UpdatedAt: now, TicketID: t.ID, Number: number,

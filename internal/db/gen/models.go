@@ -111,8 +111,8 @@ type CriterionEvidence struct {
 	Number   int64
 	Kind     string
 	Target   string
-	By       string
-	At       string
+	AddedBy  string
+	AddedAt  string
 }
 
 type Decision struct {

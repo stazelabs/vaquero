@@ -36,8 +36,8 @@ CREATE TABLE criterion_evidence (
     number    INTEGER NOT NULL,
     kind      TEXT NOT NULL CHECK (kind IN ('test', 'commit', 'review', 'note')),
     target    TEXT NOT NULL CHECK (length(trim(target)) BETWEEN 1 AND 2000),
-    by        TEXT NOT NULL REFERENCES actors (id),
-    at        TEXT NOT NULL,
+    added_by  TEXT NOT NULL REFERENCES actors (id),
+    added_at  TEXT NOT NULL,
     FOREIGN KEY (ticket_id, number) REFERENCES criteria (ticket_id, number) ON DELETE CASCADE
 );
 

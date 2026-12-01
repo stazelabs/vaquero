@@ -7,7 +7,7 @@ SELECT * FROM criteria WHERE ticket_id = ? AND number = ?;
 
 -- name: ListCriterionEvidence :many
 -- Every piece of evidence of a ticket's criteria, by number, oldest first.
-SELECT * FROM criterion_evidence WHERE ticket_id = ? ORDER BY number, at, rowid;
+SELECT * FROM criterion_evidence WHERE ticket_id = ? ORDER BY number, added_at, rowid;
 
 -- name: CriteriaCounts :many
 -- Each ticket's criteria that aren't removed: how many are met or waived
@@ -40,7 +40,7 @@ WHERE ticket_id = ? AND number = ?
 RETURNING *;
 
 -- name: AddCriterionEvidence :exec
-INSERT INTO criterion_evidence (id, ticket_id, number, kind, target, by, at)
+INSERT INTO criterion_evidence (id, ticket_id, number, kind, target, added_by, added_at)
 VALUES (?, ?, ?, ?, ?, ?, ?);
 
 -- name: SetTicketNextAC :exec
