@@ -280,6 +280,11 @@ func APITickets(d Deps) http.HandlerFunc {
 			apiFail(w, r, d, api.Internal(), err)
 			return
 		}
+		counts, err := criteriaCounts(r.Context(), d, cardIDs)
+		if err != nil {
+			apiFail(w, r, d, api.Internal(), err)
+			return
+		}
 		for _, c := range cols {
 			if status != "" && !strings.EqualFold(c.Status.Name, status) {
 				continue
@@ -293,6 +298,7 @@ func APITickets(d Deps) http.HandlerFunc {
 				}
 				sum := summary(k, c.Status)
 				sum.Run = runOf[k.ID]
+				sum.Criteria = counts[k.ID]
 				out = append(out, sum)
 			}
 		}
@@ -407,6 +413,11 @@ func ticketDTO(r *http.Request, d Deps, t gen.Ticket, p gen.Project) (api.Ticket
 		out.Readiness = apiReadiness(&rd)
 		out.Ready = out.Ready && rd.Ready
 	}
+	counts, err := criteriaCounts(ctx, d, runIDs)
+	if err != nil {
+		return out, err
+	}
+	out.Criteria = counts[t.ID]
 	subTags := map[string][]string{}
 	if len(subs) > 0 {
 		ids := make([]string, len(subs))
@@ -428,7 +439,7 @@ func ticketDTO(r *http.Request, d Deps, t gen.Ticket, p gen.Project) (api.Ticket
 		}
 		sum := api.TicketSummary{Key: ticketKey(p, s.Number), Title: s.Title, Status: s.StatusName,
 			Category: s.StatusCategory, Priority: s.Priority, Assignee: s.AssigneeName, Tags: names, Ready: s.Ready, Version: s.Version,
-			ClaimedBy: s.ClaimantName, ClaimExpiresAt: s.ClaimExpiresAt, Run: runOf[s.ID]}
+			ClaimedBy: s.ClaimantName, ClaimExpiresAt: s.ClaimExpiresAt, Run: runOf[s.ID], Criteria: counts[s.ID]}
 		if p.Workflow == 1 {
 			sum.Tier = s.Tier
 			if rd, ok := gate[s.ID]; ok {

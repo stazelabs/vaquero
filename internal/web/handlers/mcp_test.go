@@ -64,7 +64,7 @@ func mcpCall(t *testing.T, cs *mcp.ClientSession, name string, args map[string]a
 var frozenTools = []string{
 	"answer_decision", "ask_decision", "bulk_update", "claim_ticket", "create_comment", "create_reference", "create_run", "create_ticket", "delete_reference", "get_me", "get_plan", "get_run", "get_ticket",
 	"go_decision", "heartbeat", "link_tickets", "list_audits", "list_commits", "list_decisions", "list_projects", "list_runs", "list_sessions", "list_statuses", "list_tags", "list_tickets", "list_work_log", "log_work", "move_ticket", "read_file", "ready_tickets", "recent_activity", "record_audit", "save_plan",
-	"search", "set_doing", "unclaim_ticket", "unlink_tickets", "update_run", "update_ticket", "wait", "withdraw_decision",
+	"search", "set_doing", "unclaim_ticket", "unlink_tickets", "update_criterion", "update_run", "update_ticket", "wait", "withdraw_decision",
 }
 
 func TestMCPWithdrawDecision(t *testing.T) {
@@ -235,7 +235,8 @@ func TestMCPRefusals(t *testing.T) {
 func TestMCPToolsMatchTheAPI(t *testing.T) {
 	e, tok := agentEnv(t)
 	p, _ := e.Deps.R.GetProjectByKey(bg, "VAQ")
-	if _, err := e.Deps.Core.CreateTicket(bg, e.Deps.Actor.ID, p.ID, core.TicketInput{Title: "Second board ticket", Tags: []string{"ui"}}); err != nil {
+	if _, err := e.Deps.Core.CreateTicket(bg, e.Deps.Actor.ID, p.ID, core.TicketInput{Title: "Second board ticket", Tags: []string{"ui"},
+		Body: "## Acceptance criteria\n\n- Shows the board\n"}); err != nil {
 		t.Fatal(err)
 	}
 	c := e.Client()

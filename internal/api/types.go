@@ -136,6 +136,43 @@ type TicketSummary struct {
 	// Run is the name of the ticket's newest run (VAQ-137), absent when
 	// it is in none.
 	Run string `json:"run,omitempty"`
+	// Criteria counts the ticket's acceptance criteria (VAQ-331): how many
+	// are met or waived of how many. Absent when it has none.
+	Criteria *CriteriaCount `json:"criteria,omitempty"`
+}
+
+// CriteriaCount is a ticket's acceptance criteria in two numbers: done
+// (met or waived) and total, removed ones left out.
+type CriteriaCount struct {
+	Done  int64 `json:"done"`
+	Total int64 `json:"total"`
+}
+
+// Criterion is one acceptance criterion of a ticket (VAQ-331), as GET
+// /api/v1/tickets/{ticket}/criteria lists it.
+type Criterion struct {
+	Number int64  `json:"number"`
+	Key    string `json:"key"` // "AC-3"
+	Text   string `json:"text"`
+	Form   string `json:"form"`  // line or gwt
+	State  string `json:"state"` // open, met or waived
+	// Evidence is what it was marked with, oldest first.
+	Evidence  []EvidenceItem `json:"evidence"`
+	UpdatedBy string         `json:"updated_by"`
+	UpdatedAt string         `json:"updated_at"`
+}
+
+// EvidenceItem is one piece of a criterion's evidence. Checked is worked
+// out on read: a test whose file on main names it, a commit on main, a
+// decision answered Approve, any note. Check says why it isn't checked
+// ("Not on main yet."); unchecked evidence still counts.
+type EvidenceItem struct {
+	Kind    string `json:"kind"`
+	Target  string `json:"target"`
+	By      string `json:"by"`
+	At      string `json:"at"`
+	Checked bool   `json:"checked"`
+	Check   string `json:"check,omitempty"`
 }
 
 // Readiness says whether a ticket passes the agent workflow's gate: a

@@ -105,15 +105,36 @@ type (
 	}
 
 	bulkItemArgs struct {
-		Key       string     `json:"key" jsonschema:"The ticket's key, such as VAQ-12. A key may appear in more than one item."`
-		Version   int64      `json:"version,omitempty" jsonschema:"The version you read: if the ticket changed since, nothing in the item runs. Needs an update."`
-		Project   string     `json:"project,omitempty" jsonschema:"Another project's key: move the ticket there first, with its sub-tickets; it takes a new key, and its old key keeps leading to it. The rest of the item then names that project's statuses and milestones."`
-		Claim     *claimArgs `json:"claim,omitempty" jsonschema:"Claim the ticket: {} for 15 minutes. Not with heartbeat."`
-		Heartbeat *claimArgs `json:"heartbeat,omitempty" jsonschema:"Renew your claim from now, without changing the version: {} for 15 minutes."`
-		Update    *fieldArgs `json:"update,omitempty" jsonschema:"Fields to change, as update_ticket takes them."`
-		Comment   *string    `json:"comment,omitempty" jsonschema:"A comment to add, in Markdown."`
-		Move      string     `json:"move,omitempty" jsonschema:"A status to move it to, by name, at the end of its column; its own status changes nothing."`
-		Unclaim   bool       `json:"unclaim,omitempty" jsonschema:"Give up your claim last; already done if an earlier action finished the ticket."`
+		Key       string              `json:"key" jsonschema:"The ticket's key, such as VAQ-12. A key may appear in more than one item."`
+		Version   int64               `json:"version,omitempty" jsonschema:"The version you read: if the ticket changed since, nothing in the item runs. Needs an update."`
+		Project   string              `json:"project,omitempty" jsonschema:"Another project's key: move the ticket there first, with its sub-tickets; it takes a new key, and its old key keeps leading to it. The rest of the item then names that project's statuses and milestones."`
+		Claim     *claimArgs          `json:"claim,omitempty" jsonschema:"Claim the ticket: {} for 15 minutes. Not with heartbeat."`
+		Heartbeat *claimArgs          `json:"heartbeat,omitempty" jsonschema:"Renew your claim from now, without changing the version: {} for 15 minutes."`
+		Update    *fieldArgs          `json:"update,omitempty" jsonschema:"Fields to change, as update_ticket takes them."`
+		Criteria  []bulkCriterionArgs `json:"criteria,omitempty" jsonschema:"Acceptance criteria to mark, after the update and before the move, each as update_criterion takes it: {criterion, state, evidence, note}."`
+		Comment   *string             `json:"comment,omitempty" jsonschema:"A comment to add, in Markdown."`
+		Move      string              `json:"move,omitempty" jsonschema:"A status to move it to, by name, at the end of its column; its own status changes nothing."`
+		Unclaim   bool                `json:"unclaim,omitempty" jsonschema:"Give up your claim last; already done if an earlier action finished the ticket."`
+	}
+
+	bulkCriterionArgs struct {
+		Criterion string         `json:"criterion" jsonschema:"The criterion, such as AC-3."`
+		State     string         `json:"state" jsonschema:"met or open."`
+		Evidence  []evidenceArgs `json:"evidence,omitempty" jsonschema:"What shows it is met: tests, commits, reviews or notes."`
+		Note      string         `json:"note,omitempty" jsonschema:"A note, kept as evidence when marking met."`
+	}
+
+	evidenceArgs struct {
+		Kind   string `json:"kind" jsonschema:"test, commit, review or note."`
+		Target string `json:"target" jsonschema:"A test as path:Name, a commit hash, a decision id, or the note's text."`
+	}
+
+	updateCriterionArgs struct {
+		Ticket    string         `json:"ticket"`
+		Criterion string         `json:"criterion"`
+		State     string         `json:"state"`
+		Evidence  []evidenceArgs `json:"evidence,omitempty"`
+		Note      string         `json:"note,omitempty"`
 	}
 
 	claimArgs struct {
@@ -300,7 +321,7 @@ type (
 var toolNames = []string{
 	"answer_decision", "ask_decision", "bulk_update", "claim_ticket", "create_comment", "create_reference", "create_run", "create_ticket", "delete_reference", "get_me", "get_plan", "get_run", "get_ticket",
 	"go_decision", "heartbeat", "link_tickets", "list_audits", "list_commits", "list_decisions", "list_projects", "list_runs", "list_sessions", "list_statuses", "list_tags", "list_tickets", "list_work_log", "log_work", "move_ticket", "read_file", "ready_tickets", "recent_activity", "record_audit", "save_plan",
-	"search", "set_doing", "unclaim_ticket", "unlink_tickets", "update_run", "update_ticket", "wait", "withdraw_decision",
+	"search", "set_doing", "unclaim_ticket", "unlink_tickets", "update_criterion", "update_run", "update_ticket", "wait", "withdraw_decision",
 }
 
 // WaitSeconds is how long the wait tool holds its request: under the 60 s
@@ -531,7 +552,7 @@ func addTools(s *mcp.Server, c *caller) {
 			return viewed(request{method: http.MethodPatch, path: ticketPath(in.Key, ""), body: b}, in.View)
 		})
 	add(s, c, "bulk_update", "Update tickets in bulk", false,
-		"Work several tickets in one call, up to 100. Each item names a ticket and any of project, claim, heartbeat, update, comment, move and unclaim, which run in that order; "+
+		"Work several tickets in one call, up to 100. Each item names a ticket and any of project, claim, heartbeat, update, criteria, comment, move and unclaim, which run in that order; "+
 			"the first that fails skips the rest of that item, and a stale version runs none of it. Answers one short result per item, in order: key, ok, status, version, and error and skipped when it failed.",
 		func(in bulkArgs) request {
 			items := make([]map[string]any, len(in.Items))
@@ -554,6 +575,14 @@ func addTools(s *mcp.Server, c *caller) {
 				if it.Update != nil {
 					b["update"] = it.Update.body()
 				}
+				if len(it.Criteria) > 0 {
+					cs := make([]map[string]any, len(it.Criteria))
+					for j, c := range it.Criteria {
+						cs[j] = criterionBody(c.State, c.Evidence, c.Note)
+						cs[j]["criterion"] = c.Criterion
+					}
+					b["criteria"] = cs
+				}
 				if it.Comment != nil {
 					b["comment"] = *it.Comment
 				}
@@ -567,8 +596,16 @@ func addTools(s *mcp.Server, c *caller) {
 			}
 			return post("/tickets/bulk", map[string]any{"items": items})
 		})
+	addWithSchema(s, c, "update_criterion", "Mark an acceptance criterion", false,
+		"Mark one of a ticket's acceptance criteria (AC-3 in its description) met, with evidence: a test as path:Name, a commit, a review (a decision id) or a note; "+
+			"or reopen one you marked. Waiving is the owner's. Answers with the criterion, each piece of evidence checked against main (unchecked evidence still counts). "+
+			"Before moving a ticket to review, mark each criterion met, or say in the work log why one is still open.",
+		updateCriterionSchema,
+		func(in updateCriterionArgs) request {
+			return post(ticketPath(in.Ticket, "/criteria/"+url.PathEscape(in.Criterion)), criterionBody(in.State, in.Evidence, in.Note))
+		})
 	add(s, c, "move_ticket", "Move a ticket", false,
-		"Move a ticket to another status, at the end of its column.",
+		"Move a ticket to another status, at the end of its column. Moving it to review or done with acceptance criteria open answers with a warning.",
 		func(in moveArgs) request {
 			return viewed(post(ticketPath(in.Key, "/move"), map[string]string{"status": in.Status}), in.View)
 		})
@@ -774,9 +811,58 @@ func annotations(title string, readOnly bool) *mcp.ToolAnnotations {
 	return a
 }
 
+// criterionBody is a criterion change's API body.
+func criterionBody(state string, evidence []evidenceArgs, note string) map[string]any {
+	b := map[string]any{"state": state}
+	if len(evidence) > 0 {
+		b["evidence"] = evidence
+	}
+	if note != "" {
+		b["note"] = note
+	}
+	return b
+}
+
+// updateCriterionSchema is update_criterion's input, written out so state
+// is an enum: met or open (waiving is the owner's, acting directly).
+var updateCriterionSchema = json.RawMessage(`{
+  "type": "object",
+  "properties": {
+    "ticket": {"type": "string", "description": "The ticket's key, such as VAQ-12."},
+    "criterion": {"type": "string", "description": "The criterion, such as AC-3 (or 3)."},
+    "state": {"type": "string", "enum": ["met", "open"], "description": "met, with evidence; or open, to reopen one you marked."},
+    "evidence": {
+      "type": "array",
+      "description": "What shows it is met, up to 20: tests, commits, reviews or notes.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {"type": "string", "enum": ["test", "commit", "review", "note"], "description": "test, commit, review or note."},
+          "target": {"type": "string", "description": "A test as path:Name, a commit hash, a decision id, or the note's text."}
+        },
+        "required": ["kind", "target"],
+        "additionalProperties": false
+      }
+    },
+    "note": {"type": "string", "description": "A note: kept as evidence when marking met, said in the history when reopening."}
+  },
+  "required": ["ticket", "criterion", "state"],
+  "additionalProperties": false
+}`)
+
 // add adds a tool that makes the request build gives, as the caller.
 func add[In any](s *mcp.Server, c *caller, name, title string, readOnly bool, desc string, build func(In) request) {
-	mcp.AddTool(s, &mcp.Tool{Name: name, Title: title, Description: desc, Annotations: annotations(title, readOnly)},
+	addWithSchema(s, c, name, title, readOnly, desc, nil, build)
+}
+
+// addWithSchema is add with an input schema written out (nil infers it
+// from In).
+func addWithSchema[In any](s *mcp.Server, c *caller, name, title string, readOnly bool, desc string, schema json.RawMessage, build func(In) request) {
+	tool := &mcp.Tool{Name: name, Title: title, Description: desc, Annotations: annotations(title, readOnly)}
+	if schema != nil {
+		tool.InputSchema = schema
+	}
+	mcp.AddTool(s, tool,
 		func(ctx context.Context, _ *mcp.CallToolRequest, in In) (res *mcp.CallToolResult, out any, err error) {
 			defer recoverTool(ctx, c.logger, name, &res, &err)
 			body, f := c.do(ctx, build(in))

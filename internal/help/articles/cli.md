@@ -57,6 +57,10 @@ Every command that talks to a server takes `--server NAME`, `--agent NAME` and `
 | `vaquero plan save TICKET FILE\|- [--revision N]` | Write the plan from a file, or `-` for standard input. A ticket's first plan needs no `--revision`; after that, pass the revision you read. If someone saved since, nothing is written, the plan as it is now is printed and the exit code is 3 |
 | `vaquero ticket link TICKET blocks\|relates\|duplicates OTHER` | Link two tickets |
 | `vaquero ref new TICKET KIND TARGET [--anchor A] [--label L]` | Add a [reference](/help/repositories#references): `KIND` is `requirement`, `design`, `plan`, `spec` or `other`, `TARGET` a repo path or an http or https URL |
+| `vaquero criteria TICKET` | A ticket's [acceptance criteria](/help/criteria): each one's number, state and first line, with its evidence underneath; evidence not yet checked says why, such as "Not on main yet." |
+| `vaquero criterion met TICKET AC-N [--test PATH:NAME]... [--commit SHA]... [--review DECISION]... [--note TEXT]...` | Mark a criterion met with at least one piece of evidence: a test as `path:Name`, a commit, a decision's id or a note |
+| `vaquero criterion reopen TICKET AC-N [--note TEXT]` | Reopen a criterion: you, or the agent that marked it |
+| `vaquero criterion waive TICKET AC-N --note TEXT` | Waive a criterion, saying why: the owner only, acting directly |
 | `vaquero ref delete TICKET ID` | Remove one of a ticket's references; `ticket show` lists them with their ids |
 | `vaquero file KEY PATH [--at REV]` | Print a file from the project's [repository](/help/repositories#reading-files-and-commits) as it is on the main branch, or at a branch, tag or commit hash; a file too large to show (over 512 KiB) or not text is an error; on a terminal control characters are left out, piped or redirected the file is exact |
 | `vaquero commits TICKET` | The commits on the main branch whose message names the ticket, as `(VAQ-12)`, newest first (at most 50), with the lines added and removed and the first release tag that contains them |
