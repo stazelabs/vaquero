@@ -73,6 +73,16 @@ func (n *noStoreWriter) Write(b []byte) (int, error) {
 // Unwrap lets http.NewResponseController reach the real writer.
 func (n *noStoreWriter) Unwrap() http.ResponseWriter { return n.ResponseWriter }
 
+// signInStillHolds is signedIn judged on the session store as it is now, for
+// a request that outlives its sign-in check (the live stream, VAQ-307).
+func signInStillHolds(d Deps, r *http.Request) bool {
+	after, err := d.R.SessionsValidAfter(r.Context(), d.Actor.ID)
+	if err != nil {
+		return false
+	}
+	return d.SignIn.Current(r, after)
+}
+
 // signedIn reports whether r's browser is signed in as the owner.
 func signedIn(d Deps, r *http.Request) bool {
 	if d.SignIn.ActorID(r) != d.Actor.ID {

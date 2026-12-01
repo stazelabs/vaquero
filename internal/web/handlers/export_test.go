@@ -88,3 +88,12 @@ func SetStatusTimeout(t testing.TB, d time.Duration) {
 	statusTimeout = d
 	t.Cleanup(func() { statusTimeout = saved })
 }
+
+// SetStreamSignInCheck shortens how often a hosted stream re-checks its
+// sign-in, for a test.
+func SetStreamSignInCheck(t testing.TB, d time.Duration) {
+	t.Helper()
+	saved := streamSignInCheck
+	streamSignInCheck = d
+	t.Cleanup(func() { streamSignInCheck = saved })
+}

@@ -1,6 +1,7 @@
 package signin
 
 import (
+	"context"
 	"database/sql"
 	"net"
 	"net/http"
@@ -153,6 +154,25 @@ func (m *Manager) SignedIn(r *http.Request, validAfter string) bool {
 		return true
 	}
 	return at != "" && at > validAfter
+}
+
+// Current is SignedIn judged on the store as it is now, not on the session
+// the request loaded when it began: a long-lived request (the live stream)
+// asks it again to learn that its browser signed out since (VAQ-307).
+func (m *Manager) Current(r *http.Request, validAfter string) bool {
+	sm := m.pick(r)
+	c, err := r.Cookie(sm.Cookie.Name)
+	if err != nil || c.Value == "" {
+		return false
+	}
+	ctx, err := sm.Load(context.Background(), c.Value)
+	if err != nil {
+		return false
+	}
+	if sm.GetString(ctx, keyActor) == "" || sm.GetString(ctx, keySide) != m.side(r) {
+		return false
+	}
+	return validAfter == "" || (sm.GetString(ctx, keySignedIn) != "" && sm.GetString(ctx, keySignedIn) > validAfter)
 }
 
 // ActorID is the signed-in actor's id, or "".

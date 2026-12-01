@@ -3,7 +3,9 @@ package handlers_test
 import (
 	"bufio"
 	"context"
+	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
@@ -306,4 +308,51 @@ func TestFormRerenderReadsSequenceBeforeData(t *testing.T) {
 		t.Fatalf("refusal: %d", r.Status)
 	}
 	contains(t, r.Body, "Added between", "Renamed between", `data-event-seq="`+strconv.FormatInt(before, 10)+`"`)
+}
+
+// VAQ-307: a hosted stream opened signed in ends once its browser signs out.
+func TestStreamEndsWithSignIn(t *testing.T) {
+	handlers.SetStreamSignInCheck(t, 20*time.Millisecond)
+	e := webtest.NewHosted(t, "https://vq.example.com")
+	jar, _ := cookiejar.New(nil)
+	hc := &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := hc.PostForm(e.Server.URL+"/signin", url.Values{"password": {e.Password}})
+	if err != nil || res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("sign in: %v %v", res, err)
+	}
+	res.Body.Close()
+	res, err = hc.Get(e.Server.URL + "/events/stream")
+	if err != nil || res.StatusCode != 200 {
+		t.Fatalf("stream: %v %v", res, err)
+	}
+	defer res.Body.Close()
+	ended := make(chan struct{})
+	go func() { _, _ = io.Copy(io.Discard, res.Body); close(ended) }()
+	select {
+	case <-ended:
+		t.Fatal("stream ended while signed in")
+	case <-time.After(150 * time.Millisecond):
+	}
+	out, err := hc.PostForm(e.Server.URL+"/signout", nil)
+	if err != nil || out.StatusCode != http.StatusSeeOther {
+		t.Fatalf("sign out: %v %v", out, err)
+	}
+	out.Body.Close()
+	select {
+	case <-ended:
+	case <-time.After(3 * time.Second):
+		t.Fatal("stream still open after sign out")
+	}
+}
+
+// VAQ-307: the signed-out licences page reads no event sequence.
+func TestSignedOutPageReadsNoSeq(t *testing.T) {
+	e := webtest.NewHosted(t, "https://vq.example.com")
+	n := handlers.CountSeqReads(t)
+	if r := e.Client().Get("/about/licenses"); r.Status != 200 {
+		t.Fatalf("licences: %d", r.Status)
+	}
+	if n.Load() != 0 {
+		t.Fatalf("%d sequence reads", n.Load())
+	}
 }
