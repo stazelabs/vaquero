@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Rules for this repo. Keep it short; feature detail goes in the package's doc comment.
+Rules for this repo. Keep it short; feature detail goes in the package's doc comment. Outside contributors: CONTRIBUTING.md.
 
 ## Summary
 
@@ -9,7 +9,7 @@ Vaquero is an agent-native, local-first, lightweight ticket tracker with coordin
 - Design: docs/superpowers/specs/2026-11-18-vaquero-design.md. Direction (the authority on the queue and what may break): docs/superpowers/specs/2026-11-26-direction-reset.md. Releasing: docs/RELEASING.md.
 - Plans: docs/superpowers/plans/ up to run U; from run Y a plan, its rulings and progress are Vaquero records, with no ledger, plan copy or scratch file in the repo or a worktree; settled specs go to docs/superpowers/specs/ (VAQ-236). docs/BACKLOG.md is history.
 - Work list: the VAQ project in the owner's Vaquero (Homebrew, http://127.0.0.1:7878; `vaquero tickets VAQ`, `vaquero ticket show VAQ-N`). File deferred work and questions there; move a ticket to done when it ships.
-- A run's plan sits on its epic, approved by a Vaquero decision; a review finding is its own ticket or dropped with a reason. Its tickets go In progress before the first task, In review at the merge approval, Done once merged (Vaquero does it from run W; by hand until the owner runs that release). Before the merge approval, push the run's own branch, run `gh workflow run ci.yml --ref BRANCH`, and ask once it passes, naming the CI run (VAQ-319). The owner decides plans, merges and releases (decision on VAQ-319, 2026-12-01): an approved merge includes pushing main; an approved release includes test- or CI-only fixes needed to get it green, each named in the release record, and re-running the release workflow. Anything else new on main waits for the owner.
+- A run's plan sits on its epic, approved by a Vaquero decision; a review finding is its own ticket or dropped with a reason. Its tickets go In progress before the first task, In review at the merge approval, Done once merged (Vaquero does it from run W; by hand until the owner runs that release). Before the merge approval, push the run's own branch, run `gh workflow run ci.yml --ref BRANCH`, and ask once it passes, naming the CI run (VAQ-319). The owner decides plans, merges and releases (decision on VAQ-319, 2026-12-01): an approved merge includes pushing main; an approved release includes test- or CI-only fixes needed to get it green, each named in the release record, and re-running the release workflow. Anything else new on main waits for the owner. `.vaquero/workflow.md` is the agents' narrower copy: the work prompt never pushes main; the controller does, after an approved merge.
 - Never use a dev build or the test port against the owner's data directory.
 - Ported from startcase and healthcheck-email (read-only): /Users/cstaszak/Stazelabs/projects/startcase/docs/superpowers/plans/2026-11-17-porting-map.md.
 
@@ -35,7 +35,7 @@ What each owns and its tests; the package comment has the rest. Area rules: `.cl
 - `internal/config` (`VQ_*`, `vaquero.env`, `Redact`), `internal/version`, `internal/lockfile`, `internal/logfile`, `internal/procs`, `internal/client` (the CLI's HTTP client).
 - `internal/db`: pools, migrations, sqlc `gen`, search, backups; `dbtest.New(t)` (`TestSearchCommentSnippetsInOnePass`, `TestTicketHistoryUsesIndexes`, `TestFixturesMigrateToHead`).
 - `internal/core`: the only tracker writer (`TestEveryOperationEmitsOneEventOrNothing`, `TestEveryKindInAGroup`); `internal/core/coreseed` (`TestSeedCarriesThisReleasesPayloads`).
-- `internal/archive` (export, import), `internal/blobs` (`blobtest.Run`), `internal/thumbs`, `internal/idgen`, `internal/timefmt`, `internal/units`, `internal/apitoken`.
+- `internal/api` (the API's JSON types and errors), `internal/archive` (export, import), `internal/blobs` (`blobtest.Run`), `internal/thumbs`, `internal/idgen`, `internal/timefmt`, `internal/units`, `internal/apitoken`.
 - `internal/gitread`: all git; the comment is the security model (`TestOnlyGitreadRunsGit`, `TestHostileRepoConfig`, `TestFetchUsesOnlyTheUsersCredentialHelpers`). `internal/runs`: a run's state, read only.
 - `internal/readiness`: the workflow gate (`TestReadinessGitBatched`; in handlers `TestWorkflowOffUnchanged`, `TestWorkflowOffRunsNoGit`).
 - `internal/board`: read models in fixed reads (`TestProjectStats`, `TestProjectsStatsOneQuery`). `internal/sweep`: the 30 s ticker.
@@ -53,6 +53,7 @@ What each owns and its tests; the package comment has the rest. Area rules: `.cl
 - Dependencies match startcase's `go.mod`. No ORM, cgo SQLite, React, validation library, testify or cobra; `chromedp` in tests only (`e2e` tag).
 - Local mode binds loopback, refuses a Host but `localhost`, `127.0.0.1`, `::1`, and has no sign-in, cookie or `/signin`.
 - Hosted mode needs `VQ_PUBLIC_URL` and a password ("Hosted mode needs a password: run `vaquero password` first."). One user; local mode plus sign-in, the public host, any `VQ_ADDR`. Every web route needs a sign-in but `/signin`, `/static/*`, `/healthz`, `/about/licenses`; `/api/v1` and `/mcp` take tokens only, and a token opens no page. Without `Deps.SignIn` and `Deps.Limiter` the router panics. Only the owner, directly, with the local token, sets the password (AE-R2: "Only the owner sets the password, from the machine Vaquero runs on."). Passwords and sign-ins are never exported.
+- Migrations are append-only and forward-only; a branch's migration number reaches main only after every lower one has (goose refuses a gap).
 - IDs only from `internal/idgen`; instants stored only through `internal/timefmt`.
 - One writer connection; in a transaction `gen.New(tx)`; request reads `Deps.R`.
 - Only `internal/core` writes the tracker, each change with exactly one `events` row in its transaction. No event: `Heartbeat`, `TouchSession`, `PruneSessions`, `AddPendingAttachment`, `MoveDraft`, `DeleteStalePending`, `EndSignIns`. Handlers write only through `Deps.Core`. Outside core: `vaquero import` (`archive.Load`), migration backfills, `blobs` via `internal/blobs`, `web_sessions` via `internal/signin`, `SetPassword` and `EndSignIns` (AE-R5).
@@ -65,7 +66,7 @@ What each owns and its tests; the package comment has the rest. Area rules: `.cl
 - GitHub workflows are manual: never `push` or `pull_request` triggers (`TestWorkflowsHaveNoPushOrPullRequestTriggers`); actions pinned by SHA (`TestWorkflowActionsArePinnedBySHA`).
 - Commits: `{Area}: {summary}`.
 - Git only through `internal/gitread` (VAQ-136). Reads never write or use the network; the one fetch is off by default, per project (`fetch_minutes`), writing only `refs/remotes/{remote}/` and `refs/vaquero/remote-tags/{remote}/`. A repo is untrusted: its config runs nothing; its content reaches no page unescaped and no terminal with control characters. Git batches: at most 4 at once, else 503 (VAQ-276).
-- Agents: the owner's token with `Vaquero-Agent` acts as that agent (AE-R6). One live claim per ticket; claims lapse, never stolen; `unclaim` gives one up ("release" means a version). Claims are advisory: writes go through with `warning` (V-R12). MCP tools are API requests only.
+- Agents: the owner's token with `Vaquero-Agent` acts as that agent (AE-R6); other tokens ignore the header. One live claim per ticket; claims lapse, never stolen; `unclaim` gives one up ("release" means a version). Claims are advisory: writes go through with `warning` (V-R12). MCP tools are API requests only.
 - A ticket's `version` rises on every change; a stale save is refused (409; on the page a toast, the drafts kept; CLI exit 3). Updates change only named fields.
 - API tokens: SHA-256 hashes, 9-character prefix, shown once; every refusal the same 401; never log one.
 - Upgrades: Homebrew or a release archive. Releases: the manual `release` workflow, then `scripts/publish-formula.sh` (`TestPublishFormula`; RELEASING). `VERSION` is the `v*` tag on HEAD, else `0.0.0-dev`.
@@ -74,7 +75,7 @@ What each owns and its tests; the package comment has the rest. Area rules: `.cl
 - Operator pages: `/admin` in `AdminShell`; settings shown through `config.Redact`.
 - A changed project key frees the old one. Ticket keys `KEY-N` (any case, leading zeros: 301). A moved ticket gets a new number and keeps old keys (`ticket_old_keys`, `former_keys`); moving back takes a fresh one.
 - Project delete, migrate, restore, import, `vaquero backup compact` and `vaquero attachment move` snapshot first (`{data dir}/backups`, `appdb.BackupKeep` = 7 per kind); no snapshot, no change.
-- Footer: "© 2026 Purple Bongo, Inc. · A Stazelabs project", the version, `/about/licenses`. Logo: the cowboy hat (`templates.logo`, `static/logo.svg`).
+- Footer: "© 2026 Purple Bongo, Inc. · A Stazelabs project", version, `/about/licenses`. Logo: the hat (`templates.logo`, `static/logo.svg`).
 - Deliberate departures from the siblings: core owns every mutation; a password (passkeys VAQ-299); an HTTP-client CLI.
 
 ## Agent workflow
