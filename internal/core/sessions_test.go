@@ -216,7 +216,7 @@ func equalShared(a, b []core.SharedSession) bool {
 		return false
 	}
 	for i := range a {
-		if a[i] != b[i] {
+		if a[i].Name != b[i].Name || a[i].Branch != b[i].Branch || a[i].Worktree != b[i].Worktree {
 			return false
 		}
 	}

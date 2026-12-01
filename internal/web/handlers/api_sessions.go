@@ -190,8 +190,13 @@ func APISessionStart(d Deps) http.HandlerFunc {
 			return
 		}
 		out := api.SessionStarted{Session: s, Shared: []api.SharedSession{}}
+		ids := make([]string, len(started.Shared))
+		for i, o := range started.Shared {
+			ids[i] = o.ID
+		}
+		holds := sessionHolds(r.Context(), d, sessionRows(r.Context(), d, ids))
 		for _, o := range started.Shared {
-			out.Shared = append(out.Shared, api.SharedSession{Session: o.Name, Branch: o.Branch, Worktree: o.Worktree})
+			out.Shared = append(out.Shared, api.SharedSession{Session: o.Name, Branch: o.Branch, Worktree: o.Worktree, Holds: holds[o.ID]})
 		}
 		api.WriteJSON(w, http.StatusCreated, out)
 	}
@@ -606,28 +611,33 @@ func sharedContext(r *http.Request, d Deps, in hookInput, own sessionRef, matche
 		d.Logger.DebugContext(r.Context(), "session hook shared", "err", err)
 		return ""
 	}
-	var lines []string
+	var others []gen.Session
 	for _, s := range rows {
 		if matched && (s.ID == own.ID || own.PID > 0 && s.HarnessPid == own.PID) {
 			continue // the sender's own session, and its twins
 		}
-		lines = append(lines, sharedLine(s.Name, s.Branch, s.Worktree))
+		others = append(others, s)
 	}
-	if len(lines) == 0 {
+	if len(others) == 0 {
 		return ""
 	}
+	holds := sessionHolds(r.Context(), d, others)
+	var lines []string
+	for _, s := range others {
+		lines = append(lines, sharedLine(s.Name, s.Branch, s.Worktree, holds[s.ID]))
+	}
 	return "Vaquero: another live session shares this work.\n" + strings.Join(lines, "\n") +
-		"\nBefore you claim a ticket, edit files or create a branch, stop and ask the owner in the terminal: continue or stop?"
+		"\nBefore you claim a ticket, edit files or create a branch, stop and ask the owner in the terminal: continue or stop? Quote the line above about that session in your question."
 }
 
-// sharedLine says where a sharing session is.
-func sharedLine(name, branch, worktree string) string {
+// sharedLine says where a sharing session is and what it holds.
+func sharedLine(name, branch, worktree, holds string) string {
+	where := name + " is in " + worktree
 	switch {
 	case branch != "" && worktree != "":
-		return name + " is on branch " + branch + " in " + worktree + "."
+		where = name + " is on branch " + branch + " in " + worktree
 	case branch != "":
-		return name + " is on branch " + branch + "."
-	default:
-		return name + " is in " + worktree + "."
+		where = name + " is on branch " + branch
 	}
+	return where + ": " + holds + "."
 }

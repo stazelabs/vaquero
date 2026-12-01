@@ -50,7 +50,7 @@ var Instructions = "Vaquero is a ticket tracker shared by people and agents; tic
 	"In a project with the agent workflow on, write a ticket's plan with save_plan, park questions and approvals for the owner with ask_decision, " +
 	"record the owner's answer with answer_decision only as relayed, quoting their words (run vaquero mcp with --agent NAME), " +
 	"and ready_tickets lists only tickets that pass readiness: a current plan approval. " +
-	"At the start, call list_sessions and check shared_with on the row marked current; if it isn't empty, stop and ask the owner in the terminal: continue or stop? " +
+	"At the start, call list_sessions and check shared_with on the row marked current; if it isn't empty, stop and ask the owner in the terminal: continue or stop? Say what each of those sessions holds, from its own row: its branch, claims and doing line, or that it is coordinating, with no claims. " +
 	promptsLine()
 
 // Handler is POST /mcp. api serves /api/v1 without the token check (the

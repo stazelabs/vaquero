@@ -576,6 +576,26 @@ func (g *Repo) BranchCommits(ctx context.Context, branch string, max int) ([]Com
 	return g.log(ctx, max, "--end-of-options", "^"+g.mainRef(), branch)
 }
 
+// RecentCommits counts, up to max, the commits committed since since on
+// branch that main lacks (main..branch), or on main itself when branch is
+// main: what "has work there" means for a session on that branch.
+func (g *Repo) RecentCommits(ctx context.Context, branch string, since time.Time, max int) (int, error) {
+	if !ValidRev(branch) {
+		return 0, ErrInvalid
+	}
+	if _, err := g.commit(ctx, branch); err != nil {
+		return 0, err
+	}
+	args := []string{"--since=" + strconv.FormatInt(since.Unix(), 10), "--end-of-options"}
+	if branch == g.Main {
+		args = append(args, g.mainRef())
+	} else {
+		args = append(args, "^"+g.mainRef(), branch)
+	}
+	cs, err := g.log(ctx, max, args...)
+	return len(cs), err
+}
+
 // Merged reports whether branch is merged into main (its commit is an
 // ancestor of main's).
 func (g *Repo) Merged(ctx context.Context, branch string) (bool, error) {

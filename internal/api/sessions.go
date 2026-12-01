@@ -30,10 +30,13 @@ type Session struct {
 
 // SharedSession is another live session a new one shares its worktree or
 // branch with.
+// Holds says what that session holds: its claims, its doing line and its
+// recent commits, or "coordinating, no claims" (VAQ-285).
 type SharedSession struct {
 	Session  string `json:"session"`
 	Branch   string `json:"branch"`
 	Worktree string `json:"worktree"`
+	Holds    string `json:"holds"`
 }
 
 // SessionStarted is POST /api/v1/sessions' answer.

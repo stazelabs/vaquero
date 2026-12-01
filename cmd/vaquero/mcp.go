@@ -627,14 +627,17 @@ func (b *mcpBridge) register(ctx context.Context, p sessionPlace) error {
 
 // sharedWords says where a sharing session is.
 func sharedWords(o api.SharedSession) string {
+	where := o.Session + " in " + o.Worktree
 	switch {
 	case o.Branch != "" && o.Worktree != "":
-		return o.Session + " on branch " + o.Branch + " in " + o.Worktree
+		where = o.Session + " on branch " + o.Branch + " in " + o.Worktree
 	case o.Branch != "":
-		return o.Session + " on branch " + o.Branch
-	default:
-		return o.Session + " in " + o.Worktree
+		where = o.Session + " on branch " + o.Branch
 	}
+	if o.Holds != "" {
+		where += " (" + o.Holds + ")"
+	}
+	return where
 }
 
 // touch keeps the session live, and reports whether the server no longer

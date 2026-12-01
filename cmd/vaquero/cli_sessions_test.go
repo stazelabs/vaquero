@@ -264,8 +264,8 @@ func TestCLISessionHookSessionStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, out, _ := hookCLI(t, start)
-	want := "Vaquero: another live session shares this work.\ncodex is on branch main in " + dir + ".\n" +
-		"Before you claim a ticket, edit files or create a branch, stop and ask the owner in the terminal: continue or stop?\n"
+	want := "Vaquero: another live session shares this work.\ncodex is on branch main in " + dir + ": coordinating, no claims.\n" +
+		"Before you claim a ticket, edit files or create a branch, stop and ask the owner in the terminal: continue or stop? Quote the line above about that session in your question.\n"
 	if code != 0 || out != want {
 		t.Fatalf("%d %q", code, out)
 	}

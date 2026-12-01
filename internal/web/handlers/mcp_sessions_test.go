@@ -66,7 +66,7 @@ func TestMCPToolsInASession(t *testing.T) {
 	startAs(t, e, tok, "codex", map[string]any{"harness_pid": 42, "worktree": "/src/v-2", "repo_root": "/src/v", "branch": "main"})
 	in := mcpConnectInSession(t, e, tok, "builder", mine.ID)
 	res, text = mcpCall(t, in, "claim_ticket", map[string]any{"key": "VAQ-1"})
-	if res.IsError || !strings.Contains(text, "codex also works on branch main in /src/v-2; ask the owner whether to continue.") {
+	if res.IsError || !strings.Contains(text, "codex also works on branch main in /src/v-2 (coordinating, no claims); ask the owner whether to continue, quoting this.") {
 		t.Fatalf("%s", text)
 	}
 

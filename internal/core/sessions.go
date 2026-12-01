@@ -63,7 +63,7 @@ type SessionInput struct {
 // SharedSession is another live session in a new one's worktree or on its
 // branch (ruling Y-R9).
 type SharedSession struct {
-	Name, Branch, Worktree string
+	ID, Name, Branch, Worktree string
 }
 
 // StartedSession is a new session and the live sessions it shares a
@@ -213,7 +213,7 @@ func (c *Core) StartSession(ctx context.Context, by string, in SessionInput) (St
 			return fmt.Errorf("shared sessions: %w", err)
 		}
 		for _, o := range shared {
-			out.Shared = append(out.Shared, SharedSession{Name: o.Name, Branch: o.Branch, Worktree: o.Worktree})
+			out.Shared = append(out.Shared, SharedSession{ID: o.ID, Name: o.Name, Branch: o.Branch, Worktree: o.Worktree})
 		}
 		return c.emit(ctx, q, by, EvSessionStarted, projectID, "", sessionPayload(out.Session))
 	})
