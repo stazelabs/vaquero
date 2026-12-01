@@ -39,7 +39,7 @@ func projectFromURL(w http.ResponseWriter, r *http.Request, d Deps) (p gen.Proje
 		// A live refresh of a page whose project was deleted or re-keyed
 		// reloads the whole page rather than swapping a redirect into it.
 		if r.Header.Get("HX-Request") == "true" {
-			refreshWith(w, "No project "+upper+".")
+			refreshGone(w)
 			return p, false
 		}
 		redirectWithFlash(w, r, flash.Error, "No project "+upper+".", "/")

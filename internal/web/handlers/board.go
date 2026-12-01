@@ -446,6 +446,17 @@ func spanningList(w http.ResponseWriter, r *http.Request, d Deps, base string, f
 
 // refreshWith answers an htmx request whose page is out of date: the toast
 // is queued and htmx reloads the page, which re-reads everything.
+// refreshGone answers a live refresh of an object that is gone (a deleted
+// project, a ticket or view that no longer resolves) with a reload of the
+// page and nothing queued: the reload's own request lands on the nearest
+// live page with the toast, once. Queueing a toast here would put a cookie
+// in the browser that a delete's own redirect, racing this answer, could
+// pick up in place of its own (VAQ-281).
+func refreshGone(w http.ResponseWriter) {
+	w.Header().Set("HX-Refresh", "true")
+	w.WriteHeader(http.StatusOK)
+}
+
 func refreshWith(w http.ResponseWriter, msg string) {
 	flash.Put(w, flash.Error, msg)
 	w.Header().Set("HX-Refresh", "true")

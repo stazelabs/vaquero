@@ -384,6 +384,36 @@ window.vqDragging = false;
   }, true);
 })();
 
+// Leaving the page (VAQ-281): a form that posts for real (a delete, say) is
+// about to navigate to its own redirect. The delete's event also triggers a
+// live refresh, and the refresh of an object the delete just removed answers
+// with a reload, which would land the owner somewhere else than the delete
+// sends them. From the submit on, no live refresh is sent and the answer to
+// one already out is dropped, until the page is gone (or 5 s pass, should
+// the post never navigate).
+(function () {
+  var leaving = false;
+  var timer = 0;
+  function live(ev) {
+    var cfg = ev.detail && ev.detail.requestConfig;
+    var trig = cfg && cfg.triggeringEvent;
+    return !!trig && trig.type === "vq:change";
+  }
+  document.addEventListener("submit", function (ev) {
+    if (ev.defaultPrevented) { return; } // htmx's own, or the confirm dialog's first pass
+    leaving = true;
+    clearTimeout(timer);
+    timer = setTimeout(function () { leaving = false; }, 5000);
+  });
+  window.addEventListener("pageshow", function () { leaving = false; });
+  document.body.addEventListener("htmx:beforeRequest", function (ev) {
+    if (leaving && live(ev)) { ev.preventDefault(); }
+  });
+  document.body.addEventListener("htmx:beforeOnLoad", function (ev) {
+    if (leaving && live(ev)) { ev.preventDefault(); }
+  });
+})();
+
 // Live updates. One EventSource per tab (not per page part) listens to
 // /events/stream; on "change" every [data-live] element gets a vq:change
 // event, which its hx-trigger turns into a refresh. The stream opens from

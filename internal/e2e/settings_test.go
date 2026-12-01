@@ -218,3 +218,33 @@ func TestE2ETierMapAndOverview(t *testing.T) {
 		}
 	}
 }
+
+// Deleting a project from its settings lands on the projects page with its
+// own toast (VAQ-281). The delete's event triggers a live refresh of a part
+// showing the gone project, which answers with a reload; a stand-in live
+// part, refreshed over and over around the delete, must never reload the
+// page over the delete's redirect or change its toast.
+func TestE2EProjectDeleteIgnoresLiveRefresh(t *testing.T) {
+	env := webtest.New(t)
+	newProject(t, env, "SET")
+	p := open(t, env, 1280, 900)
+	p.goTo("/p/SET/settings/archive")
+	eval[bool](p, `(function () {
+		var d = document.createElement("div");
+		d.id = "vq-test-live";
+		d.setAttribute("data-live", "");
+		d.setAttribute("hx-get", "/p/SET/board");
+		d.setAttribute("hx-trigger", "vq:change");
+		d.setAttribute("hx-swap", "none");
+		document.body.appendChild(d);
+		window.htmx.process(d);
+		window.__same = true;
+		setInterval(function () { window.htmx.trigger(d, "vq:change"); }, 4);
+		return true;
+	})()`)
+	p.typeInto(`form[action="/p/SET/delete"] input[name="confirm"]`, "SET")
+	p.click(`form[action="/p/SET/delete"] button[type="submit"]`)
+	p.until(`document.getElementById("vq-confirm").open`)
+	p.reloaded(func() { p.click(`[data-confirm-ok]`) }, `location.pathname === "/"`)
+	p.until(`!!document.getElementById("vq-toast") && document.getElementById("vq-toast").textContent.indexOf("Project SET deleted.") >= 0`)
+}
