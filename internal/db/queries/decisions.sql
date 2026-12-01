@@ -86,7 +86,7 @@ ORDER BY dt.decision_id, t.number;
 
 -- name: ListDecisions :many
 -- Newest first, optionally narrowed to a project, a state, a kind, held
--- (1: answered and on hold) or a ticket.
+-- (1: answered and on hold), a ticket or a run (its name, with the project).
 SELECT d.* FROM decisions d
 WHERE (sqlc.narg(project_id) IS NULL OR d.project_id = sqlc.narg(project_id))
   AND (sqlc.narg(state) IS NULL OR d.state = sqlc.narg(state))
@@ -94,6 +94,7 @@ WHERE (sqlc.narg(project_id) IS NULL OR d.project_id = sqlc.narg(project_id))
   AND (sqlc.narg(held) IS NULL OR d.held = sqlc.narg(held))
   AND (sqlc.narg(ticket_id) IS NULL OR EXISTS (
       SELECT 1 FROM decision_tickets dt WHERE dt.decision_id = d.id AND dt.ticket_id = sqlc.narg(ticket_id)))
+  AND (sqlc.narg(run) IS NULL OR d.run_id = sqlc.narg(run))
 ORDER BY d.asked_at DESC, d.id DESC
 LIMIT sqlc.arg(lim);
 

@@ -351,7 +351,8 @@ func TestWorkPromptSafety(t *testing.T) {
 		"a merged run's branch is never checked out again",
 		"the Ticket pattern with `{number}` read as `{number}-2`",
 		"and the owner answers continue, work in it",
-		"keeping the merge approvals whose run is that run",
+		"and run set to that run's name, so only its own decisions come back",
+		"(project, run set to ",
 		"A run made under your agent's name, or one step 1 took up, is yours to resume",
 	} {
 		if !strings.Contains(out, want) {

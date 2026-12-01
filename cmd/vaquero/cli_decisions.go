@@ -16,10 +16,11 @@ import (
 
 // cmdDecisions lists decisions, newest first.
 func cmdDecisions(ctx context.Context, stdout, stderr io.Writer, args []string) int {
-	c := newCmd(stdout, stderr, "vaquero decisions [KEY] [--state open|answered|withdrawn] [--kind question|ruling|approval] [--ticket T] [--limit N]")
+	c := newCmd(stdout, stderr, "vaquero decisions [KEY] [--state open|answered|withdrawn] [--kind question|ruling|approval] [--ticket T] [--run NAME] [--limit N]")
 	state := c.fs.String("state", "", "open, answered or withdrawn")
 	kind := c.fs.String("kind", "", "question, ruling or approval")
 	ticket := c.fs.String("ticket", "", "only decisions about this ticket")
+	run := c.fs.String("run", "", "only decisions naming this run (needs KEY)")
 	limit := c.fs.Int("limit", 100, "at most this many")
 	pos, err := c.parse(args, 0, 1)
 	return c.connected(ctx, err, func() error {
@@ -27,7 +28,7 @@ func cmdDecisions(ctx context.Context, stdout, stderr io.Writer, args []string) 
 		if len(pos) == 1 {
 			q.Set("project", pos[0])
 		}
-		for k, v := range map[string]string{"state": *state, "kind": *kind, "ticket": *ticket} {
+		for k, v := range map[string]string{"state": *state, "kind": *kind, "ticket": *ticket, "run": *run} {
 			if v != "" {
 				q.Set(k, v)
 			}

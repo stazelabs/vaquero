@@ -261,3 +261,39 @@ func TestAPITicketRun(t *testing.T) {
 		t.Fatalf("%+v", run)
 	}
 }
+
+// VAQ-290: GET /api/v1/decisions?project=&run= lists only the decisions
+// naming that run, by name in any case; a run needs its project.
+func TestAPIDecisionsByRun(t *testing.T) {
+	e, c, tok, _ := runsWorld(t)
+	ticket(t, e, mustProject(t, e), core.TicketInput{Title: "Second"})
+	for _, run := range []struct{ name, ticket string }{{"run-m", "VAQ-1"}, {"run-n", "VAQ-2"}} {
+		if r := c.API("POST", "/api/v1/projects/VAQ/runs", tok, map[string]any{"name": run.name, "tickets": []string{run.ticket}}); r.Status != 201 {
+			t.Fatalf("%s: %d %s", run.name, r.Status, r.Body)
+		}
+		if r := c.API("POST", "/api/v1/decisions", tok, map[string]any{"project": "VAQ", "kind": "approval", "subject": "merge", "run": run.name, "question": "Merge " + run.name + "?"}); r.Status != 201 {
+			t.Fatalf("%s: %d %s", run.name, r.Status, r.Body)
+		}
+	}
+	ids := func(query string) []api.Decision {
+		t.Helper()
+		r := c.API("GET", "/api/v1/decisions?"+query, tok, nil)
+		var out []api.Decision
+		decode(t, r.Body, &out)
+		if r.Status != 200 {
+			t.Fatalf("%s: %d %s", query, r.Status, r.Body)
+		}
+		return out
+	}
+	if got := ids("project=VAQ&run=RUN-M"); len(got) != 1 || got[0].Run != "run-m" {
+		t.Fatalf("run-m: %+v", got)
+	}
+	if got := ids("project=VAQ&kind=approval"); len(got) != 2 {
+		t.Fatalf("without run: %d", len(got))
+	}
+	for _, q := range []string{"run=run-m", "project=VAQ&run=nope"} {
+		if r := c.API("GET", "/api/v1/decisions?"+q, tok, nil); r.Status != 422 {
+			t.Fatalf("%s: %d %s", q, r.Status, r.Body)
+		}
+	}
+}

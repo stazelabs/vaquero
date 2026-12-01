@@ -716,8 +716,9 @@ WHERE (?1 IS NULL OR d.project_id = ?1)
   AND (?4 IS NULL OR d.held = ?4)
   AND (?5 IS NULL OR EXISTS (
       SELECT 1 FROM decision_tickets dt WHERE dt.decision_id = d.id AND dt.ticket_id = ?5))
+  AND (?6 IS NULL OR d.run_id = ?6)
 ORDER BY d.asked_at DESC, d.id DESC
-LIMIT ?6
+LIMIT ?7
 `
 
 type ListDecisionsParams struct {
@@ -726,11 +727,12 @@ type ListDecisionsParams struct {
 	Kind      interface{}
 	Held      interface{}
 	TicketID  interface{}
+	Run       interface{}
 	Lim       int64
 }
 
 // Newest first, optionally narrowed to a project, a state, a kind, held
-// (1: answered and on hold) or a ticket.
+// (1: answered and on hold), a ticket or a run (its name, with the project).
 func (q *Queries) ListDecisions(ctx context.Context, arg ListDecisionsParams) ([]Decision, error) {
 	rows, err := q.db.QueryContext(ctx, listDecisions,
 		arg.ProjectID,
@@ -738,6 +740,7 @@ func (q *Queries) ListDecisions(ctx context.Context, arg ListDecisionsParams) ([
 		arg.Kind,
 		arg.Held,
 		arg.TicketID,
+		arg.Run,
 		arg.Lim,
 	)
 	if err != nil {
