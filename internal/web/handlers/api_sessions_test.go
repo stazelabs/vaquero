@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stazelabs/vaquero/internal/api"
+	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/timefmt"
 	"github.com/stazelabs/vaquero/internal/web/handlers"
 	"github.com/stazelabs/vaquero/internal/web/webtest"
@@ -718,5 +719,59 @@ func TestSessionTouchBranchAndActivity(t *testing.T) {
 	}
 	if _, a := row(); a != four {
 		t.Fatalf("after a prompt: %s", a)
+	}
+}
+
+// VAQ-308: Vaquero-Ancestors counts only from this machine. In hosted mode a
+// request on the public Host (a tunnel's agent connects from loopback too)
+// carries another machine's pids and attaches nothing; the same header on a
+// loopback Host does attach.
+func TestHostedAncestryOnlyFromThisMachine(t *testing.T) {
+	e := webtest.NewHosted(t, "https://vq.example.com")
+	p, err := e.Deps.Core.CreateProject(t.Context(), e.Deps.Actor.ID, core.ProjectInput{Key: "VAQ", Name: "Vaquero"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Deps.Core.CreateTicket(t.Context(), e.Deps.Actor.ID, p.ID, core.TicketInput{Title: "First"}); err != nil {
+		t.Fatal(err)
+	}
+	tok := e.Token(t)
+	startAs(t, e, tok, "claude", map[string]any{"harness_pid": 100})
+	comment := func(host string) map[string]string {
+		t.Helper()
+		req, _ := http.NewRequestWithContext(t.Context(), "POST", e.Server.URL+"/api/v1/tickets/VAQ-1/comments", strings.NewReader(`{"body":"x"}`))
+		if host != "" {
+			req.Host = host
+		}
+		req.Header.Set("Authorization", "Bearer "+tok)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Vaquero-Agent", "claude")
+		req.Header.Set("Vaquero-Ancestors", "9,100,1")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != 201 {
+			t.Fatalf("comment on %q: %d", host, res.StatusCode)
+		}
+		return newestMeta(t, e, tok)
+	}
+	if m := comment(""); m["session"] != "claude" {
+		t.Fatalf("loopback host: %v", m)
+	}
+	if m := comment("vq.example.com"); m["session"] != "" {
+		t.Fatalf("public host attached a session: %v", m)
+	}
+}
+
+func TestLoopbackPeer(t *testing.T) {
+	for addr, want := range map[string]bool{
+		"127.0.0.1:5000": true, "[::1]:5000": true, "[::ffff:127.0.0.1]:1": true,
+		"203.0.113.9:80": false, "[2001:db8::1]:80": false, "": false, "garbage": false,
+	} {
+		if got := handlers.LoopbackPeer(addr); got != want {
+			t.Errorf("%q: %v", addr, got)
+		}
 	}
 }

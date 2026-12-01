@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"io"
+	"net/http"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -97,3 +98,6 @@ func SetStreamSignInCheck(t testing.TB, d time.Duration) {
 	streamSignInCheck = d
 	t.Cleanup(func() { streamSignInCheck = saved })
 }
+
+// LoopbackPeer is loopbackPeer, for a test.
+func LoopbackPeer(addr string) bool { return loopbackPeer(&http.Request{RemoteAddr: addr}) }
