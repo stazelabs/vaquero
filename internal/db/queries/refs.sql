@@ -25,3 +25,13 @@ JOIN tickets t ON t.id = r.ticket_id
 WHERE t.project_id = ? AND r.target NOT LIKE 'http://%' AND r.target NOT LIKE 'https://%'
 GROUP BY r.target, t.number
 ORDER BY r.target, t.number;
+
+-- name: ListRefsToFile :many
+-- The references to one repo file from a project's tickets, for the file
+-- view's spec panel (VAQ-151): ticket, status and anchor, in ticket order.
+SELECT t.id AS ticket_id, t.number, t.title, s.name AS status_name, s.category AS status_category, r.anchor
+FROM ticket_refs r
+JOIN tickets t ON t.id = r.ticket_id
+JOIN statuses s ON s.id = t.status_id
+WHERE t.project_id = ? AND r.target = ?
+ORDER BY t.number, r.anchor;

@@ -4,7 +4,10 @@ import (
 	"html/template"
 	"strconv"
 
+	"github.com/stazelabs/vaquero/internal/api"
+	"github.com/stazelabs/vaquero/internal/board"
 	"github.com/stazelabs/vaquero/internal/db/gen"
+	"github.com/stazelabs/vaquero/internal/markdown"
 )
 
 // FileView is the file view (/p/{key}/files/{path}): a repo file at main,
@@ -29,6 +32,30 @@ type FileView struct {
 	// view opened from a reference (?ref=ID); nil when not asked. The
 	// approval pins fill it.
 	Since *FileSince
+	// Spec is the tickets that reference this Markdown file, by heading
+	// (VAQ-151); nil at a revision or when none does.
+	Spec *SpecPanel
+}
+
+// SpecPanel is the "Tickets" panel on a referenced Markdown file: the
+// tickets that reference the whole file, each heading with its tickets in
+// document order, and tickets whose anchor names no heading.
+type SpecPanel struct {
+	Whole    []SpecTicket
+	Sections []SpecSection
+	Stray    []SpecTicket
+}
+
+// SpecTicket is one ticket in the panel; Criteria is nil when it has none.
+type SpecTicket struct {
+	Key, Title, Status, Category string
+	Criteria                     *api.CriteriaCount
+}
+
+// SpecSection is a heading and the tickets that reference it.
+type SpecSection struct {
+	Heading markdown.Heading
+	Tickets []SpecTicket
 }
 
 // FileSince is a file against the version an approval pinned: State is
@@ -82,11 +109,72 @@ templ FilePage(v FileView) {
 				<article data-file-body class={ panelClass + " min-w-0 " + proseClass }>
 					@templ.Raw(string(v.Body))
 				</article>
+				@specPanel(v.Spec)
 			} else {
 				<pre data-file-body class="overflow-x-auto rounded-sm border border-line bg-paper-alt p-4 font-mono text-xs leading-relaxed text-ink">{ v.Text }</pre>
 			}
 		</div>
 	}
+}
+
+// specPanel is the tickets that reference a spec, by heading (VAQ-151),
+// below the document so the page keeps one column at every width.
+templ specPanel(s *SpecPanel) {
+	if s != nil {
+		<section data-spec-panel class={ panelClass + " mt-4 min-w-0" } aria-labelledby="spec-tickets">
+			<h2 id="spec-tickets" class={ h2Class }>Tickets</h2>
+			if len(s.Whole) > 0 {
+				<ul class="mt-2 space-y-1">
+					for _, t := range s.Whole {
+						@specTicket(t)
+					}
+				</ul>
+			}
+			for _, sec := range s.Sections {
+				<div data-spec-heading={ sec.Heading.Anchor } class="mt-3">
+					<h3 class="min-w-0 wrap-anywhere text-sm font-semibold text-ink">
+						<a href={ templ.SafeURL("#doc-" + sec.Heading.Anchor) } class="hover:text-accent">{ sec.Heading.Text }</a>
+					</h3>
+					if len(sec.Tickets) == 0 {
+						<p class="mt-1 text-sm text-muted">No ticket</p>
+					} else {
+						<ul class="mt-1 space-y-1">
+							for _, t := range sec.Tickets {
+								@specTicket(t)
+							}
+						</ul>
+					}
+				</div>
+			}
+			if len(s.Stray) > 0 {
+				<div data-spec-stray class="mt-3">
+					<h3 class="text-sm font-semibold text-ink">Headings not in this file</h3>
+					<ul class="mt-1 space-y-1">
+						for _, t := range s.Stray {
+							@specTicket(t)
+						}
+					</ul>
+				</div>
+			}
+		</section>
+	}
+}
+
+// specTicket is a ticket row in the panel: key, title, status, criteria.
+templ specTicket(t SpecTicket) {
+	<li data-spec-ticket class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
+		<a href={ templ.SafeURL("/t/" + t.Key) } class="shrink-0 font-mono text-xs text-muted hover:text-accent">{ t.Key }</a>
+		<a href={ templ.SafeURL("/t/" + t.Key) } class="min-w-0 wrap-anywhere text-ink hover:text-accent">{ t.Title }</a>
+		<span class="inline-flex shrink-0 items-center gap-1 text-xs text-muted">
+			<span class={ categoryTint(t.Category) + " shrink-0" }>
+				@IconClass(CategoryIcon(t.Category), "h-3 w-3 shrink-0")
+			</span>
+			{ t.Status }
+		</span>
+		if t.Criteria != nil {
+			@criteriaMark(&board.CriteriaCount{Done: t.Criteria.Done, Total: t.Criteria.Total}, "h-3 w-3 shrink-0")
+		}
+	</li>
 }
 
 // fileSince is the note on a file opened from an approved ticket's

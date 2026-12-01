@@ -143,6 +143,61 @@ func (q *Queries) ListProjectRepoRefs(ctx context.Context, projectID string) ([]
 	return items, nil
 }
 
+const listRefsToFile = `-- name: ListRefsToFile :many
+SELECT t.id AS ticket_id, t.number, t.title, s.name AS status_name, s.category AS status_category, r.anchor
+FROM ticket_refs r
+JOIN tickets t ON t.id = r.ticket_id
+JOIN statuses s ON s.id = t.status_id
+WHERE t.project_id = ? AND r.target = ?
+ORDER BY t.number, r.anchor
+`
+
+type ListRefsToFileParams struct {
+	ProjectID string
+	Target    string
+}
+
+type ListRefsToFileRow struct {
+	TicketID       string
+	Number         int64
+	Title          string
+	StatusName     string
+	StatusCategory string
+	Anchor         string
+}
+
+// The references to one repo file from a project's tickets, for the file
+// view's spec panel (VAQ-151): ticket, status and anchor, in ticket order.
+func (q *Queries) ListRefsToFile(ctx context.Context, arg ListRefsToFileParams) ([]ListRefsToFileRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRefsToFile, arg.ProjectID, arg.Target)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRefsToFileRow{}
+	for rows.Next() {
+		var i ListRefsToFileRow
+		if err := rows.Scan(
+			&i.TicketID,
+			&i.Number,
+			&i.Title,
+			&i.StatusName,
+			&i.StatusCategory,
+			&i.Anchor,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTicketRefs = `-- name: ListTicketRefs :many
 SELECT id, ticket_id, kind, target, anchor, label, created_by, created_at FROM ticket_refs WHERE ticket_id = ? ORDER BY created_at, id
 `
