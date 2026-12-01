@@ -295,3 +295,48 @@ func TestSessionTimes(t *testing.T) {
 		}
 	}
 }
+
+// VAQ-306: a request in flight while its browser signs out does not write
+// its session back.
+func TestSignOutDuringRequestStaysOut(t *testing.T) {
+	m, db := newManager(t, hostedCfg(t, "https://vq.example.com"), nil)
+	const host = "vq.example.com"
+	cs := do(t, m, host, nil, func(r *http.Request) { _ = m.SignIn(nil, r, "a1") })
+	do(t, m, host, cs, func(r *http.Request) {
+		if !m.SignedIn(r, "") {
+			t.Error("not signed in")
+		}
+		// The sign out lands while this request is still running.
+		do(t, m, host, cs, func(r *http.Request) {
+			if err := m.SignOut(r); err != nil {
+				t.Error(err)
+			}
+		})
+		m.pick(r).Put(r.Context(), "k", "changed") // so its save writes
+	})
+	var n int
+	if err := db.W.QueryRow(`SELECT COUNT(*) FROM web_sessions`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("rows = %d, %v", n, err)
+	}
+	do(t, m, host, cs, func(r *http.Request) {
+		if m.SignedIn(r, "") {
+			t.Error("signed in again after the in-flight save")
+		}
+	})
+}
+
+func TestTombstonesAreBounded(t *testing.T) {
+	now := time.Unix(1000, 0)
+	m, _ := newManager(t, hostedCfg(t, "https://vq.example.com"), func() time.Time { return now })
+	for i := range tombstoneMax + 50 {
+		m.store.bury("t" + string(rune('a'+i%26)) + time.Duration(i).String())
+	}
+	if n := len(m.store.tombs); n > tombstoneMax {
+		t.Fatalf("%d tombstones", n)
+	}
+	m.store.bury("old")
+	now = now.Add(tombstoneKeep + time.Second)
+	if m.store.buried("old") {
+		t.Fatal("tombstone outlived its time")
+	}
+}

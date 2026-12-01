@@ -47,7 +47,7 @@ func New(r, w *sql.DB, cfg config.Config, now func() time.Time) *Manager {
 	}
 	m := &Manager{cfg: cfg, now: now}
 	m.loopback = newScs(LoopbackCookie, false)
-	m.store = newStore(r, w, m.loopback.Codec)
+	m.store = newStore(r, w, m.loopback.Codec, now)
 	m.loopback.Store = m.store
 	m.secure = newScs(SecureCookie, true)
 	m.secure.Store = m.store
