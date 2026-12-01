@@ -189,7 +189,12 @@ func APICriteria(d Deps) http.HandlerFunc {
 			apiFail(w, r, d, api.Internal(), err)
 			return
 		}
-		if !checkAll(r.Context(), d, p, out, true) {
+		ok, err = checkAll(r.Context(), d, p, out, true)
+		if err != nil {
+			apiFail(w, r, d, api.Internal(), err)
+			return
+		}
+		if !ok {
 			refuseBusy(w)
 			api.WriteFailure(w, api.Fail(http.StatusServiceUnavailable, "busy", gitBusyAPI))
 			return
@@ -199,30 +204,30 @@ func APICriteria(d Deps) http.HandlerFunc {
 }
 
 // checkAll checks every criterion's evidence in one pass, taking a git
-// batch slot when git is needed. With none free it reports false when
+// batch slot when git is needed (none without a repository: that answers
+// "No repository set." with no git). With none free it reports false when
 // refuse, else leaves tests and commits unchecked, saying the repository
-// is busy. A database error leaves the evidence unchecked, logged.
-func checkAll(ctx context.Context, d Deps, p gen.Project, cs []api.Criterion, refuse bool) bool {
+// is busy. A database error is returned, with cs left as it was.
+func checkAll(ctx context.Context, d Deps, p gen.Project, cs []api.Criterion, refuse bool) (bool, error) {
 	var flat []api.EvidenceItem
 	for _, c := range cs {
 		flat = append(flat, c.Evidence...)
 	}
 	busy := false
-	if needsGit(flat) {
+	if p.RepoPath != "" && needsGit(flat) {
 		release, ok := d.GitGate.try()
 		switch {
 		case ok:
 			defer release()
 		case refuse:
-			return false
+			return false, nil
 		default:
 			busy = true
 			p.RepoPath = "" // no git: reviews and notes only
 		}
 	}
 	if err := evidenceChecks(ctx, d, p, flat); err != nil {
-		d.Logger.ErrorContext(ctx, "criteria checks", "project", p.Key, "err", err)
-		return true
+		return false, err
 	}
 	k := 0
 	for i := range cs {
@@ -235,7 +240,7 @@ func checkAll(ctx context.Context, d Deps, p gen.Project, cs []api.Criterion, re
 			cs[i].Evidence[j] = ev
 		}
 	}
-	return true
+	return true, nil
 }
 
 // criterionChange is a criterion's change: its new state, evidence and
@@ -298,8 +303,13 @@ func APICriterionUpdate(d Deps) http.HandlerFunc {
 		}
 		for _, c := range all {
 			if c.Number == row.Number {
+				// The change is made; a check that can't be read is still a
+				// 500, as no piece of evidence could say why it is unchecked.
 				one := []api.Criterion{c}
-				checkAll(r.Context(), d, p, one, false)
+				if _, err := checkAll(r.Context(), d, p, one, false); err != nil {
+					apiFail(w, r, d, api.Internal(), err)
+					return
+				}
 				api.WriteJSON(w, http.StatusOK, one[0])
 				return
 			}

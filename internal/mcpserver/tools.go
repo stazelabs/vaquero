@@ -119,22 +119,22 @@ type (
 
 	bulkCriterionArgs struct {
 		Criterion string         `json:"criterion" jsonschema:"The criterion, such as AC-3."`
-		State     string         `json:"state" jsonschema:"met or open."`
+		State     string         `json:"state" enum:"met,open" jsonschema:"met, with evidence or a note; or open, to reopen one you marked."`
 		Evidence  []evidenceArgs `json:"evidence,omitempty" jsonschema:"What shows it is met: tests, commits, reviews or notes."`
-		Note      string         `json:"note,omitempty" jsonschema:"A note, kept as evidence when marking met."`
+		Note      string         `json:"note,omitempty" jsonschema:"A note: evidence when marking met, said in the history when reopening."`
 	}
 
 	evidenceArgs struct {
-		Kind   string `json:"kind" jsonschema:"test, commit, review or note."`
+		Kind   string `json:"kind" enum:"test,commit,review,note" jsonschema:"test, commit, review or note."`
 		Target string `json:"target" jsonschema:"A test as path:Name, a commit hash, a decision id, or the note's text."`
 	}
 
 	updateCriterionArgs struct {
-		Ticket    string         `json:"ticket"`
-		Criterion string         `json:"criterion"`
-		State     string         `json:"state"`
-		Evidence  []evidenceArgs `json:"evidence,omitempty"`
-		Note      string         `json:"note,omitempty"`
+		Ticket    string         `json:"ticket" jsonschema:"The ticket's key, such as VAQ-12."`
+		Criterion string         `json:"criterion" jsonschema:"The criterion, such as AC-3 (or 3)."`
+		State     string         `json:"state" enum:"met,open" jsonschema:"met, with evidence or a note; or open, to reopen one you marked."`
+		Evidence  []evidenceArgs `json:"evidence,omitempty" jsonschema:"What shows it is met, up to 20: tests, commits, reviews or notes."`
+		Note      string         `json:"note,omitempty" jsonschema:"A note: evidence when marking met, said in the history when reopening."`
 	}
 
 	claimArgs struct {
@@ -551,9 +551,10 @@ func addTools(s *mcp.Server, c *caller) {
 			}
 			return viewed(request{method: http.MethodPatch, path: ticketPath(in.Key, ""), body: b}, in.View)
 		})
-	add(s, c, "bulk_update", "Update tickets in bulk", false,
+	addWithSchema(s, c, "bulk_update", "Update tickets in bulk", false,
 		"Work several tickets in one call, up to 100. Each item names a ticket and any of project, claim, heartbeat, update, criteria, comment, move and unclaim, which run in that order; "+
 			"the first that fails skips the rest of that item, and a stale version runs none of it. Answers one short result per item, in order: key, ok, status, version, and error and skipped when it failed.",
+		schemaOf[bulkArgs](),
 		func(in bulkArgs) request {
 			items := make([]map[string]any, len(in.Items))
 			for i, it := range in.Items {
@@ -600,7 +601,7 @@ func addTools(s *mcp.Server, c *caller) {
 		"Mark one of a ticket's acceptance criteria (AC-3 in its description) met, with evidence: a test as path:Name, a commit, a review (a decision id) or a note; "+
 			"or reopen one you marked. Waiving is the owner's. Answers with the criterion, each piece of evidence checked against main (unchecked evidence still counts). "+
 			"Before moving a ticket to review, mark each criterion met, or say in the work log why one is still open.",
-		updateCriterionSchema,
+		schemaOf[updateCriterionArgs](),
 		func(in updateCriterionArgs) request {
 			return post(ticketPath(in.Ticket, "/criteria/"+url.PathEscape(in.Criterion)), criterionBody(in.State, in.Evidence, in.Note))
 		})
@@ -822,33 +823,6 @@ func criterionBody(state string, evidence []evidenceArgs, note string) map[strin
 	}
 	return b
 }
-
-// updateCriterionSchema is update_criterion's input, written out so state
-// is an enum: met or open (waiving is the owner's, acting directly).
-var updateCriterionSchema = json.RawMessage(`{
-  "type": "object",
-  "properties": {
-    "ticket": {"type": "string", "description": "The ticket's key, such as VAQ-12."},
-    "criterion": {"type": "string", "description": "The criterion, such as AC-3 (or 3)."},
-    "state": {"type": "string", "enum": ["met", "open"], "description": "met, with evidence; or open, to reopen one you marked."},
-    "evidence": {
-      "type": "array",
-      "description": "What shows it is met, up to 20: tests, commits, reviews or notes.",
-      "items": {
-        "type": "object",
-        "properties": {
-          "kind": {"type": "string", "enum": ["test", "commit", "review", "note"], "description": "test, commit, review or note."},
-          "target": {"type": "string", "description": "A test as path:Name, a commit hash, a decision id, or the note's text."}
-        },
-        "required": ["kind", "target"],
-        "additionalProperties": false
-      }
-    },
-    "note": {"type": "string", "description": "A note: kept as evidence when marking met, said in the history when reopening."}
-  },
-  "required": ["ticket", "criterion", "state"],
-  "additionalProperties": false
-}`)
 
 // add adds a tool that makes the request build gives, as the caller.
 func add[In any](s *mcp.Server, c *caller, name, title string, readOnly bool, desc string, build func(In) request) {

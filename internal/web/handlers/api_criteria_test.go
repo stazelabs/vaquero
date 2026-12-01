@@ -64,6 +64,15 @@ func TestCriteriaAPI(t *testing.T) {
 		cr.Evidence[0].By != "builder" || cr.Evidence[0].Check != "" || cr.UpdatedBy != "builder" {
 		t.Fatalf("met: %d %s", r.Status, r.Body)
 	}
+	// A note alone is evidence for met, stored once.
+	r = mark(t, c, tok, "VAQ-4", "AC-2", map[string]any{"state": "met", "note": "Seen it work."})
+	decode(t, r.Body, &cr)
+	if r.Status != 200 || cr.State != "met" || len(cr.Evidence) != 1 || cr.Evidence[0].Kind != "note" || cr.Evidence[0].Target != "Seen it work." {
+		t.Fatalf("note alone: %d %s", r.Status, r.Body)
+	}
+	if r := mark(t, c, tok, "VAQ-4", "AC-2", map[string]any{"state": "open"}); r.Status != 200 {
+		t.Fatalf("reopen: %d %s", r.Status, r.Body)
+	}
 	reviewer := e.Client()
 	reviewer.Agent = "reviewer"
 	if r := mark(t, reviewer, tok, "VAQ-4", "1", map[string]any{"state": "open"}); r.Status != 422 || !strings.Contains(r.Body, "Only the owner or the agent that marked it reopens a criterion.") {
@@ -74,7 +83,7 @@ func TestCriteriaAPI(t *testing.T) {
 	}
 	r = mark(t, c, tok, "VAQ-4", "AC-2", map[string]any{"state": "waived", "note": "Not needed."})
 	decode(t, r.Body, &cr)
-	if r.Status != 200 || cr.State != "waived" || len(cr.Evidence) != 1 || cr.Evidence[0].Target != "Not needed." {
+	if r.Status != 200 || cr.State != "waived" || len(cr.Evidence) != 2 || cr.Evidence[1].Target != "Not needed." {
 		t.Fatalf("owner waives: %d %s", r.Status, r.Body)
 	}
 	if r := mark(t, c, tok, "VAQ-4", "AC-1", map[string]any{"state": "met", "nope": 1}); r.Status != 400 {
@@ -141,6 +150,14 @@ func TestEvidenceChecks(t *testing.T) {
 	if ev := evidenceOf(t, criteriaOfAPI(t, c, tok, "VAQ-4"), 1)["pkg/a_test.go:TestA"]; ev.Checked || ev.Check != "No repository set." {
 		t.Fatalf("no repo: %+v", ev)
 	}
+	// Without a repository no git runs, so no git slot is taken.
+	e.Deps.GitGate = handlers.NewGitGate(0)
+	e.Rebuild()
+	if ev := evidenceOf(t, criteriaOfAPI(t, c, tok, "VAQ-4"), 1)["pkg/a_test.go:TestA"]; ev.Checked || ev.Check != "No repository set." {
+		t.Fatalf("no repo, gate full: %+v", ev)
+	}
+	e.Deps.GitGate = handlers.NewGitGate(handlers.MaxGitBatches)
+	e.Rebuild()
 
 	repo := gittest.Repo(t)
 	repo.WriteCommit("pkg/a_test.go", "package pkg\n\nfunc TestA(t *testing.T) {}\n", "first")
@@ -156,12 +173,12 @@ func TestEvidenceChecks(t *testing.T) {
 	}
 	r := mark(t, c, tok, "VAQ-4", "AC-1", map[string]any{"state": "met", "evidence": []map[string]string{
 		{"kind": "test", "target": "pkg/a_test.go:TestA"}, {"kind": "test", "target": "pkg/b_test.go:TestB"},
-		{"kind": "test", "target": "pkg/a_test.go:TestMissing"},
+		{"kind": "test", "target": "pkg/a_test.go:TestMissing"}, {"kind": "test", "target": "pkg/a_test.go:Test"},
 		{"kind": "commit", "target": commit[:10]}, {"kind": "review", "target": q.ID}, {"kind": "note", "target": "By hand."},
 	}})
 	var cr api.Criterion
 	decode(t, r.Body, &cr)
-	if r.Status != 200 || len(cr.Evidence) != 6 || !cr.Evidence[0].Checked {
+	if r.Status != 200 || len(cr.Evidence) != 7 || !cr.Evidence[0].Checked {
 		t.Fatalf("%d %s", r.Status, r.Body)
 	}
 	want := func(when string, checked map[string]string) {
@@ -183,7 +200,7 @@ func TestEvidenceChecks(t *testing.T) {
 	}
 	want("before the merge", map[string]string{
 		"pkg/a_test.go:TestA": "", "pkg/b_test.go:TestB": "Not on main yet.", "pkg/a_test.go:TestMissing": "Not on main yet.",
-		commit[:10]: "Not on main yet.", q.ID: "Not approved yet.", "By hand.": "",
+		"pkg/a_test.go:Test": "Not on main yet.", commit[:10]: "Not on main yet.", q.ID: "Not approved yet.", "By hand.": "",
 	})
 	var tk api.Ticket
 	decode(t, c.API("GET", "/api/v1/tickets/VAQ-4", tok, nil).Body, &tk)
@@ -397,6 +414,18 @@ func TestMCPUpdateCriterion(t *testing.T) {
 	}
 	if res, text := mcpCall(t, cs, "update_criterion", map[string]any{"ticket": "VAQ-2", "criterion": "AC-2", "state": "waived", "note": "x"}); !res.IsError {
 		t.Fatalf("waived accepted: %s", text)
+	}
+	if res, text := mcpCall(t, cs, "bulk_update", map[string]any{"items": []map[string]any{{"key": "VAQ-2", "criteria": []map[string]any{
+		{"criterion": "AC-2", "state": "waived", "note": "x"}}}}}); !res.IsError {
+		t.Fatalf("bulk waived accepted: %s", text)
+	}
+	// A note alone marks it met.
+	res, text = mcpCall(t, cs, "update_criterion", map[string]any{"ticket": "VAQ-2", "criterion": "AC-2", "state": "met", "note": "Seen it."})
+	if err := json.Unmarshal([]byte(text), &cr); err != nil || res.IsError || cr.State != "met" || len(cr.Evidence) != 1 || cr.Evidence[0].Target != "Seen it." {
+		t.Fatalf("note alone: %v %s", err, text)
+	}
+	if res, text := mcpCall(t, cs, "update_criterion", map[string]any{"ticket": "VAQ-2", "criterion": "AC-2", "state": "open"}); res.IsError {
+		t.Fatalf("reopen: %s", text)
 	}
 	if res, text := mcpCall(t, cs, "update_criterion", map[string]any{"ticket": "VAQ-2", "criterion": "AC-7", "state": "open"}); !res.IsError || text != "No criterion AC-7 on VAQ-2." {
 		t.Fatalf("missing: %s", text)

@@ -22,14 +22,14 @@ Write plain items, without checkboxes. A list written as a task list before crit
 ## States
 
 - **Open**: not yet shown to be met. Every new criterion starts open.
-- **Met**: marked with at least one piece of evidence ("Add evidence: a test, a commit, a review or a note."). An agent or you can mark one met.
+- **Met**: marked with at least one piece of evidence, a note on its own included ("Add evidence: a test, a commit, a review or a note."). An agent or you can mark one met.
 - **Waived**: not needed after all. Only the owner waives a criterion, acting directly, and says why in a note.
 
 You, or the agent that marked it, can reopen a criterion. When a met or waived criterion's words change, it goes back to open: its evidence was for the old words. Marking a criterion doesn't change the ticket's version, so an agent's evidence never makes your open edit stale.
 
 ## Evidence
 
-- A **test**, as `path:Name`, such as `internal/core/criteria_test.go:TestSetCriterionRules`. It is checked when the file on the main branch contains the name.
+- A **test**, as `path:Name`, such as `internal/core/criteria_test.go:TestSetCriterionRules`. It is checked when the file on the main branch has the name as a whole word, so `TestExport` isn't found in `TestExportAll`.
 - A **commit**, by its hash. It is checked when the main branch has it.
 - A **review**, by a decision's id in the ticket's project. It is checked when the decision was answered Approve.
 - A **note**, any text. A note is always checked.

@@ -497,3 +497,25 @@ func TestCriteriaCounts(t *testing.T) {
 		t.Fatalf("%+v %v", rows, err)
 	}
 }
+
+// A note alone is evidence for met: stored once, as note evidence.
+func TestSetCriterionNoteAloneMarksMet(t *testing.T) {
+	c, d, f := newFixture(t)
+	a := agent(t, c, f.Owner, "builder")
+	setBody(t, c, f.Owner.ID, f.T1.ID, "## Acceptance criteria\n\n- One")
+	row, err := c.SetCriterion(bg, a.ID, f.T1.ID, 1, "met", nil, "Checked by hand.")
+	if err != nil || row.State != "met" || row.MarkedBy.String != a.ID {
+		t.Fatalf("%+v %v", row, err)
+	}
+	ev, _ := d.RQ.ListCriterionEvidence(bg, f.T1.ID)
+	if len(ev) != 1 || ev[0].Kind != "note" || ev[0].Target != "Checked by hand." {
+		t.Fatalf("%+v", ev)
+	}
+	if p := lastPayload(t, c); p["state"] != "met" || p["note"] != "Checked by hand." {
+		t.Fatal(p)
+	}
+	// Blank is still nothing.
+	setBody(t, c, f.Owner.ID, f.T1.ID, "## Acceptance criteria\n\n- AC-1: One\n- Two")
+	_, err = c.SetCriterion(bg, a.ID, f.T1.ID, 2, "met", nil, "   ")
+	fieldErr(t, err, "evidence", "Add evidence: a test, a commit, a review or a note.")
+}

@@ -252,8 +252,8 @@ func checkEvidence(ctx context.Context, q *gen.Queries, t gen.Ticket, in []Evide
 
 // SetCriterion changes the state of criterion number of a ticket and adds
 // evidence, with one criterion.updated event; the ticket's version and
-// updated_at stay. met needs at least one piece of evidence and records by
-// as who marked it (kept when it was met already); open is for the owner or
+// updated_at stay. met needs at least one piece of evidence (a note counts)
+// and records by as who marked it (kept when it was met already); open is for the owner or
 // the actor that marked it and takes no evidence ("Evidence is for met.");
 // waived is for the owner acting directly (ownerDirect), with a note. The
 // state and who asks are checked before the evidence. A note on
@@ -286,7 +286,8 @@ func (c *Core) SetCriterion(ctx context.Context, by, ticketID string, number int
 		marked := row.MarkedBy
 		switch state {
 		case CriterionMet:
-			if len(evidence) == 0 && row.State != CriterionMet {
+			// A note is evidence too (stored as note evidence below).
+			if len(evidence) == 0 && note == "" && row.State != CriterionMet {
 				return invalid("evidence", msgNeedEvidence)
 			}
 			if row.State != CriterionMet {

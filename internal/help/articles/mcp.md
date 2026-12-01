@@ -47,7 +47,7 @@ While it runs, `vaquero mcp` is the agent's [session](/help/agents-and-claims#ag
 | `create_ticket` | `project`, `title`, and optionally `body`, `status`, `priority`, `assignee`, `milestone`, `parent`, `tags`, `tier`, `model` |
 | `update_ticket` | `key` and any fields to change (`tier` and `model` among them), plus `add_tags`, `remove_tags` and `version` |
 | `move_ticket` | `key`, `status`; a move to review or done with [acceptance criteria](/help/criteria) open answers with a `warning` |
-| `update_criterion` | Mark an [acceptance criterion](/help/criteria) `met` with `evidence` (each a `kind`, `test`, `commit`, `review` or `note`, and a `target`), or reopen one you marked (`open`): `ticket`, `criterion` (`AC-3`), `state`, optionally `note`. Waiving is the owner's. Answers with the criterion, its evidence checked against main |
+| `update_criterion` | Mark an [acceptance criterion](/help/criteria) `met` with `evidence` or a `note` (each a `kind`, `test`, `commit`, `review` or `note`, and a `target`), or reopen one you marked (`open`): `ticket`, `criterion` (`AC-3`), `state`, optionally `note`. Waiving is the owner's. Answers with the criterion, its evidence checked against main |
 | `create_comment` | `key`, `body` |
 | `log_work` | Append an entry to a ticket's [work log](/help/agents-and-claims#the-work-log): `key`, `body` (Markdown, 1 to 4,000 characters). Entries can't be edited or deleted |
 | `list_work_log` | A ticket's work log, newest first: `key`, optionally `limit` (up to 200, default 50) |

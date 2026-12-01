@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/stazelabs/vaquero/internal/api"
 	"github.com/stazelabs/vaquero/internal/core"
@@ -72,7 +74,7 @@ func needsGit(items []api.EvidenceItem) bool {
 }
 
 // evidenceChecks fills each item's Checked and Check: a test when its file
-// on main contains its name (plain text, any language), a commit when it is
+// on main has its name as a whole word (hasIdentifier, any language), a commit when it is
 // on main, a review when its decision was answered Approve, a note always.
 // Tests and commits are unchecked "No repository set." without a repo path
 // and "Not on main yet." otherwise; their answers are kept in d.Criteria
@@ -186,7 +188,7 @@ func gitCheck(ctx context.Context, d Deps, p gen.Project, repo *gitread.Repo, he
 			return trouble(err)
 		case f.TooLarge:
 			return checkTooLarge, true
-		case !strings.Contains(f.Text, name):
+		case !hasIdentifier(f.Text, name):
 			return checkNotOnMain, true
 		}
 		return "", true
@@ -203,4 +205,29 @@ func gitCheck(ctx context.Context, d Deps, p gen.Project, repo *gitread.Repo, he
 		return "", true
 	}
 	return "", true
+}
+
+// hasIdentifier reports whether text has name followed by a character
+// that can't continue an identifier, or by the end: TestA is in
+// "func TestA(" and not in "func TestAB(". What comes before isn't
+// looked at, so a method or a quoted name still counts.
+func hasIdentifier(text, name string) bool {
+	if name == "" {
+		return false
+	}
+	for i := 0; ; {
+		j := strings.Index(text[i:], name)
+		if j < 0 {
+			return false
+		}
+		end := i + j + len(name)
+		if end == len(text) {
+			return true
+		}
+		r, _ := utf8.DecodeRuneInString(text[end:])
+		if r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			return true
+		}
+		i += j + 1
+	}
 }
