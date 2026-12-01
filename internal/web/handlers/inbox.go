@@ -211,13 +211,14 @@ type cardData struct {
 	actors   map[string]gen.Actor // id → actor
 	tickets  map[string][]templates.TicketRef
 	steps    map[string][]core.StepTicket // decision id → the step's view of its tickets
+	criteria map[string][]string          // merge approval id → its run's open criteria lines
 }
 
 // readCardData reads the projects, people and tickets decs name, and the
 // step's view of those tickets (VAQ-222), in four queries however many.
 func readCardData(ctx context.Context, d Deps, decs []gen.Decision) (cardData, error) {
 	cd := cardData{projects: map[string]string{}, workflow: map[string]bool{}, actors: map[string]gen.Actor{},
-		tickets: map[string][]templates.TicketRef{}, steps: map[string][]core.StepTicket{}}
+		tickets: map[string][]templates.TicketRef{}, steps: map[string][]core.StepTicket{}, criteria: map[string][]string{}}
 	if len(decs) == 0 {
 		return cd, nil
 	}
@@ -256,7 +257,42 @@ func readCardData(ctx context.Context, d Deps, decs []gen.Decision) (cardData, e
 	for _, k := range ks {
 		cd.tickets[k.DecisionID] = append(cd.tickets[k.DecisionID], templates.TicketRef{Key: ticketKeyOf(k.ProjectKey, k.Number), Title: k.Title})
 	}
+	if cd.criteria, err = mergeCriteria(ctx, d, decs); err != nil {
+		return cd, err
+	}
 	return cd, nil
+}
+
+// isMergeAsk is whether dec is a merge approval naming its run.
+func isMergeAsk(dec gen.Decision) bool {
+	return dec.Kind == core.DecisionApproval && dec.Subject == "merge" && dec.RunID.Valid && dec.RunID.String != ""
+}
+
+// mergeCriteria is each merge approval's lines for its run's tickets with
+// criteria open (VAQ-331), "VAQ-12: 2 of 5 acceptance criteria aren't
+// met.", in the run's order: one read for all of decs, none when no merge
+// approval is among them.
+func mergeCriteria(ctx context.Context, d Deps, decs []gen.Decision) (map[string][]string, error) {
+	out := map[string][]string{}
+	var ids []string
+	for _, dec := range decs {
+		if isMergeAsk(dec) {
+			ids = append(ids, dec.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := d.R.ListDecisionRunCriteria(ctx, distinct(ids))
+	if err != nil {
+		return nil, fmt.Errorf("merge criteria: %w", err)
+	}
+	for _, r := range rows {
+		if r.MetOrWaived < r.Total {
+			out[r.DecisionID] = append(out[r.DecisionID], ticketKeyOf(r.ProjectKey, r.Number)+": "+openCriteriaWarning(r.Total-r.MetOrWaived, r.Total))
+		}
+	}
+	return out, nil
 }
 
 // decisionCards is each of decs as a card, in order, read in a fixed
@@ -366,8 +402,9 @@ func buildCard(dec gen.Decision, asked []api.DecisionAsked, cd cardData, back st
 			}
 		}
 	}
-	if dec.Kind == core.DecisionApproval && dec.Subject == "merge" && dec.RunID.Valid && dec.RunID.String != "" {
+	if isMergeAsk(dec) {
 		c.RunLine, c.RunHref = dec.RunID.String, "/p/"+key+"/runs/"+dec.RunID.String
+		c.Criteria = cd.criteria[dec.ID]
 		if dec.Head != "" {
 			c.RunLine += " · at " + dec.Head[:min(7, len(dec.Head))]
 		}

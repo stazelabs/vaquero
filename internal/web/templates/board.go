@@ -194,7 +194,22 @@ func rowFor(onPaper bool) string {
 
 // hasCardMeta reports whether a board card has anything for its meta line.
 func hasCardMeta(k board.Card) bool {
-	return k.Ready || k.Priority > 0 || k.Tier != "" || k.Run != "" || len(k.Tags) > 0 || k.When != "" || k.ClaimedBy != "" || showAssignee(k)
+	return k.Ready || k.Priority > 0 || k.Tier != "" || k.Run != "" || len(k.Tags) > 0 || k.When != "" || k.ClaimedBy != "" || showAssignee(k) || k.Criteria != nil
+}
+
+// criteriaShort is a card's criteria count as shown: "3/5".
+func criteriaShort(c *board.CriteriaCount) string {
+	return strconv.FormatInt(c.Done, 10) + "/" + strconv.FormatInt(c.Total, 10)
+}
+
+// criteriaMetLabel is a card's criteria count in words: "3 of 5
+// acceptance criteria met", "0 of 1 acceptance criterion met".
+func criteriaMetLabel(c *board.CriteriaCount) string {
+	noun := "acceptance criteria"
+	if c.Total == 1 {
+		noun = "acceptance criterion"
+	}
+	return strconv.FormatInt(c.Done, 10) + " of " + strconv.FormatInt(c.Total, 10) + " " + noun + " met"
 }
 
 // priorityMarkClass is a row's priority slot: always as wide as a glyph,

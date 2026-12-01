@@ -269,6 +269,9 @@ type RunView struct {
 	Head      RunHeadView
 	Commits   RunCommitsView
 	Tickets   []RunTicketRow
+	// Criteria are the lines for the run's tickets with acceptance
+	// criteria open, as the merge approval's card shows them (VAQ-331).
+	Criteria  []string
 	Cards     []DecisionCardView
 	Approvals []RunApproval
 	Work      []RunWorkGroup
@@ -374,6 +377,7 @@ templ runTickets(v RunView) {
 					</li>
 				}
 			</ul>
+			@CriteriaLines(v.Criteria)
 		}
 	</section>
 }

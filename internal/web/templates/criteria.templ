@@ -1,0 +1,238 @@
+package templates
+
+import (
+	"strconv"
+	"strings"
+)
+
+// CriteriaView is the ticket page's acceptance criteria (VAQ-331), under
+// the description: each criterion with its state, its evidence and the
+// owner's controls. Items is empty for a ticket with none: the part is
+// then drawn empty, so a save that adds criteria has a place to fill.
+type CriteriaView struct {
+	Key   string // the ticket's
+	Items []CriterionRow
+	// Done counts the met or waived ones.
+	Done int
+	// Load asks for the part again once the page has loaded: some
+	// evidence is a test or a commit, checked against main, which the
+	// page itself never reads (its check reads "Checking…").
+	Load bool
+}
+
+// CriterionRow is one criterion: Lines is its text, one line, or a
+// Given/When/Then one's lines.
+type CriterionRow struct {
+	Number   int64
+	Key      string // "AC-3"
+	State    string // open, met or waived
+	Lines    []string
+	Evidence []EvidenceRow
+}
+
+// EvidenceRow is one piece of a criterion's evidence: Check says why it
+// isn't checked ("Not on main yet.", "Checking…").
+type EvidenceRow struct {
+	Kind, Target, By, Ago string
+	Checked               bool
+	Check                 string
+}
+
+// CriteriaChecking is an unchecked test's or commit's check while the
+// page waits for its part to be read again.
+const CriteriaChecking = "Checking…"
+
+// CriteriaSection is #criteria, the ticket page's acceptance criteria. It
+// is a live part with criteria (data-live, GET /t/{ticket}/criteria, which
+// checks the evidence), asked for on load when the page left a check to
+// it; oob draws it as an out-of-band swap, beside a description save's
+// answer. Mark met and Waive open small forms (data-menu: one at a time,
+// Escape closes, and a live refresh waits while one is open); every form
+// posts POST /t/{ticket}/criteria/{n} and comes back to the page.
+templ CriteriaSection(v CriteriaView, oob bool) {
+	<div
+		id="criteria"
+		data-criteria
+		if oob {
+			hx-swap-oob="true"
+		}
+		if len(v.Items) > 0 {
+			data-live
+			hx-get={ "/t/" + v.Key + "/criteria" }
+			hx-trigger={ criteriaTrigger(v.Load) }
+			hx-swap="outerHTML"
+			hx-disinherit="*"
+		}
+		class="mt-6 empty:hidden"
+	>
+		if len(v.Items) > 0 {
+			<h3 class="flex items-center gap-1.5 text-sm font-semibold text-ink">
+				@Icon("criterion")
+				Acceptance criteria
+				<span data-criteria-count class="font-normal text-muted">{ strconv.Itoa(v.Done) } of { strconv.Itoa(len(v.Items)) } met</span>
+			</h3>
+			<ul class="mt-1 border-t border-line">
+				for _, c := range v.Items {
+					@criterionRow(v.Key, c)
+				}
+			</ul>
+		}
+	</div>
+}
+
+templ criterionRow(key string, c CriterionRow) {
+	<li data-criterion={ c.Key } data-state={ c.State } class="border-b border-line py-2 text-sm">
+		<div class="flex min-w-0 items-start gap-2">
+			<span class="shrink-0 pt-px font-mono text-xs text-muted">{ c.Key }</span>
+			<div data-criterion-text class="min-w-0 flex-1 wrap-anywhere text-ink">
+				for i, l := range c.Lines {
+					if i == 0 {
+						<p>{ l }</p>
+					} else {
+						<p class="pl-3 text-ink/80">{ l }</p>
+					}
+				}
+			</div>
+			<span data-criterion-state class={ criterionStateClass(c.State) }>{ criterionStateLabel(c.State) }</span>
+		</div>
+		if len(c.Evidence) > 0 {
+			<ul data-evidence-list class="mt-1 space-y-0.5 pl-12">
+				for _, ev := range c.Evidence {
+					<li data-evidence={ ev.Kind } class="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-xs text-muted">
+						<span class="font-medium text-ink/80">{ evidenceLabel(ev.Kind) }</span>
+						<span class={ evidenceTargetClass(ev.Kind) }>{ ev.Target }</span>
+						<span>{ ev.By } · { ev.Ago }</span>
+						if ev.Checked {
+							<span data-check class="inline-flex items-center gap-0.5 text-accent">
+								@IconClass("checked", "h-3 w-3 shrink-0")
+								Checked
+							</span>
+						} else {
+							<span data-check>{ ev.Check }</span>
+						}
+					</li>
+				}
+			</ul>
+		}
+		<div class="mt-1 flex flex-wrap items-start gap-x-4 gap-y-1 pl-12">
+			if c.State != "met" {
+				<details data-menu={ "met-" + c.Key } class="group min-w-0">
+					<summary class={ criterionControl }>Mark met</summary>
+					<form method="post" action={ templ.SafeURL(criterionPath(key, c.Number)) } class="mt-2 flex flex-wrap items-center gap-2">
+						<input type="hidden" name="state" value="met"/>
+						<label for={ "crit-" + c.Key + "-kind" } class="sr-only">Evidence</label>
+						<select id={ "crit-" + c.Key + "-kind" } name="kind" class={ fieldClass + " w-auto" }>
+							<option value="test">Test</option>
+							<option value="commit">Commit</option>
+							<option value="review">Review</option>
+							<option value="note">Note</option>
+						</select>
+						<label for={ "crit-" + c.Key + "-target" } class="sr-only">What shows it</label>
+						<input id={ "crit-" + c.Key + "-target" } type="text" name="target" maxlength="2000" autocomplete="off" data-menu-focus placeholder="path:TestName, a commit, a decision or a note" class={ fieldClass + " min-w-48 flex-1" }/>
+						<button type="submit" class={ btnSecondary }>Save</button>
+					</form>
+				</details>
+			}
+			if c.State != "open" {
+				<form method="post" action={ templ.SafeURL(criterionPath(key, c.Number)) }>
+					<input type="hidden" name="state" value="open"/>
+					<button type="submit" class={ criterionControl }>Reopen</button>
+				</form>
+			}
+			if c.State != "waived" {
+				<details data-menu={ "waive-" + c.Key } class="group min-w-0">
+					<summary class={ criterionControl }>Waive</summary>
+					<form method="post" action={ templ.SafeURL(criterionPath(key, c.Number)) } class="mt-2 flex flex-wrap items-center gap-2">
+						<input type="hidden" name="state" value="waived"/>
+						<label for={ "crit-" + c.Key + "-note" } class="sr-only">Why it isn't needed</label>
+						<input id={ "crit-" + c.Key + "-note" } type="text" name="note" maxlength="2000" autocomplete="off" data-menu-focus placeholder="Why it isn't needed" class={ fieldClass + " min-w-48 flex-1" }/>
+						<button type="submit" class={ btnSecondary }>Waive</button>
+					</form>
+				</details>
+			}
+		</div>
+	</li>
+}
+
+// criterionControl is a criterion's small control: Mark met, Reopen, Waive.
+const criterionControl = "cursor-pointer list-none rounded-sm text-xs text-accent hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 [&::-webkit-details-marker]:hidden"
+
+// criteriaTrigger is the live part's hx-trigger: on load too when the
+// page left checks to it.
+func criteriaTrigger(load bool) string {
+	if load {
+		return "load, vq:change"
+	}
+	return "vq:change"
+}
+
+// criterionPath is a criterion's form route.
+func criterionPath(key string, n int64) string {
+	return "/t/" + key + "/criteria/" + strconv.FormatInt(n, 10)
+}
+
+// criterionStateLabel is a state as shown: "Open", "Met", "Waived".
+func criterionStateLabel(s string) string {
+	switch s {
+	case "met":
+		return "Met"
+	case "waived":
+		return "Waived"
+	}
+	return "Open"
+}
+
+// criterionStateClass tints a state's chip: met in the accent (met isn't
+// done, so never ok), waived muted, open in ink.
+func criterionStateClass(s string) string {
+	base := "shrink-0 rounded-sm border px-1 text-xs "
+	switch s {
+	case "met":
+		return base + "border-accent text-accent"
+	case "waived":
+		return base + "border-line text-muted"
+	}
+	return base + "border-line text-ink/80"
+}
+
+// evidenceLabel is a piece of evidence's kind as shown.
+func evidenceLabel(kind string) string {
+	switch kind {
+	case "test":
+		return "Test"
+	case "commit":
+		return "Commit"
+	case "review":
+		return "Review"
+	}
+	return "Note"
+}
+
+// evidenceTargetClass sets a test's or commit's name in mono.
+func evidenceTargetClass(kind string) string {
+	if kind == "test" || kind == "commit" || kind == "review" {
+		return "min-w-0 wrap-anywhere font-mono text-ink"
+	}
+	return "min-w-0 wrap-anywhere text-ink"
+}
+
+// CriteriaLines are a merge approval's or a run's lines for its tickets
+// with criteria open, "VAQ-12: 2 of 5 acceptance criteria aren't met.",
+// each key linking its ticket.
+templ CriteriaLines(lines []string) {
+	if len(lines) > 0 {
+		<ul data-run-criteria class="mt-1 space-y-0.5 text-xs text-warn">
+			for _, l := range lines {
+				@criteriaLine(l)
+			}
+		</ul>
+	}
+}
+
+templ criteriaLine(l string) {
+	if key, rest, ok := strings.Cut(l, ": "); ok {
+		<li class="wrap-anywhere"><a href={ templ.SafeURL("/t/" + key) } class="font-mono hover:underline">{ key }</a>: { rest }</li>
+	} else {
+		<li class="wrap-anywhere">{ l }</li>
+	}
+}

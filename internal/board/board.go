@@ -80,7 +80,14 @@ type Card struct {
 	// Spanning marks a card of a list across projects (AB-R7): its row
 	// shows the full key.
 	Spanning bool
+	// Criteria counts the ticket's acceptance criteria (VAQ-331), nil for
+	// a ticket with none.
+	Criteria *CriteriaCount
 }
+
+// CriteriaCount is a card's acceptance criteria: how many are met or
+// waived (Done) of how many (Total), removed ones left out.
+type CriteriaCount struct{ Done, Total int64 }
 
 // Column is one status and its cards, top to bottom.
 type Column struct {
@@ -119,6 +126,9 @@ func Load(ctx context.Context, q *gen.Queries, files readiness.Files, p gen.Proj
 	if err != nil {
 		return Board{}, err
 	}
+	if err := criteriaCounts(ctx, q, cols); err != nil {
+		return Board{}, err
+	}
 	b := Board{Project: p, Filter: f, Tags: tags}
 	for _, c := range cols {
 		if isRail(c.Status.Category) {
@@ -150,7 +160,14 @@ func Load(ctx context.Context, q *gen.Queries, files readiness.Files, p gen.Proj
 // LoadList is every status column with every matching card: nothing folded
 // or hidden by age; and, as Board.Tags, every tag on the project's tickets.
 func LoadList(ctx context.Context, q *gen.Queries, files readiness.Files, p gen.Project, owner gen.Actor, f Filter) ([]Column, []string, error) {
-	return columns(ctx, q, files, p, owner, f, time.Time{})
+	cols, tags, err := columns(ctx, q, files, p, owner, f, time.Time{})
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := criteriaCounts(ctx, q, cols); err != nil {
+		return nil, nil, err
+	}
+	return cols, tags, nil
 }
 
 // columns groups the filtered tickets by status, keeping only the filter's
@@ -262,6 +279,44 @@ func columns(ctx context.Context, q *gen.Queries, files readiness.Files, p gen.P
 		}
 	}
 	return cols, names, nil
+}
+
+// criteriaCounts gives every card in cols its criteria count, in one
+// read (Focus's rows don't show it, so LoadFocus doesn't read it).
+func criteriaCounts(ctx context.Context, q *gen.Queries, cols []Column) error {
+	var cards []*Card
+	for i := range cols {
+		for j := range cols[i].Cards {
+			cards = append(cards, &cols[i].Cards[j])
+		}
+	}
+	return countCriteria(ctx, q, cards)
+}
+
+// countCriteria gives each of cards its criteria count, in one read.
+func countCriteria(ctx context.Context, q *gen.Queries, cards []*Card) error {
+	at := map[string]*Card{}
+	for _, k := range cards {
+		at[k.ID] = k
+	}
+	if len(at) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(at))
+	for id := range at {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	rows, err := q.CriteriaCounts(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		if k := at[r.TicketID]; k != nil && r.Total > 0 {
+			k.Criteria = &CriteriaCount{Done: r.MetOrWaived, Total: r.Total}
+		}
+	}
+	return nil
 }
 
 // cardAt is a card's place in the columns.

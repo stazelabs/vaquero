@@ -285,6 +285,39 @@ func TestWorkRenders(t *testing.T) {
 	}
 }
 
+// Criteria are tracked items: prompts write plain items Vaquero numbers,
+// and the work prompt marks each met with evidence before review, never
+// waiving.
+func TestPromptsWritePlainCriteria(t *testing.T) {
+	for _, name := range []string{"work", "triage", "plan", "audit"} {
+		p, ok := Get(name)
+		if !ok {
+			t.Fatalf("no %s prompt", name)
+		}
+		for _, bad := range []string{"task list", "- [ ]"} {
+			if strings.Contains(strings.ToLower(p.Body), bad) {
+				t.Errorf("%s says %q", name, bad)
+			}
+		}
+	}
+	for _, name := range []string{"triage", "plan"} {
+		p, _ := Get(name)
+		if !strings.Contains(p.Body, "AC-1, AC-2") || !strings.Contains(p.Body, "plain items") {
+			t.Errorf("%s doesn't say plain items are numbered AC-1, AC-2", name)
+		}
+	}
+	work, _ := Get("work")
+	for _, want := range []string{"`list_criteria`", "`update_criterion`", "path:Name", "never waive"} {
+		if !strings.Contains(work.Body, want) {
+			t.Errorf("work lacks %q", want)
+		}
+	}
+	audit, _ := Get("audit")
+	if !strings.Contains(audit.Body, "plain items") {
+		t.Error("audit's template doesn't ask for plain items")
+	}
+}
+
 // Review focus 7: the work prompt's safety lines. It resumes from and
 // writes to the work log, asks through decisions and waits for answers,
 // checks sessions before taking a branch, merges only with --no-ff after

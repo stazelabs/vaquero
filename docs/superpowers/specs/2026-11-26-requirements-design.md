@@ -1,5 +1,25 @@
 # Structured requirements design (VAQ-2)
 
+## Revision (owner, 2026-12-01): two runs, criteria first
+
+Re-checked against the direction reset (`2026-11-26-direction-reset.md`). It still fits: requirements are working documents, so they live in Vaquero ("documents by lifetime"); markers change the text only on a description save, so the one simple rule's approvals go stale only when the words change. What changed:
+
+- **Built in two runs** (owner). Run AF builds acceptance criteria tracked on every ticket and the view from a spec (VAQ-151), which answer problem 1 on their own. A later run builds the `requirement` kind, `implements` links, the owner's acceptance and the Requirements view (problem 2), on its own ticket.
+- **Run AF leaves out:** `tickets.kind`, `--kind`, `?kind=`, `implements`, "Ready to accept", the requirement status rules and messages, `vaquero requirements` and `/p/{key}/requirements`. Everything in *Criteria* below is in, for every ticket (a task, an epic), with nothing gated on a kind.
+- **Factory is gone** (VAQ-154 was cancelled for the live view): drop "N done with open criteria" and every Factory line.
+- **The Requirements view's place** (a seventh project tab, or a kind filter on List) is the later run's question.
+- **The view from a spec (VAQ-151), in run AF.** References to repo files already carry an anchor (a heading id, lower-case-with-hyphens, as goldmark's auto heading ids make them). On the file view of a Markdown file (`/p/{key}/files/*`, at main only, not at a revision), a panel "Tickets" shows, when any ticket in the project references the file: first the tickets referencing the whole file (no anchor), then each heading of the file in order with the tickets referencing its anchor. Each ticket row: key, title, status, and its criteria count ("3/5") when it has criteria. A heading with no ticket shows "No ticket" in muted text, not as a warning (Intent, Non-goals and the like are never built). A reference whose anchor matches no heading is listed last under "Headings not in this file" so a renamed heading is visible. Reads are batched (one query for the file's references in the project, one for their tickets' criteria counts); the headings come from the same parse that renders the page. No new table, route or API.
+
+- **The prompts use criteria** (owner). `work`: before moving a ticket to review, mark each criterion met with evidence (a test or a commit), or say in the work log why one is still open. `triage` and `plan`: write plain items under "Acceptance criteria", no checkboxes. Prompt tests change with them.
+- **Run tickets' open criteria show on the merge approval card and the run page** (owner), since Vaquero itself moves run tickets to review and done and that move's warning reaches no one: one line per ticket with open criteria, "VAQ-12: 2 of 5 acceptance criteria aren't met." Never blocks.
+- **Events (controller's call):** a description save is one `ticket.updated`; criteria added, removed and reset to open ride in its payload (`criteria: {added, removed, reset}` numbers). There is no `criterion.removed` event. A state change through `update_criterion` is one `criterion.updated`.
+- **Review evidence (controller's call):** its target is a decision id in the ticket's project (a plan, merge or release approval); it is checked when that decision was answered Approve.
+- **Version (controller's call):** a criterion's state change does not raise the ticket's `version` or `updated_at` (an agent's evidence never stales the owner's open draft); criteria carry their own `updated_at`. Criterion state is outside what an approval pins; only the text with its markers is.
+- **Waiving (controller's call):** only the owner acting directly, as with other owner-only acts; an agent wanting a waiver asks a decision. MCP `update_criterion` accepts `met` and `open` only.
+- **As shipped (run AF):** `criterion_evidence` has the columns `added_by` and `added_at`, not `by` and `at`. `list_criteria` was added for agents (a ticket's criteria with evidence checked). A note alone marks a criterion met.
+
+The rest of this document is the original design; where it disagrees with this section, this section wins.
+
 Owner brainstorm, 2026-11-26. Builds on the agent workflow design (`2026-11-25-agent-workflow-design.md`, Decision 1: requirements live in tickets, with an "Acceptance criteria" list), references (Part 2), and feeds VAQ-151 (the view from a spec), Factory (VAQ-154) and the new-project intake (VAQ-118's notes). Test management, built on this, is its own ticket.
 
 ## Intent

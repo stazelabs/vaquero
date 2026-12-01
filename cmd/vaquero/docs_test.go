@@ -63,6 +63,7 @@ func TestCLISubcommandsDocumented(t *testing.T) {
 		{"cli_cmds.go", "cmdServer", "server"},
 		{"cli_statuses.go", "cmdStatus", "status"},
 		{"cli_milestones.go", "cmdMilestone", "milestone"},
+		{"cli_criteria.go", "cmdCriterion", "criterion"},
 	} {
 		src := sourceOf(t, c.file)
 		i := strings.Index(src, "\nfunc "+c.fn+"(")

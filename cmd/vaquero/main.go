@@ -141,6 +141,8 @@ tickets:
   comment      new: add a comment to a ticket
   plan         show or save a ticket's plan
   ref          new or delete a ticket's references
+  criteria     list a ticket's acceptance criteria, their evidence checked
+  criterion    met, reopen or waive an acceptance criterion
   file         print a file from a project's repository
   commits      list the commits on main that name a ticket
   attachment   new, list, delete or move attachments

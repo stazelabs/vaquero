@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -59,7 +60,15 @@ func FileView(d Deps) http.HandlerFunc {
 		v.Size, v.TooLarge, v.Binary, v.Markdown = units.SizeWords(file.Size), file.TooLarge, file.Binary, file.Markdown
 		if file.Text != nil {
 			if file.Markdown {
-				v.Body = markdown.RenderDoc(*file.Text, markdown.AtRevision(at))
+				var heads []markdown.Heading
+				v.Body, heads = markdown.RenderDocHeadings(*file.Text, markdown.AtRevision(at))
+				if at == "" {
+					var err error
+					if v.Spec, err = specPanel(r.Context(), d, p, name, heads); err != nil {
+						serverError(w, r, d, err)
+						return
+					}
+				}
 			} else {
 				v.Text = *file.Text
 			}
@@ -333,4 +342,46 @@ func branchCount(ctx context.Context, d Deps, repo *gitread.Repo, branch, tip, h
 		cc.mu.Unlock()
 	}
 	return len(cs), nil
+}
+
+// specPanel is the file's Tickets panel (VAQ-151): the project's tickets
+// that reference it, by the heading each names, from two reads (the
+// references, the criteria counts). Nil when none does.
+func specPanel(ctx context.Context, d Deps, p gen.Project, path string, heads []markdown.Heading) (*templates.SpecPanel, error) {
+	rows, err := d.R.ListRefsToFile(ctx, gen.ListRefsToFileParams{ProjectID: p.ID, Target: path})
+	if err != nil {
+		return nil, fmt.Errorf("refs to file: %w", err)
+	}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	ids := make([]string, 0, len(rows))
+	for _, r := range rows {
+		ids = append(ids, r.TicketID)
+	}
+	counts, err := criteriaCounts(ctx, d, ids)
+	if err != nil {
+		return nil, err
+	}
+	sp := &templates.SpecPanel{}
+	byAnchor := map[string][]templates.SpecTicket{}
+	for _, r := range rows {
+		t := templates.SpecTicket{Key: ticketKey(p, r.Number), Title: r.Title, Status: r.StatusName, Category: r.StatusCategory, Criteria: counts[r.TicketID]}
+		if r.Anchor == "" {
+			sp.Whole = append(sp.Whole, t)
+		} else {
+			byAnchor[r.Anchor] = append(byAnchor[r.Anchor], t)
+		}
+	}
+	for _, h := range heads {
+		sp.Sections = append(sp.Sections, templates.SpecSection{Heading: h, Tickets: byAnchor[h.Anchor]})
+		delete(byAnchor, h.Anchor)
+	}
+	for _, r := range rows {
+		if ts, ok := byAnchor[r.Anchor]; ok && r.Anchor != "" {
+			sp.Stray = append(sp.Stray, ts...)
+			delete(byAnchor, r.Anchor)
+		}
+	}
+	return sp, nil
 }

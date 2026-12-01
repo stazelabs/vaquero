@@ -122,8 +122,21 @@ func AtRevision(rev string) DocOption { return func(o *docOptions) { o.at = rev 
 // RenderDoc turns a repository document into safe HTML with heading ids
 // (doc-acceptance-criteria). Blank input renders as "".
 func RenderDoc(src string, opts ...DocOption) template.HTML {
+	h, _ := RenderDocHeadings(src, opts...)
+	return h
+}
+
+// Heading is a document heading: its level, its text and the anchor a
+// reference names for it (the id without the doc- prefix).
+type Heading struct {
+	Level        int
+	Text, Anchor string
+}
+
+// RenderDocHeadings is RenderDoc and the document's headings in order.
+func RenderDocHeadings(src string, opts ...DocOption) (template.HTML, []Heading) {
 	if strings.TrimSpace(src) == "" {
-		return ""
+		return "", nil
 	}
 	var o docOptions
 	for _, f := range opts {
@@ -133,6 +146,15 @@ func RenderDoc(src string, opts ...DocOption) template.HTML {
 	ctx := parser.NewContext(parser.WithIDs(&docIDs{seen: map[string]bool{}}))
 	source := []byte(src)
 	doc := docMD.Parser().Parse(text.NewReader(source), parser.WithContext(ctx))
+	var heads []Heading
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if h, ok := n.(*ast.Heading); ok && entering {
+			id, _ := h.AttributeString("id")
+			b, _ := id.([]byte)
+			heads = append(heads, Heading{Level: h.Level, Text: headingText(h, source), Anchor: strings.TrimPrefix(string(b), "doc-")})
+		}
+		return ast.WalkContinue, nil
+	})
 	if o.at != "" {
 		_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 			if !entering {
@@ -148,9 +170,24 @@ func RenderDoc(src string, opts ...DocOption) template.HTML {
 		})
 	}
 	if err := docMD.Renderer().Render(&b, source, doc); err != nil {
-		return template.HTML(template.HTMLEscapeString(src))
+		return template.HTML(template.HTMLEscapeString(src)), nil
 	}
-	return template.HTML(docPolicy.SanitizeBytes(b.Bytes())) //nolint:gosec // sanitized above
+	return template.HTML(docPolicy.SanitizeBytes(b.Bytes())), heads //nolint:gosec // sanitized above
+}
+
+// headingText is a heading's plain text, markup dropped.
+func headingText(h *ast.Heading, src []byte) string {
+	var b strings.Builder
+	_ = ast.Walk(h, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if t, ok := n.(*ast.Text); ok && entering {
+			b.Write(t.Segment.Value(src))
+			if t.SoftLineBreak() {
+				b.WriteByte(' ')
+			}
+		}
+		return ast.WalkContinue, nil
+	})
+	return strings.TrimSpace(b.String())
 }
 
 // atRevision is dest with at=rev added to its query when dest is a

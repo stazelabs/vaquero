@@ -50,6 +50,17 @@ func TestEveryEventKindHasWording(t *testing.T) {
 	}
 }
 
+func TestCriterionWording(t *testing.T) {
+	for want, state := range map[string]string{
+		"marked VAQ-12 AC-3 met": "met", "waived VAQ-12 AC-3": "waived", "reopened VAQ-12 AC-3": "open",
+	} {
+		e := EventView{Kind: core.EvCriterionUpdated, TicketKey: "VAQ-12", Payload: map[string]any{"number": float64(3), "state": state}}
+		if got := EventSentence(e); got != want {
+			t.Errorf("%s: %q, want %q", state, got, want)
+		}
+	}
+}
+
 func TestSessionWording(t *testing.T) {
 	for want, e := range map[string]EventView{
 		"started session claude-2 on main": {Kind: core.EvSessionStarted, Payload: map[string]any{"name": "claude-2", "branch": "main"}},

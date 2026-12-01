@@ -196,6 +196,7 @@ templ openCard(c DecisionCardView) {
 				<a href={ templ.SafeURL(c.RunHref) } class="font-mono text-accent hover:underline">{ c.RunLine }</a>
 			</p>
 		}
+		@CriteriaLines(c.Criteria)
 		if c.PlanKey != "" {
 			<details data-show-plan data-keep={ "plan-" + c.ID } class="mt-1" hx-get={ "/t/" + c.PlanKey + "/plan" } hx-trigger="toggle once" hx-target="find [data-plan]" hx-swap="innerHTML">
 				<summary class="cursor-pointer text-xs text-accent hover:underline">Show plan</summary>

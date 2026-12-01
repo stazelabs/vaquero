@@ -74,14 +74,9 @@ func ticketClaim(r *http.Request, d Deps, t gen.Ticket) (claimant, expires, warn
 	return core.ActorName(a), t.ClaimExpiresAt.String, claimWarning(r, d, a.ID, core.ActorName(a), t.ClaimExpiresAt.String), nil
 }
 
-// writeTicketView answers a write with t: the short answer when summary,
-// else the whole ticket.
-func writeTicketView(w http.ResponseWriter, r *http.Request, d Deps, t gen.Ticket, p gen.Project, status int, summary bool) {
-	writeTicketViewWarning(w, r, d, t, p, status, summary, "")
-}
-
-// writeTicketViewWarning is writeTicketView with another warning (more,
-// "" for none) after the claim's, joined with a space.
+// writeTicketViewWarning answers a write with t: the short answer when
+// summary, else the whole ticket, with another warning (more, "" for
+// none) after the claim's, joined with a space.
 func writeTicketViewWarning(w http.ResponseWriter, r *http.Request, d Deps, t gen.Ticket, p gen.Project, status int, summary bool, more string) {
 	join := func(a, b string) string { return strings.TrimSpace(a + " " + b) }
 	if !summary {

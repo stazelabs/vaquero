@@ -410,6 +410,8 @@ func (c *Core) DeleteProject(ctx context.Context, by, projectID, confirm string)
 			{"ticket tags", q.DeleteProjectTicketTags},
 			{"comments", q.DeleteProjectComments},
 			{"work log", q.DeleteProjectWorkLog},
+			{"criterion evidence", q.DeleteProjectCriterionEvidence},
+			{"criteria", q.DeleteProjectCriteria},
 			{"attachments", q.DeleteProjectAttachments},
 			{"pending attachments", q.DeleteProjectPendingAttachments},
 			{"links", q.DeleteProjectLinks},

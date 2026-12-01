@@ -64,7 +64,7 @@ Draft the rest of the plan meanwhile, marking what waits on each question. When 
 
 ## 4. Write acceptance criteria if it has none
 
-A ticket's description is its requirement. When it has no acceptance criteria, draft them: a short list of checkable outcomes, from the ticket, its comments and decisions. Add them to the description with `update_ticket`, keeping the rest of the text as it is, and pass the version you read so a change made meanwhile isn't overwritten.
+A ticket's description is its requirement. When it has no acceptance criteria, draft them: a short list of checkable outcomes, from the ticket, its comments and decisions. Add them under an "## Acceptance criteria" heading as plain items, one bullet each and no checkboxes; Vaquero numbers them AC-1, AC-2 and so on when the description saves. Add them to the description with `update_ticket`, keeping the rest of the text as it is, and pass the version you read so a change made meanwhile isn't overwritten.
 
 ## 5. Draft the plan
 

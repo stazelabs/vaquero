@@ -8,7 +8,8 @@
 // plan with two revisions, decisions (a ruling, and a group plan approval
 // answered by relay, with its approvals; a held question and a held plan
 // approval), runs (one with its tickets, changed once, and one removed)
-// and an MCP log row. The upgrade fixture (scripts/fixture) and the export tests use it.
+// acceptance criteria (a plain one met with a test, a Given/When/Then one
+// open), and an MCP log row. The upgrade fixture (scripts/fixture) and the export tests use it.
 //
 // A release with a new payload shape adds it here before make fixture;
 // TestSeedCarriesThisReleasesPayloads holds that.
@@ -340,6 +341,19 @@ func Seed(ctx context.Context, c *core.Core, q *gen.Queries, store blobs.Store, 
 		return err
 	}
 	if _, err := newTicket(core.TicketInput{Title: "Pasted a screenshot", Body: "![pasted.png](/attachments/" + fileID + "/pasted.png)", DraftID: draft}); err != nil {
+		return err
+	}
+	// Acceptance criteria (VAQ-331): a ticket with a plain criterion and a
+	// Given/When/Then one, marked on creation; the plain one met with a
+	// test as its evidence.
+	crit, err := newTicket(core.TicketInput{Title: "Export attachments", Body: "## Acceptance criteria\n\n" +
+		"- Exports include attachments\n" +
+		"- Import reads them back\n  Given an export with two files\n  When the owner imports it\n  Then both files are attached"})
+	if err != nil {
+		return err
+	}
+	if _, err := c.SetCriterion(ctx, by, crit.ID, 1, core.CriterionMet,
+		[]core.Evidence{{Kind: core.EvidenceTest, Target: "internal/archive/archive_test.go:TestExportIncludesAttachments"}}, ""); err != nil {
 		return err
 	}
 	// Archived last: an archived project takes no new tickets or links.

@@ -321,6 +321,10 @@ func RunPage(d Deps) http.HandlerFunc {
 			serverError(w, r, d, err)
 			return
 		}
+		if v.Criteria, err = runCriteria(ctx, d, view); err != nil {
+			serverError(w, r, d, err)
+			return
+		}
 		lk := newLinkSet(d, false)
 		if v.Cards, v.Approvals, err = runApprovals(ctx, d, p, run, lk); err != nil {
 			serverError(w, r, d, err)
@@ -377,6 +381,27 @@ func runTicketRows(ctx context.Context, d Deps, p gen.Project, run gen.Run, view
 			row.Note = "planned " + tier + "; worked by " + strings.Join(odd, ", ")
 		}
 		out = append(out, row)
+	}
+	return out, nil
+}
+
+// runCriteria are the lines for the run's tickets with criteria open
+// (VAQ-331), as a merge approval's card shows them, in the run's order:
+// one read for all its tickets.
+func runCriteria(ctx context.Context, d Deps, view runs.View) ([]string, error) {
+	ids := make([]string, 0, len(view.Tickets))
+	for _, t := range view.Tickets {
+		ids = append(ids, t.ID)
+	}
+	counts, err := criteriaCounts(ctx, d, ids)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, t := range view.Tickets {
+		if c := counts[t.ID]; c != nil && c.Done < c.Total {
+			out = append(out, t.Key+": "+openCriteriaWarning(c.Total-c.Done, c.Total))
+		}
 	}
 	return out, nil
 }

@@ -51,6 +51,8 @@ A list item that starts with `[ ]` shows a checkbox; `[x]` shows it ticked. The 
     - [ ] Write the migration
     - [x] Agree the schema
 
+Under a heading named "Acceptance criteria", list items are [acceptance criteria](/help/criteria) that Vaquero tracks instead: write them as plain items, and saving the description numbers each one in the text, as in `- AC-1: Exports include attachments`. A box in one of those items is kept as text and ticks nothing.
+
 ## Code
 
 Put backticks around code inside a sentence.

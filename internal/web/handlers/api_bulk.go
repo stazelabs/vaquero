@@ -23,25 +23,26 @@ const maxBulk = 100
 // order bulkActions names them. Its version is checked before any of them
 // runs, and again by its update.
 type bulkItem struct {
-	Key       string         `json:"key"`
-	Version   int64          `json:"version"`
-	Project   *string        `json:"project"`
-	Claim     *leaseBody     `json:"claim"`
-	Heartbeat *leaseBody     `json:"heartbeat"`
-	Update    *ticketRequest `json:"update"`
-	Comment   *string        `json:"comment"`
-	Move      *string        `json:"move"`
-	Unclaim   bool           `json:"unclaim"`
+	Key       string          `json:"key"`
+	Version   int64           `json:"version"`
+	Project   *string         `json:"project"`
+	Claim     *leaseBody      `json:"claim"`
+	Heartbeat *leaseBody      `json:"heartbeat"`
+	Update    *ticketRequest  `json:"update"`
+	Criteria  []bulkCriterion `json:"criteria"`
+	Comment   *string         `json:"comment"`
+	Move      *string         `json:"move"`
+	Unclaim   bool            `json:"unclaim"`
 }
 
 // bulkActions is the fixed order an item's actions run in.
 // A move to another project runs first, so the rest of the item names the
 // new project's statuses and milestones.
-var bulkActions = []string{"project", "claim", "heartbeat", "update", "comment", "move", "unclaim"}
+var bulkActions = []string{"project", "claim", "heartbeat", "update", "criteria", "comment", "move", "unclaim"}
 
 // actions are the item's actions, in bulkActions order.
 func (it bulkItem) actions() []string {
-	has := map[string]bool{"project": it.Project != nil, "claim": it.Claim != nil, "heartbeat": it.Heartbeat != nil, "update": it.Update != nil, "comment": it.Comment != nil,
+	has := map[string]bool{"project": it.Project != nil, "claim": it.Claim != nil, "heartbeat": it.Heartbeat != nil, "update": it.Update != nil, "criteria": len(it.Criteria) > 0, "comment": it.Comment != nil,
 		"move": it.Move != nil, "unclaim": it.Unclaim}
 	var out []string
 	for _, a := range bulkActions {
@@ -70,7 +71,12 @@ func checkBulk(items []bulkItem) map[string]string {
 			fields[at+".key"] = fmt.Sprintf("Item %d has no key.", n)
 		}
 		if len(it.actions()) == 0 {
-			fields[at] = fmt.Sprintf("Item %d has nothing to do. Give it a project, claim, heartbeat, update, comment, move or unclaim.", n)
+			fields[at] = fmt.Sprintf("Item %d has nothing to do. Give it a project, claim, heartbeat, update, criteria, comment, move or unclaim.", n)
+		}
+		for j, c := range it.Criteria {
+			if strings.TrimSpace(c.Criterion) == "" {
+				fields[fmt.Sprintf("%s.criteria[%d].criterion", at, j)] = fmt.Sprintf("Name item %d's criterion, like AC-3.", n)
+			}
 		}
 		if it.Version != 0 && it.Update == nil {
 			fields[at+".version"] = fmt.Sprintf("Item %d has a version but no update to check it against.", n)
@@ -92,14 +98,17 @@ func checkBulk(items []bulkItem) map[string]string {
 }
 
 // APITicketsBulk is POST /api/v1/tickets/bulk {items: [{key, version?,
-// project?, claim?, heartbeat?, update?, comment?, move?, unclaim?}]}: up to 100
+// project?, claim?, heartbeat?, update?, criteria?, comment?, move?,
+// unclaim?}]}: up to 100
 // items, each run on its own, in request order, as the request's actor.
 // Each action is the same core operation its own endpoint makes, with its
 // own transaction and event (a heartbeat has none, as on its endpoint);
 // the call itself writes nothing. Within an item the actions run project
 // (a move to another project, by key: the ticket and its sub-tickets, as
 // POST /tickets/{ticket}/move-to; its own project is nothing to do), claim,
-// heartbeat, update, comment, move, unclaim, and the first failure skips
+// heartbeat, update, criteria (each {criterion, state, evidence, note}, as
+// POST /tickets/{ticket}/criteria/{n} takes it, one core change each),
+// comment, move, unclaim, and the first failure skips
 // the rest of that item. A key may appear more than once; its items run in
 // order. A call that can't run as sent (no items, more than 100, an item
 // with no key or nothing to do) is a 422 and runs nothing. When the
@@ -233,6 +242,9 @@ func runBulkItem(ctx context.Context, d Deps, actor gen.Actor, i int, it bulkIte
 	version := it.Version
 	var failed *api.Failure
 	var cause error
+	// moved: a move or a status update ran, so the answer warns about open
+	// criteria.
+	moved := false
 	// after notes a ticket an update or move returned.
 	after := func(nt gen.Ticket) {
 		cur = nt
@@ -270,8 +282,17 @@ func runBulkItem(ctx context.Context, d Deps, actor gen.Actor, i int, it bulkIte
 			n := &names{ctx: ctx, d: d, p: p, fields: map[string]string{}}
 			pt := it.Update.patch(n)
 			if failed, cause = n.failure(), n.err; failed == nil {
+				prev := cur.StatusID
 				if nt, err = d.Core.PatchTicket(ctx, by, t.ID, pt, version); err == nil {
 					after(nt)
+					// A status change is a move too (as PATCH warns).
+					moved = moved || nt.StatusID != prev
+				}
+			}
+		case "criteria":
+			for _, c := range it.Criteria {
+				if _, failed, cause = setCriterion(ctx, d, by, t, res.Key, c.Criterion, c.criterionChange); failed != nil {
+					break
 				}
 			}
 		case "comment":
@@ -284,6 +305,7 @@ func runBulkItem(ctx context.Context, d Deps, actor gen.Actor, i int, it bulkIte
 			if failed, cause = n.failure(), n.err; failed == nil && status != cur.StatusID {
 				if nt, err = d.Core.MoveTicket(ctx, by, t.ID, status, "", ""); err == nil {
 					after(nt)
+					moved = true
 				}
 			}
 		case "unclaim":
@@ -332,5 +354,12 @@ func runBulkItem(ctx context.Context, d Deps, actor gen.Actor, i int, it bulkIte
 		return res
 	}
 	res.Status, res.Version, res.OK, res.Warning = b.Status, b.Version, res.Error == nil, b.Warning
+	if moved {
+		warn, err := moveCriteriaWarning(ctx, d, cur)
+		if err != nil {
+			d.Logger.ErrorContext(ctx, "api bulk item warning", "err", err, "key", res.Key, "request_id", middleware.GetRequestID(ctx))
+		}
+		res.Warning = strings.TrimSpace(res.Warning + " " + warn)
+	}
 	return res
 }

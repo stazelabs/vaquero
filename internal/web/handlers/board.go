@@ -466,7 +466,8 @@ func refreshWith(w http.ResponseWriter, msg string) {
 // TicketMove is a board drop: form status (a status id), before and after
 // (the neighbours' ticket keys, either may be empty) and filter (the
 // board's query string). An htmx request gets the refreshed board; a
-// refused or stale drop reloads the page with a toast.
+// refused or stale drop reloads the page with a toast. A drop into review
+// or done with criteria open says so in a toast (moveCriteriaWarning).
 func TicketMove(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		hx := r.Header.Get("HX-Request") == "true"
@@ -502,7 +503,7 @@ func TicketMove(d Deps) http.HandlerFunc {
 			}
 			return n.ID
 		}
-		_, err = d.Core.MoveTicket(r.Context(), d.Actor.ID, t.ID, r.PostFormValue("status"), neighbour("before"), neighbour("after"))
+		moved, err := d.Core.MoveTicket(r.Context(), d.Actor.ID, t.ID, r.PostFormValue("status"), neighbour("before"), neighbour("after"))
 		var inv *core.Invalid
 		switch {
 		case errors.As(err, &inv):
@@ -515,9 +516,23 @@ func TicketMove(d Deps) http.HandlerFunc {
 			serverError(w, r, d, err)
 			return
 		}
+		// A move into review or done with criteria open goes through and
+		// says so (VAQ-331).
+		warn, err := moveCriteriaWarning(r.Context(), d, moved)
+		if err != nil {
+			serverError(w, r, d, err)
+			return
+		}
 		if !hx {
+			if warn != "" {
+				redirectWithFlash(w, r, flash.Success, warn, projectPath(p, "/board"))
+				return
+			}
 			http.Redirect(w, r, projectPath(p, "/board"), http.StatusSeeOther)
 			return
+		}
+		if warn != "" {
+			w.Header().Set("HX-Trigger", toastTrigger(warn, false))
 		}
 		q, _ := url.ParseQuery(r.PostFormValue("filter"))
 		boardFragment(w, r, d, p, board.ParseFilter(q).ForBoard())

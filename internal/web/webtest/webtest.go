@@ -159,6 +159,7 @@ func build(t testing.TB, opts ...func(*config.Config)) *Env {
 		Git:        c.Git,
 		Files:      readiness.NewFiles(c.Git),
 		Commits:    handlers.NewCommitsCache(),
+		Criteria:   handlers.NewCriteriaCache(),
 		GitLinks:   handlers.NewGitLinksCache(),
 		GitGate:    handlers.NewGitGate(handlers.MaxGitBatches),
 		RunGit:     c.RunGit,

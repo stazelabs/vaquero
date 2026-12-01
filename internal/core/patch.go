@@ -67,6 +67,13 @@ func (c *Core) PatchTicket(ctx context.Context, by, ticketID string, patch Ticke
 		if err != nil {
 			return err
 		}
+		// Only a save that changes the description marks its criteria.
+		var cc criteriaChange
+		if tf.Body != t.Body {
+			if tf.Body, cc, err = c.markCriteria(ctx, q, by, t, tf.Body, true, false); err != nil {
+				return err
+			}
+		}
 		old, err := c.ticketView(ctx, q, p, t)
 		if err != nil {
 			return err
@@ -105,7 +112,11 @@ func (c *Core) PatchTicket(ctx context.Context, by, ticketID string, patch Ticke
 		if t, err = q.GetTicket(ctx, t.ID); err != nil {
 			return fmt.Errorf("reload ticket: %w", err)
 		}
-		return c.emit(ctx, q, by, EvTicketUpdated, p.ID, t.ID, updatePayload(changes, old.Body, tf.Body))
+		payload := updatePayload(changes, old.Body, tf.Body)
+		if !cc.empty() {
+			payload["criteria"] = cc.payload()
+		}
+		return c.emit(ctx, q, by, EvTicketUpdated, p.ID, t.ID, payload)
 	})
 	return t, err
 }
@@ -113,6 +124,7 @@ func (c *Core) PatchTicket(ctx context.Context, by, ticketID string, patch Ticke
 // updatePayload is a ticket.updated event's payload. A description edit
 // also keeps the text before and after, unless either side is over
 // BodyHistoryMax bytes; then only body_too_long says why there is none.
+// PatchTicket adds "criteria" when the edit added, removed or reset any.
 func updatePayload(changes map[string]Change, before, after string) map[string]any {
 	out := map[string]any{"changes": changes}
 	if _, ok := changes["body"]; !ok {

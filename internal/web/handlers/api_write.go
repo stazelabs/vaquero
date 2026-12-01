@@ -394,7 +394,15 @@ func APITicketPatch(d Deps) http.HandlerFunc {
 			apiCoreFail(w, r, d, p, err)
 			return
 		}
-		writeTicketView(w, r, d, nt, p, http.StatusOK, short)
+		// A status change is a move: it warns as one.
+		var warn string
+		if nt.StatusID != t.StatusID {
+			if warn, err = moveCriteriaWarning(r.Context(), d, nt); err != nil {
+				apiFail(w, r, d, api.Internal(), err)
+				return
+			}
+		}
+		writeTicketViewWarning(w, r, d, nt, p, http.StatusOK, short, warn)
 	}
 }
 
@@ -426,7 +434,12 @@ func APITicketMove(d Deps) http.HandlerFunc {
 			apiCoreFail(w, r, d, p, err)
 			return
 		}
-		writeTicketView(w, r, d, nt, p, http.StatusOK, short)
+		warn, err := moveCriteriaWarning(r.Context(), d, nt)
+		if err != nil {
+			apiFail(w, r, d, api.Internal(), err)
+			return
+		}
+		writeTicketViewWarning(w, r, d, nt, p, http.StatusOK, short, warn)
 	}
 }
 
@@ -463,7 +476,12 @@ func APITicketMoveTo(d Deps) http.HandlerFunc {
 			apiCoreFail(w, r, d, p, err)
 			return
 		}
-		writeTicketView(w, r, d, nt, to, http.StatusOK, short)
+		warn, err := moveCriteriaWarning(r.Context(), d, nt)
+		if err != nil {
+			apiFail(w, r, d, api.Internal(), err)
+			return
+		}
+		writeTicketViewWarning(w, r, d, nt, to, http.StatusOK, short, warn)
 	}
 }
 

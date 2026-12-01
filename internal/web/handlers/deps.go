@@ -15,7 +15,8 @@
 // list, a board drop), tickets.go and fields.go (the ticket page and its
 // field saves in place), plan_web.go (the plan editor, references),
 // strip.go and commits_cache.go (the lifecycle strip; the commits answer
-// cached per repo while main's head and RefStamp hold), files.go and
+// cached per repo while main's head and RefStamp hold), criteria_check.go
+// (acceptance criteria's evidence checks, cached the same way), files.go and
 // filesince.go (the file view, a ticket's commits), docs.go (a project's
 // Markdown files), runs.go (the runs list and run page), activity.go and
 // activity_filter.go (Activity and its filters, shared with the API),
@@ -36,7 +37,8 @@
 // api_view.go (?view=summary and the claim warning), api_bulk.go,
 // api_claims.go (ready, claim, heartbeat, unclaim, the plan queue),
 // api_decisions.go, api_plans.go, api_worklog.go, api_runs.go,
-// api_refs.go, api_git.go (files, repo status, commits, fetch),
+// api_refs.go, api_criteria.go (criteria, marking one, the move warning),
+// api_git.go (files, repo status, commits, fetch),
 // api_sessions.go (sessions, the session origin, the hook route),
 // api_wait.go, api_events.go, api_export.go, api_tags.go,
 // api_statuses.go, api_milestones.go, api_attachments.go,
@@ -159,6 +161,10 @@ type Deps struct {
 	// Commits keeps the ticket page's commits answers while main stays
 	// put (NewCommitsCache, ruling V-R38); nil keeps none.
 	Commits *CommitsCache
+	// Criteria keeps the git answers of acceptance criteria's evidence
+	// checks while main stays put (NewCriteriaCache, VAQ-331); nil keeps
+	// none.
+	Criteria *CriteriaCache
 	// GitLinks keeps the git-links route's answers while main stays put
 	// (NewGitLinksCache, VAQ-226); nil keeps none.
 	GitLinks *GitLinksCache

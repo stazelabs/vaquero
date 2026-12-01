@@ -40,13 +40,14 @@ While it runs, `vaquero mcp` is the agent's [session](/help/agents-and-claims#ag
 |---|---|
 | `list_projects` | Every project, with its open ticket count |
 | `list_tickets` | A project's tickets: `project`, and optionally `status`, `tag`, `mine`, `open`, `limit` |
-| `get_ticket` | One ticket with its description, tags, sub-tickets, links, comments, attachments, claim, version and tier, and with the [agent workflow](/help/agent-workflow#readiness) on its readiness: `key` |
+| `get_ticket` | One ticket with its description, tags, sub-tickets, links, comments, attachments, claim, version, tier and `criteria` (its acceptance criteria met or waived, and in all, when it has any), and with the [agent workflow](/help/agent-workflow#readiness) on its readiness: `key` |
 | `ready_tickets` | Tickets ready to be worked on, most urgent first, applying [readiness](/help/agent-workflow#readiness) where the agent workflow is on: optionally `project`, `limit`, and `work` (`build`, the default, or `plan`: the tickets that need a plan, oldest change first) |
 | `search` | Find tickets by words: `query`. At most 50, best first; the REST answer's `Vaquero-Total` header counts every match |
 | `recent_activity` | Changes, oldest first: `after` a sequence number, `before` one, or the `newest` few; filter by `project`, `who` (`owner`, `agents` or `agent:NAME`), `kind` (a list of groups), `ticket`, `from` and `to`. Reorders within a column are left out unless `kind` has `reorders`. A page holds at most 100: to read further back, call again with `before` set to the lowest `seq` until an answer is empty |
 | `create_ticket` | `project`, `title`, and optionally `body`, `status`, `priority`, `assignee`, `milestone`, `parent`, `tags`, `tier`, `model` |
 | `update_ticket` | `key` and any fields to change (`tier` and `model` among them), plus `add_tags`, `remove_tags` and `version` |
-| `move_ticket` | `key`, `status` |
+| `move_ticket` | `key`, `status`; a move to review or done with [acceptance criteria](/help/criteria) open answers with a `warning` |
+| `update_criterion` | Mark an [acceptance criterion](/help/criteria) `met` with `evidence` or a `note` (each a `kind`, `test`, `commit`, `review` or `note`, and a `target`), or reopen one you marked (`open`): `ticket`, `criterion` (`AC-3`), `state`, optionally `note`. Waiving is the owner's. Answers with the criterion, its evidence checked against main |
 | `create_comment` | `key`, `body` |
 | `log_work` | Append an entry to a ticket's [work log](/help/agents-and-claims#the-work-log): `key`, `body` (Markdown, 1 to 4,000 characters). Entries can't be edited or deleted |
 | `list_work_log` | A ticket's work log, newest first: `key`, optionally `limit` (up to 200, default 50) |
@@ -70,6 +71,7 @@ While it runs, `vaquero mcp` is the agent's [session](/help/agents-and-claims#ag
 | `list_tags` | A project's tags with their ticket counts: `project` |
 | `list_statuses` | A project's statuses in order, with category and ticket count: `project` |
 | `get_me` | The actor the server sees you as: no arguments |
+| `list_criteria` | A ticket's [acceptance criteria](/help/criteria), each with its number, words, state and evidence checked against main: `ticket` |
 | `list_commits` | The main-branch commits that mention a ticket, with the diffstat and release: `key`; needs the project's [repository](/help/repositories#reading-files-and-commits) |
 | `create_reference` | Point a ticket at a document ([references](/help/repositories#references)): `key`, `kind` (`requirement`, `design`, `plan`, `spec` or `other`), `target` (a repo path or an http or https URL), optionally `anchor` and `label`; answers with the reference and its `id` |
 | `delete_reference` | `key`, `id`; answers `{"ok": true}` |
@@ -78,7 +80,7 @@ While it runs, `vaquero mcp` is the agent's [session](/help/agents-and-claims#ag
 | `unclaim_ticket` | Give up your claim: `key` |
 | `list_sessions` | The live [agent sessions](/help/agents-and-claims#agent-sessions), with what each waits on and is doing, its claims, `shared_with` (the other live sessions in its worktree or on its branch) and `current` (`true` on your own): optionally `all`, for those that ended in the last day too |
 | `set_doing` | Say what your session is doing: `doing`, at most 120 characters, empty to clear. Only through `vaquero mcp`, whose session it is; outside one it is refused |
-| `bulk_update` | Work up to 100 tickets in one call: `items`, each a `key` with any of `project` (move it to another project, by key), `claim`, `heartbeat`, `update`, `comment`, `move` and `unclaim` (run in that order; `claim` or `heartbeat`, not both) and a `version`, which needs an `update` and is checked before any of them, as the API's [bulk changes](/help/api#bulk-changes) run; one short result per item |
+| `bulk_update` | Work up to 100 tickets in one call: `items`, each a `key` with any of `project` (move it to another project, by key), `claim`, `heartbeat`, `update`, `criteria` (as `update_criterion` takes them, each naming its `criterion`), `comment`, `move` and `unclaim` (run in that order; `claim` or `heartbeat`, not both) and a `version`, which needs an `update` and is checked before any of them, as the API's [bulk changes](/help/api#bulk-changes) run; one short result per item |
 
 `update_ticket`, `move_ticket`, `create_comment`, `claim_ticket`, `heartbeat` and `unclaim_ticket` also take `view`: `summary` answers with only the ticket's key, status, category, version, assignee and claim (and the comment's id), the API's [short answer](/help/api#short-answers), instead of the whole ticket.
 

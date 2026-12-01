@@ -170,3 +170,25 @@ func TestRenderDocAtRevision(t *testing.T) {
 		t.Errorf("heading ids lost: %s", got)
 	}
 }
+
+// A heading's Anchor is what a reference's anchor names: the id without
+// doc-, duplicates suffixed -1, -2.
+func TestRenderDocHeadingsMatchesRefAnchors(t *testing.T) {
+	src := "# Title\n\n## Setup\n\n## Setup\n\n### Setup\n\n## What's *new*? (v2)\n\n## ???\n"
+	html, hs := markdown.RenderDocHeadings(src)
+	want := []markdown.Heading{
+		{1, "Title", "title"}, {2, "Setup", "setup"}, {2, "Setup", "setup-1"}, {3, "Setup", "setup-2"},
+		{2, "What's new? (v2)", "what-s-new-v2"}, {2, "???", "heading"},
+	}
+	if len(hs) != len(want) {
+		t.Fatalf("got %+v", hs)
+	}
+	for i := range want {
+		if hs[i] != want[i] {
+			t.Errorf("%d: got %+v want %+v", i, hs[i], want[i])
+		}
+		if !strings.Contains(string(html), `id="doc-`+want[i].Anchor+`"`) {
+			t.Errorf("no id doc-%s", want[i].Anchor)
+		}
+	}
+}
