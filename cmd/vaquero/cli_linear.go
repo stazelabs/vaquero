@@ -357,9 +357,9 @@ func readLinear(path string) (linearFile, error) {
 			switch {
 			case l == "":
 			case len([]rune(l)) > 40:
-				bad(line, "the label %s is longer than 40 characters, the most a tag has", l)
+				bad(line, "the label %q is longer than 40 characters, the most a tag has", l)
 			case core.HasFormat(l):
-				bad(line, "the label %s has hidden control characters", l)
+				bad(line, "the label %q has hidden control characters", l)
 			default:
 				is.labels = append(is.labels, l)
 			}

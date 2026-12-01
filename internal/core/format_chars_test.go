@@ -94,3 +94,25 @@ func TestLabelsRefuseFormatCharacters(t *testing.T) {
 		t.Error("the exported check is about control characters only")
 	}
 }
+
+// VAQ-327: tag characters pass only inside a flag sequence (a black flag,
+// the tags, the cancel tag); elsewhere they are format characters.
+func TestTagCharactersOnlyInAFlagSequence(t *testing.T) {
+	const flag = "🏴\U000e0067\U000e0062\U000e0065\U000e006e\U000e0067\U000e007f"
+	for s, bad := range map[string]bool{
+		flag:                               false,
+		"England " + flag + " flag":        false,
+		flag + flag:                        false,
+		"hello\U000e0068\U000e0069":        true, // smuggled text
+		"\U000e0067\U000e007f":             true, // no flag
+		"🏴\U000e0067\U000e0062":            true, // no terminator
+		"🏴\U000e007f":                      true, // no tags
+		"\U000e007f":                       true, // a lone cancel tag
+		flag + "\U000e0068":                true,
+		"🏴\U000e0067\U000e007fx\U000e0067": true,
+	} {
+		if got := core.HasFormat(s); got != bad {
+			t.Errorf("HasFormat(%q) = %v, want %v", s, got, bad)
+		}
+	}
+}

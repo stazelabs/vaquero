@@ -29,14 +29,33 @@ func HasFormat(s string) bool { return hasFormat(s) }
 // hasFormat reports a Unicode format character (category Cf: the bidi
 // overrides and isolates, zero-width spaces and marks, the byte order
 // mark) that a one-line label must not carry, since it can reorder or hide
-// the text around it. The zero-width joiner, the variation selectors and
-// the tag characters U+E0020 to U+E007F stay: emoji need them (the
-// subdivision flags, like England's, are tag sequences), and none of them can
-// reorder text. It also covers hasControl.
+// the text around it. The zero-width joiner and the variation selectors
+// stay: emoji need them. So do the tag characters U+E0020 to U+E007E, but
+// only inside a flag sequence (England's, Scotland's and Wales's flags): U+1F3F4
+// then one or more of them, ended by U+E007F. Anywhere else they are
+// invisible text. It also covers hasControl.
 func hasFormat(s string) bool {
-	return hasControl(s) || strings.ContainsFunc(s, func(r rune) bool {
-		return unicode.Is(unicode.Cf, r) && r != '\u200d' && (r < 0xfe00 || r > 0xfe0f) && (r < 0xe0020 || r > 0xe007f)
-	})
+	if hasControl(s) {
+		return true
+	}
+	rs := []rune(s)
+	for i := 0; i < len(rs); i++ {
+		r := rs[i]
+		if r == 0x1F3F4 {
+			j := i + 1
+			for j < len(rs) && rs[j] >= 0xe0020 && rs[j] <= 0xe007e {
+				j++
+			}
+			if j > i+1 && j < len(rs) && rs[j] == 0xe007f {
+				i = j
+			}
+			continue
+		}
+		if unicode.Is(unicode.Cf, r) && r != '\u200d' && (r < 0xfe00 || r > 0xfe0f) {
+			return true
+		}
+	}
+	return false
 }
 
 // lineText is text for a one-line label: it also refuses format
