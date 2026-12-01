@@ -46,7 +46,9 @@
 // (pending_attachments, under the form's draft id; never exported),
 // 0024_sign_in.sql the owner's password (users, one row on the owner's
 // actor: an argon2id PHC string and sessions_valid_after) and signed-in
-// browsers (web_sessions, the scs store; neither exported). testdata/upgrade
+// browsers (web_sessions, the scs store; neither exported), 0025_criteria.sql
+// acceptance criteria (tickets.next_ac, criteria, criterion_evidence;
+// exported after tickets). testdata/upgrade
 // holds a database from every release, and TestFixturesMigrateToHead
 // migrates each to head and compares every value.
 package db

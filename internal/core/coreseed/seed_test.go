@@ -62,6 +62,12 @@ func TestSeedCarriesThisReleasesPayloads(t *testing.T) {
 		"a ticket created with its draft's file": `SELECT count(*) FROM events WHERE kind = 'ticket.created'
 			AND json_array_length(json_extract(payload, '$.attachments')) = 1
 			AND json_extract(payload, '$.attachments[0].id') IN (SELECT id FROM attachments WHERE name = 'pasted.png')`,
+		"a ticket with a plain and a Given/When/Then criterion": `SELECT count(*) FROM tickets t WHERE t.next_ac = 3
+			AND (SELECT count(*) FROM criteria c WHERE c.ticket_id = t.id AND c.form = 'line' AND c.state = 'met') = 1
+			AND (SELECT count(*) FROM criteria c WHERE c.ticket_id = t.id AND c.form = 'gwt' AND c.state = 'open') = 1`,
+		"a criterion met with a test": `SELECT count(*) FROM events WHERE kind = 'criterion.updated'
+			AND json_extract(payload, '$.state') = 'met' AND json_extract(payload, '$.evidence[0].kind') = 'test'
+			AND (SELECT count(*) FROM criterion_evidence WHERE kind = 'test') = 1`,
 		"a held answer's event": `SELECT count(*) FROM events WHERE kind = 'decision.answered'
 			AND json_extract(payload, '$.held') = 1 AND json_extract(payload, '$.kind') = 'question'`,
 	} {

@@ -289,6 +289,16 @@ func (c *Core) createTicket(ctx context.Context, by, projectID string, number in
 		if err != nil {
 			return fmt.Errorf("create ticket: %w", err)
 		}
+		if body, _, err := c.markCriteria(ctx, q, by, t, t.Body); err != nil {
+			return err
+		} else if body != t.Body {
+			if err := q.SetCreatedTicketBody(ctx, gen.SetCreatedTicketBodyParams{Body: body, ID: t.ID}); err != nil {
+				return fmt.Errorf("mark criteria: %w", err)
+			}
+		}
+		if t, err = q.GetTicket(ctx, t.ID); err != nil {
+			return fmt.Errorf("reload ticket: %w", err)
+		}
 		for _, tag := range tags {
 			if err := q.AddTicketTag(ctx, gen.AddTicketTagParams{TicketID: t.ID, TagID: tag.ID}); err != nil {
 				return fmt.Errorf("tag ticket: %w", err)

@@ -9,3 +9,5 @@ sql:
         out: "gen"
         sql_package: "database/sql"
         emit_empty_slices: true
+        rename:
+          criterium: "Criterion"

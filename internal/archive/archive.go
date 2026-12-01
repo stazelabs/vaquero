@@ -45,6 +45,11 @@
 // VAQ-178) come right after actors and are exported whole, each view's
 // stored query as it is (its project ids too, which an import keeps, since
 // projects keep their ids); an export from before them loads with none.
+// criteria and criterion_evidence (0025, VAQ-331) come right after tickets
+// and are exported whole, removed criteria too; Load writes them as they
+// are, marking nothing, and tickets carry their next_ac. An export from
+// before them loads with no criteria and next_ac 1, so a ticket's next
+// description save takes its criteria up.
 //
 // Left out: api_tokens, mcp_calls, sessions (0017, run Y: agent sessions
 // are presence, not records), pending_attachments (0023, VAQ-6: an unsaved
@@ -98,7 +103,7 @@ const (
 // Tables are the exported tables, parents before children.
 var Tables = []string{
 	"settings", "actors", "views", "actor_avatars", "projects", "project_links", "statuses", "milestones", "tags",
-	"tickets", "runs", "run_tickets", "ticket_refs", "ticket_old_keys", "ticket_tags", "comments", "work_log", "ticket_links", "attachments",
+	"tickets", "criteria", "criterion_evidence", "runs", "run_tickets", "ticket_refs", "ticket_old_keys", "ticket_tags", "comments", "work_log", "ticket_links", "attachments",
 	"plans", "plan_revisions", "decisions", "decision_tickets", "release_runs", "audits", "audit_tickets", "approvals", "project_icons", "events",
 }
 

@@ -94,6 +94,27 @@ type CommentsFt struct {
 	Body string
 }
 
+type Criterion struct {
+	TicketID  string
+	Number    int64
+	Text      string
+	Form      string
+	State     string
+	MarkedBy  sql.NullString
+	UpdatedBy string
+	UpdatedAt string
+}
+
+type CriterionEvidence struct {
+	ID       string
+	TicketID string
+	Number   int64
+	Kind     string
+	Target   string
+	By       string
+	At       string
+}
+
 type Decision struct {
 	ID             string
 	ProjectID      string
@@ -322,6 +343,7 @@ type Ticket struct {
 	Tier              string
 	Model             string
 	ClaimSessionID    sql.NullString
+	NextAc            int64
 }
 
 type TicketLink struct {

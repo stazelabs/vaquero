@@ -21,7 +21,13 @@ import (
 //     {"name"}; a project key change is project.updated with a "key" change.
 //     A ticket.updated that changes the body also carries "body_before" and
 //     "body_after" (the whole text, from 0.1.5 on), or "body_too_long": true
-//     when either side is over BodyHistoryMax bytes.
+//     when either side is over BodyHistoryMax bytes. One that added,
+//     removed or reset acceptance criteria to open carries "criteria":
+//     {"added", "removed", "reset"}, each a list of numbers (VAQ-331).
+//   - criterion.updated: CriterionPayload ({"number", "state", "evidence":
+//     [{"kind", "target"}], "note"?}), a criterion's state change through
+//     SetCriterion, on its ticket. A criterion removed from the text has no
+//     event of its own: its description save's ticket.updated says so.
 //   - project.archived, project.restored, milestone.closed,
 //     milestone.reopened: {}.
 //   - status.moved: {"name", "from": position, "to": position}.
@@ -123,6 +129,7 @@ const (
 	EvTicketCreated     = "ticket.created"
 	EvTicketUpdated     = "ticket.updated"
 	EvTicketReordered   = "ticket.reordered"
+	EvCriterionUpdated  = "criterion.updated"
 	EvCommentCreated    = "comment.created"
 	EvCommentUpdated    = "comment.updated"
 	EvCommentDeleted    = "comment.deleted"
@@ -278,7 +285,7 @@ func EventKinds() []string {
 		EvProjectLinked, EvProjectUnlinked,
 		EvStatusCreated, EvStatusUpdated, EvStatusMoved, EvStatusDeleted,
 		EvMilestoneCreated, EvMilestoneUpdated, EvMilestoneClosed, EvMilestoneReopened,
-		EvTicketCreated, EvTicketUpdated, EvTicketReordered,
+		EvTicketCreated, EvTicketUpdated, EvTicketReordered, EvCriterionUpdated,
 		EvCommentCreated, EvCommentUpdated, EvCommentDeleted, EvWorkLogged,
 		EvAttachmentAdded, EvAttachmentDeleted,
 		EvLinkCreated, EvLinkDeleted,

@@ -16,7 +16,7 @@ var kindGroupSpecs = []struct {
 	slug, name string
 	kinds      []string
 }{
-	{"tickets", "Tickets", []string{EvTicketCreated, EvTicketUpdated, EvTicketMoved}},
+	{"tickets", "Tickets", []string{EvTicketCreated, EvTicketUpdated, EvTicketMoved, EvCriterionUpdated}},
 	{"comments", "Comments", []string{"comment.*"}},
 	{"work-log", "Work log", []string{EvWorkLogged}},
 	{"attachments", "Attachments", []string{"attachment.*"}},

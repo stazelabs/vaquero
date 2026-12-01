@@ -301,6 +301,8 @@ func EventSentence(e EventView) string {
 		return ticketUpdated(e)
 	case core.EvTicketMoved:
 		return movedSentence(e)
+	case core.EvCriterionUpdated:
+		return criterionSentence(e)
 	case core.EvTicketReordered:
 		if e.Times > 1 {
 			return fmt.Sprintf("reordered %s in %s %d times", e.TicketKey, s("status"), e.Times)
@@ -535,6 +537,21 @@ func ticketUpdated(e EventView) string {
 	return fmt.Sprintf("changed the %s of %s", joinAnd(names), e.TicketKey)
 }
 
+// criterionSentence is a criterion.updated sentence (VAQ-331): "marked
+// VAQ-12 AC-3 met", "waived VAQ-12 AC-3", "reopened VAQ-12 AC-3".
+func criterionSentence(e EventView) string {
+	n, _ := e.Payload["number"].(float64)
+	ac := fmt.Sprintf("%s AC-%d", e.TicketKey, int64(n))
+	switch state, _ := e.Payload["state"].(string); state {
+	case core.CriterionWaived:
+		return "waived " + ac
+	case core.CriterionOpen:
+		return "reopened " + ac
+	default:
+		return "marked " + ac + " met"
+	}
+}
+
 // change reads one field's string from and to out of a payload's changes.
 func change(p map[string]any, field string) (from, to string, ok bool) {
 	changes, _ := p["changes"].(map[string]any)
@@ -606,7 +623,7 @@ var eventIcons = map[string]string{
 	core.EvTagMerged: "merge", core.EvTagDeleted: "delete",
 	core.EvTicketClaimed: "claim", core.EvTicketReleased: "unclaim", core.EvClaimLapsed: "lapsed",
 	core.EvSessionStarted: "agent", core.EvSessionEnded: "agent", core.EvSessionLapsed: "lapsed",
-	core.EvWorkLogged: "worklog",
+	core.EvWorkLogged: "worklog", core.EvCriterionUpdated: "criterion",
 	core.EvRunRemoved: "delete", core.EvRunMerged: "merge",
 	core.EvAuditRecorded:    "audit",
 	core.EvViewDeleted:      "delete",
