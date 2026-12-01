@@ -1,0 +1,26 @@
+# Manual only. Rebuilds the vendored editor bundle (make editor: CodeMirror,
+# from scripts/editor and its lock file) on a clean checkout and fails when
+# the result differs from what is committed: the bundle and the licence
+# texts written beside it. Never add push or pull_request triggers.
+name: editor-bundle
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  editor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+      - run: make editor
+      - name: The bundle is what the lock builds
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            git status --short
+            git diff --stat
+            echo "make editor changed the committed bundle or licences; rebuild and commit them"
+            exit 1
+          fi

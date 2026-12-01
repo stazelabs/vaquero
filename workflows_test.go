@@ -345,3 +345,26 @@ func TestTagCheck(t *testing.T) {
 		}
 	}
 }
+
+// VAQ-291: a manual workflow rebuilds the editor bundle on a clean checkout
+// and fails on any difference. It runs by hand only, builds with make
+// editor and checks the working tree.
+func TestEditorBundleWorkflow(t *testing.T) {
+	b, err := os.ReadFile(".github/workflows/editor-bundle.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if got := triggers(t, doc); !slices.Equal(got, []string{"workflow_dispatch"}) {
+		t.Errorf("triggers %v, want workflow_dispatch only", got)
+	}
+	text := string(b)
+	for _, want := range []string{"run: make editor", "git status --porcelain", "exit 1"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the workflow lacks %q", want)
+		}
+	}
+}
