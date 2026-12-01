@@ -8,22 +8,26 @@ Remote access is hosted mode: Vaquero asks for a password before it shows anythi
 
 ## Turning on remote access
 
-Put two settings in the environment or in `vaquero.env` in the data directory ([where it is, and how the file works](/help/installing-and-upgrading#settings-for-the-server)):
+First set the password, while Vaquero is still in local mode:
+
+    vaquero password
+
+It asks twice, without showing what you type, or reads one line from standard input. It must be at least 12 characters. It works with the server stopped, and with it running, through the local token. It can be set only on the machine Vaquero runs on: an agent, MCP and any other token are refused. Setting it signs out every browser. Do this before the next step: once `VQ_MODE=hosted` is in place, a hosted server with no password won't start ("Hosted mode needs a password: run `vaquero password` first."), and any command that starts the server fails with "vaquero stopped while starting".
+
+Then put two settings in the environment or in `vaquero.env` in the data directory ([where it is, and how the file works](/help/installing-and-upgrading#settings-for-the-server)):
 
     VQ_MODE=hosted
     VQ_PUBLIC_URL=https://your-domain
 
 `VQ_PUBLIC_URL` is the address you will open in the browser. It must start with `https://`; `http://` is accepted only for `localhost`, `127.0.0.1` or `::1`. It has no path, query or user name.
 
-Then set the password:
+If you create `vaquero.env`, run `chmod 600` on it right after: the server and every command refuse a file other users can read, and under `brew services` the only message is in the log.
 
-    vaquero password
+    chmod 600 "$HOME/Library/Application Support/vaquero/vaquero.env"
 
-It asks twice, without showing what you type, or reads one line from standard input. It must be at least 12 characters. It works with the server stopped, and with it running, through the local token. It can be set only on the machine Vaquero runs on: an agent, MCP and any other token are refused. Setting it signs out every browser.
+(On Linux the file is `~/.local/share/vaquero/vaquero.env`.)
 
-A hosted server with no password won't start: "Hosted mode needs a password: run `vaquero password` first."
-
-Restart the server so it reads the settings: `brew services restart vaquero` under Homebrew, else `vaquero stop` and any command.
+Restart the server so it reads the settings: `brew services restart vaquero` under Homebrew, else `vaquero stop` and any command. If it won't start, `vaquero logs` shows why.
 
 ## Through a tunnel
 
@@ -71,4 +75,4 @@ The password and the signed-in browsers are never exported. After importing into
 
 ## Turning it off
 
-Remove `VQ_MODE` (and `VQ_PUBLIC_URL`) and restart. Local mode has no sign-in and answers only on this machine. The stored password stays, unused.
+Remove `VQ_MODE` (and `VQ_PUBLIC_URL`) and restart the server: `brew services restart vaquero` under Homebrew, else `vaquero stop` and any command. Local mode has no sign-in and answers only on this machine. The stored password stays, unused.

@@ -69,7 +69,7 @@ A line is `KEY=value`, the value optionally in double quotes. Everything after t
 
 The file can hold the S3 secret and says where attachments are kept, so only you may read or change it. A file other users can read is refused, by the server and by every command: "vaquero.env can be read by other users; run chmod 600 PATH." So is one they can change: "vaquero.env can be changed by other users; run chmod 600 PATH." The server's log names where each storage setting came from (environment, file or default), never its value. `vaquero attachment move` writes the file for you, replacing a `vaquero.env` that is a link with a file of its own (see [Your data and backups](/help/data-and-backups#moving-attachments-to-other-storage)). After editing it by hand, restart the server: `brew services restart vaquero` under brew services, else `vaquero stop` and any command.
 
-To reach Vaquero from another computer or a phone, see [Remote access](/help/remote-access).
+To reach Vaquero from another computer or a phone, see [Remote access](/help/remote-access), which also says what to run when a server with this file won't start (`vaquero logs`).
 
 ## The server's log
 
