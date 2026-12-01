@@ -173,12 +173,23 @@ func TestRunBranch(t *testing.T) {
 		_, err = c.CreateRun(bg, f.Owner.ID, f.Project.ID, core.RunInput{Name: "run-x", Branch: bad})
 		fieldErr(t, err, "branch", "")
 	}
+	// A run never takes main or a full ref as its branch (VAQ-323).
+	for _, bad := range []string{"main", " main ", "refs/heads/main", "refs/heads/x"} {
+		_, err = c.CreateRun(bg, f.Owner.ID, f.Project.ID, core.RunInput{Name: "run-x", Branch: bad})
+		fieldErr(t, err, "branch", "A run needs its own branch, not main.")
+	}
+	_, err = c.CreateRun(bg, f.Owner.ID, f.Project.ID, core.RunInput{Name: "main"})
+	fieldErr(t, err, "branch", "A run needs its own branch, not main.")
 	x, err := c.CreateRun(bg, f.Owner.ID, f.Project.ID, core.RunInput{Name: "run-x", Branch: " feat/x "})
 	if err != nil || x.Branch != "feat/x" {
 		t.Fatalf("%+v %v", x, err)
 	}
 	_, err = c.UpdateRun(bg, f.Owner.ID, x.ID, core.RunPatch{Branch: new("run-w")})
 	fieldErr(t, err, "branch", "run-w already uses branch run-w.")
+	for _, bad := range []string{"main", "refs/heads/main"} {
+		_, err = c.UpdateRun(bg, f.Owner.ID, x.ID, core.RunPatch{Branch: new(bad)})
+		fieldErr(t, err, "branch", "A run needs its own branch, not main.")
+	}
 
 	// An open merge approval holds the branch.
 	m := askMerge(t, c, f, "run-w", f.T1.ID)
