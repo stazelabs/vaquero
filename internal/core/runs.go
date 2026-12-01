@@ -70,7 +70,7 @@ func runBranch(f fields, branch, name string) string {
 		b = name
 	}
 	switch {
-	case strings.HasPrefix(b, "refs/"):
+	case hasRefPrefix(b):
 		f.add("branch", ownBranchRule)
 	case len(b) > maxRunBranch || !gitread.ValidRev(b):
 		f.add("branch", runBranchRule)
@@ -78,13 +78,25 @@ func runBranch(f fields, branch, name string) string {
 	return b
 }
 
+// hasRefPrefix reports a branch spelled as a ref path: git resolves
+// heads/main to refs/heads/main, so each such prefix could name main.
+func hasRefPrefix(b string) bool {
+	for _, p := range []string{"refs/", "heads/", "remotes/", "tags/"} {
+		if strings.HasPrefix(b, p) {
+			return true
+		}
+	}
+	return false
+}
+
 // ownBranchRule is the refusal of a run branch that is the project's main
 // branch or a full ref: a run's push must never be able to reach main.
 const ownBranchRule = "A run needs its own branch, not main."
 
-// notMain refuses a run branch equal to the project's main branch.
+// notMain refuses a run branch equal to the project's main branch, in any
+// case (a case-insensitive file system resolves Main to main's ref).
 func notMain(branch, main string) error {
-	if main != "" && branch == main {
+	if main != "" && strings.EqualFold(branch, main) {
 		return invalid("branch", ownBranchRule)
 	}
 	return nil

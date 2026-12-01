@@ -174,7 +174,7 @@ func TestRunBranch(t *testing.T) {
 		fieldErr(t, err, "branch", "")
 	}
 	// A run never takes main or a full ref as its branch (VAQ-323).
-	for _, bad := range []string{"main", " main ", "refs/heads/main", "refs/heads/x"} {
+	for _, bad := range []string{"main", " main ", "refs/heads/main", "refs/heads/x", "heads/main", "remotes/origin/x", "tags/v1", "Main", "MAIN"} {
 		_, err = c.CreateRun(bg, f.Owner.ID, f.Project.ID, core.RunInput{Name: "run-x", Branch: bad})
 		fieldErr(t, err, "branch", "A run needs its own branch, not main.")
 	}
@@ -186,7 +186,7 @@ func TestRunBranch(t *testing.T) {
 	}
 	_, err = c.UpdateRun(bg, f.Owner.ID, x.ID, core.RunPatch{Branch: new("run-w")})
 	fieldErr(t, err, "branch", "run-w already uses branch run-w.")
-	for _, bad := range []string{"main", "refs/heads/main"} {
+	for _, bad := range []string{"main", "refs/heads/main", "heads/main", "Main"} {
 		_, err = c.UpdateRun(bg, f.Owner.ID, x.ID, core.RunPatch{Branch: new(bad)})
 		fieldErr(t, err, "branch", "A run needs its own branch, not main.")
 	}
