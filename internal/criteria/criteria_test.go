@@ -289,7 +289,13 @@ func TestParserPanicIsNoCriteria(t *testing.T) {
 	if got := Parse(body); len(got) != 0 {
 		t.Fatalf("got %+v", got)
 	}
-	if res := Mark(body, nil, 1); res.Body != body || res.Next != 1 {
+	if res := Mark(body, nil, 1); res.Body != body || res.Next != 1 || !res.Unparsed {
+		t.Fatalf("result %+v", res)
+	}
+	// The criteria a ticket had stay: nothing removed.
+	res := Mark(body, []Prior{{1, "a"}, {2, "b"}}, 3)
+	if res.Body != body || res.Next != 3 || !res.Unparsed || !reflect.DeepEqual(res.Kept, []int64{1, 2}) ||
+		len(res.Removed) != 0 || len(res.Added) != 0 || len(res.Items) != 0 {
 		t.Fatalf("result %+v", res)
 	}
 }

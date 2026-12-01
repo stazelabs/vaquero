@@ -70,6 +70,10 @@ type Result struct {
 	Kept []int64
 	// Next is the ticket's next number after this save.
 	Next int64
+	// Unparsed is true when the parser couldn't read the body: Body and Next
+	// are unchanged, Items is empty, every prior is Kept and nothing is Added
+	// or Removed, so the caller leaves the criteria alone.
+	Unparsed bool
 }
 
 var (
@@ -100,7 +104,7 @@ var parser = goldmark.DefaultParser()
 
 // Parse returns the criteria in body, with Number 0 for an unmarked item.
 func Parse(body string) []Item {
-	raws := scan(body)
+	raws, _ := scan(body)
 	items := make([]Item, len(raws))
 	for i, r := range raws {
 		items[i] = r.Item
@@ -108,12 +112,12 @@ func Parse(body string) []Item {
 	return items
 }
 
-func scan(body string) (out []raw) {
+func scan(body string) (out []raw, ok bool) {
 	// goldmark panics on a few inputs (a tab after a blockquote marker before a
-	// fence, found by FuzzMark); such a body has no readable criteria.
+	// fence, found by FuzzMark); such a body can't be read: ok is false.
 	defer func() {
 		if recover() != nil {
-			out = nil
+			out, ok = nil, false
 		}
 	}()
 	src := []byte(body)
@@ -139,7 +143,7 @@ func scan(body string) (out []raw) {
 			}
 		}
 	}
-	return out
+	return out, true
 }
 
 func isCriteriaHeading(h *ast.Heading, src []byte) bool {
@@ -224,9 +228,16 @@ type edit struct {
 // line is its Text: lazy continuation lines of a line-form item are not part
 // of it.
 func Mark(body string, prior []Prior, next int64) Result {
-	raws := scan(body)
 	if next < 1 {
 		next = 1
+	}
+	raws, ok := scan(body)
+	if !ok {
+		res := Result{Body: body, Next: next, Unparsed: true}
+		for _, p := range prior {
+			res.Kept = append(res.Kept, p.Number)
+		}
+		return res
 	}
 	// A marker the ticket never had, below next, names a number that was used
 	// and removed or never given: it is foreign and renumbered. Markers at or
