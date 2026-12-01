@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -138,6 +139,46 @@ func TestPasswordRunningServer(t *testing.T) {
 	set, ok, err := passwordIs(e, "correct horse battery")
 	if err != nil || !set || !ok {
 		t.Fatalf("set %v ok %v err %v", set, ok, err)
+	}
+}
+
+// A running server older than this vaquero has no password route: the
+// command says to restart it, sends no password and starts nothing
+// (VAQ-314).
+func TestPasswordOlderRunningServer(t *testing.T) {
+	dir, addr := localEnv(t)
+	asRelease(t, "0.1.13")
+	var puts int
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Vaquero-Version", "0.1.12")
+		if r.Method == "PUT" {
+			puts++
+		}
+		http.Error(w, "There's nothing at "+r.URL.Path+".", http.StatusNotFound)
+	}))
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Listener = ln
+	srv.Start()
+	defer srv.Close()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, TokenFile), []byte("vq_x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hold := holdLock(t, dir)
+	defer hold()
+	cliStdin(t, "correct horse battery\n")
+	code, _, errOut := cli(t, "password")
+	want := "The running server is 0.1.12, older than this vaquero. Restart it (brew services restart vaquero, or vaquero stop) and run vaquero password again."
+	if code != 1 || strings.TrimSpace(errOut) != want {
+		t.Fatalf("exit %d: %q", code, errOut)
+	}
+	if puts != 0 {
+		t.Fatalf("%d PUTs sent", puts)
 	}
 }
 

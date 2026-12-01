@@ -63,11 +63,33 @@ func cmdPassword(ctx context.Context, stdout, stderr io.Writer, args []string) i
 		}
 	}
 	c.client = &client.Client{BaseURL: p.URL, Token: p.Token, Agent: agent, Version: version.Version}
+	if err := c.refuseOlderServer(ctx); err != nil {
+		return c.finish(err)
+	}
 	if err := c.call(ctx, "PUT", "/api/v1/me/password", map[string]string{"password": pw}, nil); err != nil {
 		return c.finish(err)
 	}
 	c.passwordSet()
 	return exitOK
+}
+
+// refuseOlderServer stops the request when the running server is an older
+// release than this vaquero (after brew upgrade, say): it has no password
+// route and would answer 404. Other commands restart such a server; this
+// one never starts or restarts one, so it says what to do (VAQ-314). A dev
+// build on either side, or a server that gives no version, is let through.
+func (c *cmd) refuseOlderServer(ctx context.Context) error {
+	own := version.Version
+	if client.IsDev(own) {
+		return nil
+	}
+	// Any answer carries the version, a refusal of the token included.
+	_ = c.client.Do(ctx, "GET", "/api/v1/me", nil, nil)
+	running := c.client.ServerVersion()
+	if running == "" || client.IsDev(running) || !client.Older(running, own) {
+		return nil
+	}
+	return message("The running server is " + running + ", older than this vaquero. Restart it (brew services restart vaquero, or vaquero stop) and run vaquero password again.")
 }
 
 // passwordSet says the password was set.
