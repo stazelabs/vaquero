@@ -66,7 +66,7 @@ func (c *Core) AddRef(ctx context.Context, by, ticketID string, in RefInput) (ge
 		if anchor != "" && !refAnchor.MatchString(anchor) {
 			f.add("anchor", "Use a heading anchor: lower-case letters, digits and hyphens.")
 		}
-		label := checked(f, "label", strings.TrimSpace(norm.NFC.String(in.Label)), MaxRefLabel, "", "Keep the label under 120 characters.")
+		label := checkedLine(f, "label", strings.TrimSpace(norm.NFC.String(in.Label)), MaxRefLabel, "", "Keep the label under 120 characters.")
 		if err := f.err(); err != nil {
 			return err
 		}
@@ -93,7 +93,7 @@ func refTarget(f fields, target string, p gen.Project) string {
 	switch {
 	case target == "":
 		f.add("target", "Enter a repo path or a URL.")
-	case hasControl(target):
+	case hasFormat(target):
 		f.add("target", controlMsg)
 	case utf8.RuneCountInString(target) > MaxRefTarget:
 		f.add("target", "Keep the target under 2,000 characters.")

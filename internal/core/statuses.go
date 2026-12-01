@@ -16,7 +16,7 @@ var Categories = []string{"backlog", "todo", "in_progress", "in_review", "done",
 // statusName validates a status name and refuses one another status in the
 // project already uses (ignoring case). exceptID is the status being renamed.
 func statusName(ctx context.Context, q *gen.Queries, f fields, projectID, exceptID, name string) (string, error) {
-	name = text(f, "name", name, 40, "Enter a name.", "Keep the name under 40 characters.")
+	name = lineText(f, "name", name, 40, "Enter a name.", "Keep the name under 40 characters.")
 	ss, err := q.ListStatuses(ctx, projectID)
 	if err != nil {
 		return "", fmt.Errorf("list statuses: %w", err)

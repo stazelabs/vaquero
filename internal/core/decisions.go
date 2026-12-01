@@ -168,13 +168,13 @@ func checkDecision(ctx context.Context, q *gen.Queries, in DecisionInput, kinds 
 	in.Question = text(f, "question", norm.NFC.String(in.Question), MaxDecisionText, "Write the question.", "Keep the question under 20,000 characters.")
 	in.Recommendation = text(f, "recommendation", norm.NFC.String(in.Recommendation), MaxDecisionText, "", "Keep the recommendation under 20,000 characters.")
 	in.Why = text(f, "why", norm.NFC.String(in.Why), MaxDecisionText, "", "Keep why it matters under 20,000 characters.")
-	in.RunID = text(f, "run", in.RunID, MaxOriginField, "", "Keep the run under 80 characters.")
+	in.RunID = lineText(f, "run", in.RunID, MaxOriginField, "", "Keep the run under 80 characters.")
 	opts := make([]Option, 0, len(in.Options))
 	if len(in.Options) > MaxDecisionOptions {
 		f.add("options", "Offer at most 10 options.")
 	}
 	for _, o := range in.Options {
-		label := text(f, "options", norm.NFC.String(o.Label), MaxOptionLabel, "Give every option a label.", "Keep each option's label under 200 characters.")
+		label := lineText(f, "options", norm.NFC.String(o.Label), MaxOptionLabel, "Give every option a label.", "Keep each option's label under 200 characters.")
 		trade := text(f, "options", norm.NFC.String(o.Tradeoff), MaxOptionTradeoff, "", "Keep each trade-off under 2,000 characters.")
 		if slices.ContainsFunc(opts, func(p Option) bool { return strings.EqualFold(p.Label, label) }) {
 			f.add("options", "Give each option its own label.")

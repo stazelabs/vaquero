@@ -123,3 +123,11 @@ func TestCLIRunDelete(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 }
+
+// VAQ-327: the CLI shows core's refusal of a format character.
+func TestCLIRefusesFormatCharacters(t *testing.T) {
+	cliEnv(t)
+	if code, _, errOut := cli(t, "ticket", "new", "VAQ", "x\u202ey"); code == 0 || !strings.Contains(errOut, "Remove the hidden control characters.") {
+		t.Errorf("exit %d, %q", code, errOut)
+	}
+}
