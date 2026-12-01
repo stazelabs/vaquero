@@ -57,7 +57,7 @@ func viewName(ctx context.Context, q *gen.Queries, actorID, exceptID, name strin
 	switch {
 	case name == "":
 		return name, invalid("name", "Name the view.")
-	case hasControl(name) || hasNewline(name):
+	case hasFormat(name) || hasNewline(name):
 		return name, invalid("name", viewLineMsg)
 	case utf8.RuneCountInString(name) > MaxViewName:
 		return name, invalid("name", "A view's name is at most 80 characters.")

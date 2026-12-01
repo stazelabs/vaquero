@@ -14,7 +14,7 @@ import (
 // once and never stored: only its hash and prefix are.
 func (c *Core) CreateToken(ctx context.Context, by, actorID, name string) (raw string, t gen.ApiToken, err error) {
 	f := fields{}
-	name = text(f, "name", name, 80, "Name the token.", "Keep the name under 80 characters.")
+	name = lineText(f, "name", name, 80, "Name the token.", "Keep the name under 80 characters.")
 	if err := f.err(); err != nil {
 		return "", t, err
 	}

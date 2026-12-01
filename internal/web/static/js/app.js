@@ -3937,3 +3937,56 @@ document.addEventListener("change", function (ev) {
   document.addEventListener("click", fromBox);
   document.addEventListener("input", fromBox);
 })();
+
+// Open on phone (VAQ-300, hosted mode only): the top bar's button opens the
+// dialog and loads its body, the code and the public address, for the page
+// as it is now (its path and query, which a filter may have changed since
+// it was served). The close button, Escape and a click on the backdrop
+// close it.
+(function () {
+  var dlg = document.getElementById("vq-phone");
+  var body = document.getElementById("vq-phone-body");
+  if (!dlg || !body) {
+    return;
+  }
+  var ctl = null;
+  function open() {
+    if (dlg.open) { return; }
+    if (ctl) { ctl.abort(); }
+    ctl = new AbortController();
+    var mine = ctl;
+    body.innerHTML = "";
+    dlg.showModal();
+    var path = window.location.pathname + window.location.search;
+    fetch("/phone?path=" + encodeURIComponent(path), { signal: mine.signal }).then(function (res) {
+      return !window.vqSignedOut(res) && res.ok ? res.text() : Promise.reject(new Error("phone " + res.status));
+    }).then(function (html) {
+      if (ctl !== mine) { return; }
+      ctl = null;
+      body.innerHTML = html;
+    }).catch(function () {
+      if (ctl === mine) {
+        ctl = null;
+        if (dlg.open) { body.textContent = "The code couldn't be loaded. Try again."; }
+      }
+    });
+  }
+  document.addEventListener("click", function (ev) {
+    if (ev.target.closest && ev.target.closest("[data-phone-open]")) { open(); }
+  });
+  dlg.addEventListener("click", function (ev) {
+    if (ev.target.closest && ev.target.closest("[data-phone-close]")) {
+      dlg.close();
+      return;
+    }
+    if (ev.target === dlg) {
+      var r = dlg.getBoundingClientRect();
+      if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) {
+        dlg.close();
+      }
+    }
+  });
+  dlg.addEventListener("close", function () {
+    if (ctl) { ctl.abort(); ctl = null; }
+  });
+})();

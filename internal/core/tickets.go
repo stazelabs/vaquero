@@ -58,7 +58,7 @@ func normTags(f fields, names []string) []string {
 		if n == "" || slices.ContainsFunc(out, func(o string) bool { return SameTag(o, n) }) {
 			continue
 		}
-		if hasControl(n) {
+		if hasFormat(n) {
 			f.add("tags", controlMsg)
 		} else if len([]rune(n)) > 40 {
 			f.add("tags", "Keep each tag under 40 characters.")
@@ -75,7 +75,7 @@ func checkTicket(ctx context.Context, q *gen.Queries, p gen.Project, ticketID st
 	f := fields{}
 	tf := ticketFields{TicketInput: in}
 	// Titles and descriptions are stored in NFC, as search reads them.
-	tf.Title = text(f, "title", norm.NFC.String(in.Title), 200, "Enter a title.", "Keep the title under 200 characters.")
+	tf.Title = lineText(f, "title", norm.NFC.String(in.Title), 200, "Enter a title.", "Keep the title under 200 characters.")
 	tf.Body = strings.TrimRight(norm.NFC.String(in.Body), " \t\r\n")
 	if hasControl(tf.Body) {
 		f.add("body", controlMsg)

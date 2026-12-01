@@ -83,6 +83,9 @@ func TestAPIRuns(t *testing.T) {
 	refused(t, c.API("POST", "/api/v1/projects/VAQ/runs", tok, map[string]any{"name": "Bad Name"}), "name", "Use lower-case letters, digits and hyphens, at most 40.")
 	refused(t, c.API("POST", "/api/v1/projects/VAQ/runs", tok, map[string]any{"name": "run-m"}), "name", "There's already a run called run-m.")
 	refused(t, c.API("POST", "/api/v1/projects/VAQ/runs", tok, map[string]any{"name": "run-x", "branch": "run-n"}), "branch", "run-m already uses branch run-n.")
+	refused(t, c.API("POST", "/api/v1/projects/VAQ/runs", tok, map[string]any{"name": "run-x", "branch": "main"}), "branch", "A run needs its own branch, not main.")
+	refused(t, c.API("POST", "/api/v1/projects/VAQ/runs", tok, map[string]any{"name": "run-x", "branch": "refs/heads/main"}), "branch", "A run needs its own branch, not main.")
+	refused(t, c.API("PATCH", "/api/v1/projects/VAQ/runs/run-m", tok, map[string]any{"branch": "main"}), "branch", "A run needs its own branch, not main.")
 	refused(t, c.API("POST", "/api/v1/projects/VAQ/runs", tok, map[string]any{"name": "run-x", "tickets": []string{"VAQ-2"}}), "tickets", "VAQ-2 is in run-m already.")
 	refused(t, c.API("POST", "/api/v1/projects/VAQ/runs", tok, map[string]any{"name": "run-x", "tickets": []string{"VAQ-99"}}), "tickets", "No ticket VAQ-99.")
 	if r := c.API("GET", "/api/v1/projects/VAQ/runs/nope", tok, nil); r.Status != 404 {

@@ -21,6 +21,58 @@ func hasControl(s string) bool {
 	})
 }
 
+// HasFormat is hasFormat, the rule core applies to every one-line label
+// (titles, tag names), for a client that checks them before sending
+// (vaquero import linear), so the two can't drift apart.
+func HasFormat(s string) bool { return hasFormat(s) }
+
+// hasFormat reports a Unicode format character (category Cf: the bidi
+// overrides and isolates, zero-width spaces and marks, the byte order
+// mark) that a one-line label must not carry, since it can reorder or hide
+// the text around it. The zero-width joiner and the variation selectors
+// stay: emoji need them. So do the tag characters U+E0020 to U+E007E, but
+// only inside a flag sequence (England's, Scotland's and Wales's flags): U+1F3F4
+// then one or more of them, ended by U+E007F. Anywhere else they are
+// invisible text. It also covers hasControl.
+func hasFormat(s string) bool {
+	if hasControl(s) {
+		return true
+	}
+	rs := []rune(s)
+	for i := 0; i < len(rs); i++ {
+		r := rs[i]
+		if r == 0x1F3F4 {
+			j := i + 1
+			for j < len(rs) && rs[j] >= 0xe0020 && rs[j] <= 0xe007e {
+				j++
+			}
+			if j > i+1 && j < len(rs) && rs[j] == 0xe007f {
+				i = j
+			}
+			continue
+		}
+		if unicode.Is(unicode.Cf, r) && r != '\u200d' && (r < 0xfe00 || r > 0xfe0f) {
+			return true
+		}
+	}
+	return false
+}
+
+// lineText is text for a one-line label: it also refuses format
+// characters.
+func lineText(f fields, field, s string, max int, emptyMsg, longMsg string) string {
+	return checkedLine(f, field, strings.TrimSpace(s), max, emptyMsg, longMsg)
+}
+
+// checkedLine is checked for a one-line label already trimmed.
+func checkedLine(f fields, field, s string, max int, emptyMsg, longMsg string) string {
+	if hasFormat(s) {
+		f.add(field, controlMsg)
+		return s
+	}
+	return checked(f, field, s, max, emptyMsg, longMsg)
+}
+
 // text trims s and records emptyMsg (when non-empty and s is blank),
 // longMsg (when s is over max characters) or controlMsg against field.
 func text(f fields, field, s string, max int, emptyMsg, longMsg string) string {

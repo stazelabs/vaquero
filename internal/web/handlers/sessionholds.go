@@ -64,8 +64,9 @@ func sessionHolds(ctx context.Context, d Deps, ss []gen.Session) map[string]stri
 }
 
 // recentCommits is how many commits s's branch has from the last hour, or
-// -1 when that can't be read (no project, no repo, no git, a branch the
-// repo lacks, past gctx's deadline). repos holds each project's repo,
+// -1 when that can't be read or isn't a session's own work (no project, no
+// repo, no git, a branch the repo lacks, past gctx's deadline, the main
+// branch). repos holds each project's repo,
 // opened once (nil: it couldn't be).
 func recentCommits(ctx, gctx context.Context, d Deps, repos map[string]*gitread.Repo, s gen.Session) int {
 	if !s.ProjectID.Valid || s.Branch == "" || gctx.Err() != nil {
@@ -80,7 +81,10 @@ func recentCommits(ctx, gctx context.Context, d Deps, repos map[string]*gitread.
 		}
 		repos[s.ProjectID.String] = repo
 	}
-	if repo == nil {
+	// On main a count would be anyone's commits there, the owner's merges
+	// among them, and git's identity can't tell a session from its owner
+	// (and gitread reads no config), so main is left out (VAQ-326).
+	if repo == nil || s.Branch == repo.Main {
 		return -1
 	}
 	n, err := repo.RecentCommits(gctx, s.Branch, d.Now().Add(-recentWork), maxRecentCommits)
@@ -110,7 +114,10 @@ func holdWords(claims []string, doing string, n int) string {
 		if commits != "" {
 			return "no claims, " + commits
 		}
-		return "coordinating, no claims"
+		if n == 0 {
+			return "coordinating, no claims"
+		}
+		return "no claims"
 	}
 	var parts []string
 	if len(claims) > 0 {

@@ -68,7 +68,7 @@ func TestSessionAPILifecycle(t *testing.T) {
 		t.Fatalf("pid shown: %s", r.Body)
 	}
 	second := startAs(t, e, tok, "claude", map[string]any{"worktree": "/src/v-2", "repo_root": "/src/v", "branch": "main"})
-	if second.Session.Name != "claude-2" || len(second.Shared) != 1 || second.Shared[0] != (api.SharedSession{Session: "claude", Branch: "main", Worktree: "/src/v", Holds: "coordinating, no claims"}) {
+	if second.Session.Name != "claude-2" || len(second.Shared) != 1 || second.Shared[0] != (api.SharedSession{Session: "claude", Branch: "main", Worktree: "/src/v", Holds: "no claims"}) {
 		t.Fatalf("%+v", second)
 	}
 	got := listed(t, e, tok, "")
@@ -361,20 +361,20 @@ func TestSessionHookSessionStartContext(t *testing.T) {
 	startAs(t, e, tok, "claude", map[string]any{"harness_pid": 40, "worktree": "/src/v-2", "repo_root": "/src/v", "branch": "run-y"})
 	startAs(t, e, tok, "claude", map[string]any{"harness_pid": 50, "worktree": "/src/w", "repo_root": "/src/w", "branch": "main"})
 	want := "Vaquero: another live session shares this work.\n" +
-		"codex is on branch main in /src/v: coordinating, no claims.\n" +
-		"claude-2 is on branch run-y in /src/v-2: coordinating, no claims.\n" +
+		"codex is on branch main in /src/v: no claims.\n" +
+		"claude-2 is on branch run-y in /src/v-2: no claims.\n" +
 		"Before you claim a ticket, edit files or create a branch, stop and ask the owner in the terminal: continue or stop? Quote the line above about that session in your question."
 	if a := hook(t, e, tok, "10,20", start(place)); a.Context != want {
 		t.Fatalf("got %q", a.Context)
 	}
 	// Before its own session registered, its worktree's other session
 	// shows too: the hook's ancestors don't name pid 20 here.
-	if a := hook(t, e, tok, "10,99", start(place)); !strings.Contains(a.Context, "claude is on branch main in /src/v-2: coordinating, no claims.") {
+	if a := hook(t, e, tok, "10,99", start(place)); !strings.Contains(a.Context, "claude is on branch main in /src/v-2: no claims.") {
 		t.Fatalf("got %q", a.Context)
 	}
 	// An outer harness the sender was started from (pid 30, further up
 	// its ancestry) still shows; only the nearest match is its own.
-	if a := hook(t, e, tok, "10,20,30", start(place)); !strings.Contains(a.Context, "codex is on branch main in /src/v: coordinating, no claims.") {
+	if a := hook(t, e, tok, "10,20,30", start(place)); !strings.Contains(a.Context, "codex is on branch main in /src/v: no claims.") {
 		t.Fatalf("outer harness left out: %q", a.Context)
 	}
 	// A twin of its own session (a second bridge under harness 20) is
@@ -536,8 +536,8 @@ func TestClaimWarnsOfASharedSession(t *testing.T) {
 	}
 	startAs(t, e, tok, "codex", map[string]any{"harness_pid": 62, "worktree": "/src/v-2", "repo_root": "/src/v", "branch": "main"})
 	startAs(t, e, tok, "codex", map[string]any{"harness_pid": 63, "worktree": "/src/v"})
-	want := "codex also works on branch main in /src/v-2 (coordinating, no claims); ask the owner whether to continue, quoting this. " +
-		"codex-2 also works in /src/v (coordinating, no claims); ask the owner whether to continue, quoting this."
+	want := "codex also works on branch main in /src/v-2 (no claims); ask the owner whether to continue, quoting this. " +
+		"codex-2 also works in /src/v (no claims); ask the owner whether to continue, quoting this."
 	// By ancestry too, as vaquero claim --agent claude sends it.
 	if got := claim("claude", "VAQ-1", http.Header{"Vaquero-Ancestors": {"5,61"}}); got.Warning != want {
 		t.Fatalf("got %q", got.Warning)
@@ -602,7 +602,7 @@ func TestSessionHookPinsTheHarnessSession(t *testing.T) {
 		t.Fatalf("nested end: %+v %+v", h, state())
 	}
 	start := ev("b", "SessionStart", `,"source":"startup","vq_worktree":"/src/v","vq_repo_root":"/src/v","vq_branch":"main"`)
-	if h := hook(t, e, tok, nested, start); h.Matched || !strings.Contains(h.Context, "claude is on branch main in /src/v: coordinating, no claims.") {
+	if h := hook(t, e, tok, nested, start); h.Matched || !strings.Contains(h.Context, "claude is on branch main in /src/v: no claims.") {
 		t.Fatalf("nested start: %+v", h)
 	}
 	// A hook naming no id still matches by ancestry.
@@ -735,16 +735,28 @@ func TestSharedWarningSaysWhatTheOtherHolds(t *testing.T) {
 	place := `,"vq_worktree":"` + repo.Dir + `","vq_repo_root":"` + repo.Dir + `","vq_branch":"main"`
 	start := `{"session_id":"abc","cwd":"` + repo.Dir + `","hook_event_name":"SessionStart","source":"startup"` + place + `}`
 	other := startAs(t, e, tok, "codex", map[string]any{"harness_pid": 30, "worktree": repo.Dir, "repo_root": repo.Dir, "branch": "main"})
-	// A commit on main within the hour, and no doing line: not coordinating.
+	// On main a count would be anyone's commits there, the owner's among
+	// them (VAQ-326): none is claimed, and it isn't "coordinating" either.
 	a := hook(t, e, tok, "10,20", start)
-	if !strings.Contains(a.Context, "codex is on branch main in "+repo.Dir+": no claims, 1 commit there in the last hour.") {
+	if !strings.Contains(a.Context, "codex is on branch main in "+repo.Dir+": no claims.") || strings.Contains(a.Context, "commit") {
+		t.Fatalf("on main: %q", a.Context)
+	}
+	// A commit on its own branch within the hour, and no doing line.
+	repo.Branch("feat")
+	repo.WriteCommit("b.md", "b", "feat work")
+	repo.Checkout("main")
+	if r := c.API("POST", "/api/v1/sessions/"+other.Session.ID+"/touch", tok, map[string]any{"branch": "feat"}); r.Status != 200 {
+		t.Fatalf("touch: %d %s", r.Status, r.Body)
+	}
+	a = hook(t, e, tok, "10,20", start)
+	if !strings.Contains(a.Context, "codex is on branch feat in "+repo.Dir+": no claims, 1 commit there in the last hour.") {
 		t.Fatalf("with a commit: %q", a.Context)
 	}
 	if r := c.API("POST", "/api/v1/sessions/"+other.Session.ID+"/touch", tok, map[string]any{"doing": "Reading the specs"}); r.Status != 200 {
 		t.Fatalf("touch: %d %s", r.Status, r.Body)
 	}
 	a = hook(t, e, tok, "10,20", start)
-	if !strings.Contains(a.Context, `codex is on branch main in `+repo.Dir+`: doing "Reading the specs"; 1 commit there in the last hour.`) ||
+	if !strings.Contains(a.Context, `codex is on branch feat in `+repo.Dir+`: doing "Reading the specs"; 1 commit there in the last hour.`) ||
 		!strings.Contains(a.Context, "Quote the line above") {
 		t.Fatalf("with a doing line: %q", a.Context)
 	}
@@ -759,8 +771,11 @@ func TestSharedWarningSurvivesSlowGit(t *testing.T) {
 	e.Rebuild()
 	place := `,"vq_worktree":"` + repo.Dir + `","vq_repo_root":"` + repo.Dir + `","vq_branch":"main"`
 	start := `{"session_id":"abc","cwd":"` + repo.Dir + `","hook_event_name":"SessionStart","source":"startup"` + place + `}`
-	other := startAs(t, e, tok, "codex", map[string]any{"harness_pid": 30, "worktree": repo.Dir, "repo_root": repo.Dir, "branch": "main"})
-	startAs(t, e, tok, "codex-2", map[string]any{"harness_pid": 40, "worktree": repo.Dir, "repo_root": repo.Dir, "branch": "main"})
+	repo.Branch("feat")
+	repo.WriteCommit("b.md", "b", "feat work")
+	repo.Checkout("main")
+	other := startAs(t, e, tok, "codex", map[string]any{"harness_pid": 30, "worktree": repo.Dir, "repo_root": repo.Dir, "branch": "feat"})
+	startAs(t, e, tok, "codex-2", map[string]any{"harness_pid": 40, "worktree": repo.Dir, "repo_root": repo.Dir, "branch": "feat"})
 	if r := c.API("POST", "/api/v1/sessions/"+other.Session.ID+"/touch", tok, map[string]any{"doing": "Reading the specs"}); r.Status != 200 {
 		t.Fatalf("touch: %d %s", r.Status, r.Body)
 	}
@@ -768,8 +783,8 @@ func TestSharedWarningSurvivesSlowGit(t *testing.T) {
 	// Two sessions in one project: its repo is opened once.
 	rec := gittest.Record(e.Deps.Git)
 	a := hook(t, e, tok, "10,20", start)
-	if !strings.Contains(a.Context, `codex is on branch main in `+repo.Dir+`: doing "Reading the specs"; 1 commit there in the last hour.`) ||
-		!strings.Contains(a.Context, "codex-2 is on branch main in "+repo.Dir+": no claims, 1 commit there in the last hour.") {
+	if !strings.Contains(a.Context, `codex is on branch feat in `+repo.Dir+`: doing "Reading the specs"; 1 commit there in the last hour.`) ||
+		!strings.Contains(a.Context, "codex-2 is on branch feat in "+repo.Dir+": no claims, 1 commit there in the last hour.") {
 		t.Fatalf("with git: %q", a.Context)
 	}
 	opens := 0
@@ -794,8 +809,8 @@ func TestSharedWarningSurvivesSlowGit(t *testing.T) {
 	if took := time.Since(began); took > time.Second {
 		t.Fatalf("the hook waited %v on git", took)
 	}
-	if !strings.Contains(a.Context, `codex is on branch main in `+repo.Dir+`: doing "Reading the specs".`) ||
-		!strings.Contains(a.Context, "codex-2 is on branch main in "+repo.Dir+": coordinating, no claims.") ||
+	if !strings.Contains(a.Context, `codex is on branch feat in `+repo.Dir+`: doing "Reading the specs".`) ||
+		!strings.Contains(a.Context, "codex-2 is on branch feat in "+repo.Dir+": no claims.") ||
 		!strings.Contains(a.Context, "Quote the line above") {
 		t.Fatalf("with git blocked: %q", a.Context)
 	}

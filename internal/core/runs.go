@@ -69,10 +69,47 @@ func runBranch(f fields, branch, name string) string {
 	if b == "" {
 		b = name
 	}
-	if len(b) > maxRunBranch || !gitread.ValidRev(b) {
+	switch {
+	case hasRefPrefix(b) || isGitHead(b):
+		f.add("branch", ownBranchRule)
+	case len(b) > maxRunBranch || !gitread.ValidRev(b):
 		f.add("branch", runBranchRule)
 	}
 	return b
+}
+
+// hasRefPrefix reports a branch spelled as a ref path: git resolves
+// heads/main to refs/heads/main, so each such prefix could name main.
+func hasRefPrefix(b string) bool {
+	for _, p := range []string{"refs/", "heads/", "remotes/", "tags/"} {
+		if strings.HasPrefix(b, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// isGitHead reports one of git's special ref names, which resolve to the
+// checked-out or in-flight commit and not to a branch of the run's own.
+func isGitHead(b string) bool {
+	switch strings.ToUpper(b) {
+	case "HEAD", "FETCH_HEAD", "ORIG_HEAD", "MERGE_HEAD", "CHERRY_PICK_HEAD":
+		return true
+	}
+	return false
+}
+
+// ownBranchRule is the refusal of a run branch that is the project's main
+// branch or a full ref: a run's push must never be able to reach main.
+const ownBranchRule = "A run needs its own branch, not main."
+
+// notMain refuses a run branch equal to the project's main branch, in any
+// case (a case-insensitive file system resolves Main to main's ref).
+func notMain(branch, main string) error {
+	if main != "" && strings.EqualFold(branch, main) {
+		return invalid("branch", ownBranchRule)
+	}
+	return nil
 }
 
 // ResolveRun finds a project's run by name in any case, trimmed;
@@ -119,6 +156,9 @@ func (c *Core) CreateRun(ctx context.Context, by, projectID string, in RunInput)
 			return invalid("name", "There's already a run called "+name+".")
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("get run: %w", err)
+		}
+		if err := notMain(branch, p.MainBranch); err != nil {
+			return err
 		}
 		if err := branchFree(ctx, q, p.ID, "", branch); err != nil {
 			return err
@@ -192,6 +232,11 @@ func (c *Core) UpdateRun(ctx context.Context, by, runID string, patch RunPatch) 
 			branch = runBranch(f, *patch.Branch, r.Name)
 			if err := f.err(); err != nil {
 				return err
+			}
+			if branch != r.Branch {
+				if err := notMain(branch, p.MainBranch); err != nil {
+					return err
+				}
 			}
 		}
 		moveBranch := branch != r.Branch

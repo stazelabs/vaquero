@@ -118,7 +118,7 @@ func sessionPath(f fields, field, p string) string {
 		return ""
 	}
 	switch {
-	case hasControl(p) || strings.ContainsAny(p, "\t\n\r"):
+	case hasFormat(p) || strings.ContainsAny(p, "\t\n\r"):
 		f.add(field, controlMsg)
 	case len(p) > MaxSessionPath:
 		f.add(field, "Use a shorter path.")
@@ -132,7 +132,7 @@ func sessionPath(f fields, field, p string) string {
 func sessionBranch(f fields, b string) string {
 	b = strings.TrimSpace(b)
 	switch {
-	case hasControl(b) || strings.ContainsAny(b, "\t\n\r"):
+	case hasFormat(b) || strings.ContainsAny(b, "\t\n\r"):
 		f.add("branch", controlMsg)
 	case len(b) > MaxSessionBranch:
 		f.add("branch", "Use a shorter branch name.")
@@ -144,7 +144,7 @@ func sessionBranch(f fields, b string) string {
 // max characters.
 func sessionLabel(f fields, field, s string, max int) string {
 	s = strings.TrimSpace(s)
-	if hasControl(s) || strings.ContainsAny(s, "\t\n\r") {
+	if hasFormat(s) || strings.ContainsAny(s, "\t\n\r") {
 		f.add(field, controlMsg)
 	}
 	return units.Clip(s, max)
@@ -321,7 +321,7 @@ func (c *Core) TouchSession(ctx context.Context, by, id string, st SessionState)
 	if st.Doing != nil {
 		doing = norm.NFC.String(strings.TrimSpace(*st.Doing))
 		switch {
-		case hasControl(doing) || strings.ContainsAny(doing, "\t\n\r"):
+		case hasFormat(doing) || strings.ContainsAny(doing, "\t\n\r"):
 			f.add("doing", controlMsg)
 		case utf8.RuneCountInString(doing) > MaxSessionDoing:
 			f.add("doing", fmt.Sprintf("Say it in %d characters or fewer.", MaxSessionDoing))
@@ -331,7 +331,7 @@ func (c *Core) TouchSession(ctx context.Context, by, id string, st SessionState)
 	if st.HarnessSession != nil {
 		harnessSession = strings.TrimSpace(*st.HarnessSession)
 		switch {
-		case hasControl(harnessSession) || strings.ContainsAny(harnessSession, "\t\n\r"):
+		case hasFormat(harnessSession) || strings.ContainsAny(harnessSession, "\t\n\r"):
 			f.add("harness_session", controlMsg)
 		case len(harnessSession) > MaxHarnessSession:
 			f.add("harness_session", "Use a shorter session id.")

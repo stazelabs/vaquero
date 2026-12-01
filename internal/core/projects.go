@@ -35,7 +35,7 @@ func (c *Core) CreateProject(ctx context.Context, by string, in ProjectInput) (g
 	if !projectKeyRe.MatchString(key) {
 		f.add("key", "Use 2 to 10 capital letters or digits, starting with a letter.")
 	}
-	name := text(f, "name", in.Name, 120, "Enter a name.", "Keep the name under 120 characters.")
+	name := lineText(f, "name", in.Name, 120, "Enter a name.", "Keep the name under 120 characters.")
 	desc := text(f, "description", in.Description, 20000, "", "Keep the description under 20,000 characters.")
 	var p gen.Project
 	err := c.tx(ctx, func(q *gen.Queries) error {
@@ -112,7 +112,7 @@ func (p ProjectPatch) repo(cur gen.Project) repoSettings {
 // root) or the refusals by field.
 func (c *Core) checkRepo(ctx context.Context, r repoSettings) (repoSettings, fields) {
 	f := fields{}
-	if hasControl(r.path) || hasControl(r.main) || hasControl(r.remote) {
+	if hasFormat(r.path) || hasFormat(r.main) || hasFormat(r.remote) {
 		f.add("repo_path", controlMsg)
 		return r, f
 	}
@@ -202,7 +202,7 @@ func (c *Core) UpdateProject(ctx context.Context, by, projectID string, patch Pr
 		f := fields{}
 		name, description, workflow, tierMap := p.Name, p.Description, p.Workflow == 1, p.TierMap
 		if patch.Name != nil {
-			name = text(f, "name", *patch.Name, 120, "Enter a name.", "Keep the name under 120 characters.")
+			name = lineText(f, "name", *patch.Name, 120, "Enter a name.", "Keep the name under 120 characters.")
 		}
 		if patch.Description != nil {
 			description = text(f, "description", *patch.Description, 20000, "", "Keep the description under 20,000 characters.")

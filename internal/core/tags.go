@@ -40,7 +40,7 @@ type TagPayload struct {
 // tagName checks a new tag name: trimmed, in NFC, 1 to 40 characters, no
 // control characters and no comma (ticket forms split tags on commas).
 func tagName(f fields, name string) string {
-	name = norm.NFC.String(text(f, "name", name, 40, "Enter a name.", "Keep the name under 40 characters."))
+	name = norm.NFC.String(lineText(f, "name", name, 40, "Enter a name.", "Keep the name under 40 characters."))
 	if strings.Contains(name, ",") {
 		f.add("name", "Leave commas out of tag names.")
 	}

@@ -13,7 +13,7 @@ import (
 )
 
 func TestHostCheck(t *testing.T) {
-	h := HostCheck([]string{"localhost", "127.0.0.1", "::1"}, slog.New(slog.DiscardHandler))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	h := HostCheck([]string{"localhost", "127.0.0.1", "::1"}, "", slog.New(slog.DiscardHandler))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	for host, want := range map[string]int{
 		"localhost":         200,
 		"LOCALHOST:7878":    200,
@@ -41,7 +41,7 @@ func TestHostCheck(t *testing.T) {
 // other header.
 func TestHostCheckLogsRefusal(t *testing.T) {
 	var buf bytes.Buffer
-	h := HostCheck([]string{"localhost"}, slog.New(slog.NewTextHandler(&buf, nil)))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	h := HostCheck([]string{"localhost"}, "", slog.New(slog.NewTextHandler(&buf, nil)))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	r := httptest.NewRequest("GET", "/p/VAQ/board?secret=1", nil)
 	r.Host = strings.Repeat("a", 200)
 	r.Header.Set("Authorization", "Bearer vq_topsecret")
@@ -74,7 +74,7 @@ func TestHostCheckThrottlesRefusals(t *testing.T) {
 	var mu sync.Mutex
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(lockedWriter{&mu, &buf}, nil))
-	h := HostCheck([]string{"localhost"}, logger)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	h := HostCheck([]string{"localhost"}, "", logger)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	refuse := func(n int) {
 		for range n {
 			r := httptest.NewRequest("GET", "/", nil)
@@ -130,7 +130,7 @@ func TestLoggedPathsAreCut(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&buf, nil))
 	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})
-	for _, h := range []http.Handler{HostCheck([]string{"localhost"}, logger)(ok), Logger(logger)(ok)} {
+	for _, h := range []http.Handler{HostCheck([]string{"localhost"}, "", logger)(ok), Logger(logger)(ok)} {
 		buf.Reset()
 		r := httptest.NewRequest("GET", long, nil)
 		r.Host = "evil.example"
@@ -138,6 +138,64 @@ func TestLoggedPathsAreCut(t *testing.T) {
 		got := buf.String()
 		if !strings.Contains(got, "path=/"+strings.Repeat("p", maxLoggedPath-1)) || strings.Contains(got, strings.Repeat("p", maxLoggedPath)) {
 			t.Fatalf("path not cut to %d: %s", maxLoggedPath, got)
+		}
+	}
+}
+
+// VAQ-309: in hosted mode the loopback Host names answer only a loopback
+// peer; the public host answers any peer.
+func TestHostCheckHostedLoopbackNamesNeedALoopbackPeer(t *testing.T) {
+	h := HostCheck([]string{"localhost", "127.0.0.1", "::1", "vq.example.com"}, "vq.example.com", slog.New(slog.DiscardHandler))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	for _, c := range []struct {
+		host, peer string
+		want       int
+	}{
+		{"localhost:8080", "127.0.0.1:5555", 200},
+		{"127.0.0.1", "[::1]:5555", 200},
+		{"[::1]:8080", "[::ffff:127.0.0.1]:5555", 200},
+		{"localhost", "203.0.113.9:5555", 403},
+		{"127.0.0.1:8080", "10.0.0.7:5555", 403},
+		{"[::1]", "[fdaa::3]:5555", 403},
+		{"localhost", "", 403},
+		{"vq.example.com", "203.0.113.9:5555", 200},
+		{"VQ.example.com", "10.0.0.7:5555", 200},
+		{"evil.example", "127.0.0.1:5555", 403},
+	} {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.Host, r.RemoteAddr = c.host, c.peer
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		if rec.Code != c.want {
+			t.Errorf("Host %q from %q: %d, want %d", c.host, c.peer, rec.Code, c.want)
+		}
+	}
+}
+
+// VAQ-296: a hosted server answers GET and HEAD /healthz to any Host (fly's
+// check names the machine's private address); every other path and method
+// still needs a known Host, and local mode checks /healthz like the rest.
+func TestHostCheckHealthzAnyHostWhenHosted(t *testing.T) {
+	hosted := HostCheck([]string{"localhost", "vq.example.com"}, "vq.example.com", slog.New(slog.DiscardHandler))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	local := HostCheck([]string{"localhost"}, "", slog.New(slog.DiscardHandler))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	for _, c := range []struct {
+		h            http.Handler
+		method, path string
+		want         int
+	}{
+		{hosted, "GET", "/healthz", 200},
+		{hosted, "HEAD", "/healthz", 200},
+		{hosted, "POST", "/healthz", 403},
+		{hosted, "GET", "/healthz/x", 403},
+		{hosted, "GET", "/", 403},
+		{hosted, "GET", "/api/v1/me", 403},
+		{local, "GET", "/healthz", 403},
+	} {
+		r := httptest.NewRequest(c.method, c.path, nil)
+		r.Host, r.RemoteAddr = "172.19.3.2:8080", "172.19.3.1:5555"
+		rec := httptest.NewRecorder()
+		c.h.ServeHTTP(rec, r)
+		if rec.Code != c.want {
+			t.Errorf("%s %s: %d, want %d", c.method, c.path, rec.Code, c.want)
 		}
 	}
 }
