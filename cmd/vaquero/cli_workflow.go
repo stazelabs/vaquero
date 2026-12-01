@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/stazelabs/vaquero/internal/workflow"
@@ -50,13 +52,14 @@ func argUsage(a workflow.Arg) string {
 // settings template (VAQ-186, AC-R15). It needs no server and touches no
 // network or data directory.
 func cmdWorkflow(_ context.Context, stdout, stderr io.Writer, args []string) int {
-	const usage = "vaquero workflow [NAME --ARG VALUE...] | pack KIND | settings"
+	const usage = "vaquero workflow [NAME --ARG VALUE...] | pack KIND | settings [--check [FILE]]"
 	c := newCmd(stdout, stderr, usage)
 	flags := workflowFlags()
 	values := map[string]*string{}
 	for _, n := range flags {
 		values[n] = c.fs.String(n, "", "a workflow prompt's argument")
 	}
+	check := c.fs.Bool("check", false, "settings: read a settings file instead of printing the template")
 	name, rest := splitVerb(args, flags...)
 	switch name {
 	case "":
@@ -83,12 +86,22 @@ func cmdWorkflow(_ context.Context, stdout, stderr io.Writer, args []string) int
 		fmt.Fprint(stdout, b)
 		return exitOK
 	case "settings":
-		_, err := c.parse(rest, 0, 0)
+		pos, err := c.parse(rest, 0, 1)
 		if err == nil {
-			err = c.only("settings")
+			err = c.only("settings", "check")
+		}
+		if err == nil && len(pos) > 0 && !*check {
+			err = usageError{usage: usage, hint: "a FILE goes with --check"}
 		}
 		if err != nil {
 			return c.finish(err)
+		}
+		if *check {
+			file := workflow.SettingsPath
+			if len(pos) > 0 {
+				file = pos[0]
+			}
+			return checkSettings(c, file)
 		}
 		fmt.Fprint(stdout, workflow.SettingsTemplate())
 		return exitOK
@@ -121,6 +134,48 @@ func cmdWorkflow(_ context.Context, stdout, stderr io.Writer, args []string) int
 		return c.finish(err)
 	}
 	fmt.Fprint(stdout, text)
+	return exitOK
+}
+
+// checkSettings is `vaquero workflow settings --check [FILE]` (VAQ-279): it
+// reads a settings file with ParseSettings, the one reader of the format,
+// and prints each problem with its line. No server, no network. Exit 0 when
+// the file is readable, 1 when it is not.
+func checkSettings(c *cmd, file string) int {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		fmt.Fprintf(c.stderr, "%s: can't be read: %v\n", file, errors.Unwrap(err))
+		return exitFail
+	}
+	_, problems := workflow.ParseSettings(string(b))
+	type problemJSON struct {
+		Section string `json:"section,omitempty"`
+		Line    int    `json:"line,omitempty"`
+		Say     string `json:"say"`
+	}
+	out := make([]problemJSON, 0, len(problems))
+	for _, p := range problems {
+		out = append(out, problemJSON{Section: p.Section, Line: p.Line, Say: p.Say})
+	}
+	c.emit(map[string]any{"file": file, "readable": len(problems) == 0, "problems": out}, func() {
+		if len(problems) == 0 {
+			fmt.Fprintf(c.stdout, "%s is readable.\n", file)
+			return
+		}
+		for _, p := range problems {
+			where := file
+			if p.Line > 0 {
+				where += ":" + strconv.Itoa(p.Line)
+			}
+			if p.Section != "" {
+				where += " (" + p.Section + ")"
+			}
+			fmt.Fprintf(c.stdout, "%s: %s\n", where, p.Say)
+		}
+	})
+	if len(problems) > 0 {
+		return exitFail
+	}
 	return exitOK
 }
 

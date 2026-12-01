@@ -24,6 +24,8 @@ The project, {project} below, is the part of {{ticket}}'s key before the dash (V
 - "The workflow settings' {Section} section is missing or unfilled: fill it in .vaquero/workflow.md and commit it." ({Section} is the section's name; a section still holding the template's `<…>` text is unfilled.)
 - "The workflow settings' {Section} section can't be read: {what}." ({what} is what is outside the format.)
 
+A quick check of the whole file: with the repository checked out, `vaquero workflow settings --check .vaquero/workflow.md` (no server needed) reads a copy with the one reader of this format and prints each problem with its line; exit 0 means every section is readable. It reads the file on disk, not main's copy, so use it on a copy you wrote out from `read_file`'s answer. The formats below are what it applies.
+
 What makes a section readable, for the sections it uses:
 
 - The Gate section is exactly one fenced code block holding one line, the command; notes may follow it as text. No block, two or more, an empty block or a command over one line can't be read.

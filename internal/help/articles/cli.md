@@ -98,6 +98,7 @@ Every command that talks to a server takes `--server NAME`, `--agent NAME` and `
 | `vaquero workflow NAME [--ticket TICKET] [--project KEY] [--kind KIND]` | Print a workflow prompt with its arguments filled in, the same text an MCP client gets: `plan --ticket TICKET`, or `audit --project KEY --kind KIND`, where KIND is `qa`, `hygiene`, `continuity` or `docs`. A missing or wrong argument exits 2 naming it: "Give --kind: qa, hygiene, continuity or docs." Needs no server |
 | `vaquero workflow pack KIND` | Print an audit pack template, `qa`, `hygiene`, `continuity` or `docs`, to copy into a project and fill in; needs no server |
 | `vaquero workflow settings` | Print the [workflow settings](/help/agent-workflow#workflow-settings) template, the file the workflow prompts read at `.vaquero/workflow.md`, to fill in and commit; needs no server |
+| `vaquero workflow settings --check [FILE]` | Read a settings file (default `.vaquero/workflow.md`) the way the prompts must and print each problem with its line, exit 0 when every section is readable and 1 when not (`--json` lists the problems); needs no server and no network |
 | `vaquero token new NAME [--agent AGENT]` / `list` / `delete PREFIX` | API tokens; a new token is printed once. With `--agent` the token is made for that agent and acts as it (see [API tokens](/help/api-tokens#making-a-token)) |
 | `vaquero server new NAME URL TOKEN` / `list` / `use NAME` / `delete NAME` | Servers to talk to; `-` as the token reads it from standard input, keeping it out of your shell history |
 

@@ -125,7 +125,7 @@ The workflow prompts take a repository's own rules from one file, `.vaquero/work
 
     vaquero workflow settings > .vaquero/workflow.md
 
-Fill it in and commit it. Every prompt reads it from main, through Vaquero (as `read_file` does), when it starts. Text before the first section is context, and so is a `###` heading inside one. A section still holding a placeholder in angle brackets is unfilled. The six sections, found by their exact headings:
+`vaquero workflow settings --check` (or `--check FILE`) reads the file you wrote and lists each problem with its line, exit 0 when it is readable; run it before you commit, or in CI. Fill it in and commit it. Every prompt reads it from main, through Vaquero (as `read_file` does), when it starts. Text before the first section is context, and so is a `###` heading inside one. A section still holding a placeholder in angle brackets is unfilled. The six sections, found by their exact headings:
 
 | Section | What it holds |
 |---|---|
