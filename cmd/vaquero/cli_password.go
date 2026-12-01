@@ -52,6 +52,13 @@ func cmdPassword(ctx context.Context, stdout, stderr io.Writer, args []string) i
 	if agent == "" {
 		agent = os.Getenv("VAQUERO_AGENT")
 	}
+	if local {
+		// Before asking twice: a restore or import holds the lock and no
+		// server answers (VAQ-311).
+		if err := maintenanceRunning(p.DataDir); err != nil {
+			return c.finish(err)
+		}
+	}
 	pw, err := askPassword(stderr)
 	if err != nil {
 		return c.finish(err)
@@ -115,6 +122,9 @@ func setPasswordStopped(ctx context.Context, dataDir, dbPath, agent, pw string) 
 	}
 	release, _, err := lockfile.AcquireRole(dataDir, lockfile.RoleMaintenance)
 	if errors.Is(err, lockfile.ErrLocked) {
+		if err := maintenanceRunning(dataDir); err != nil {
+			return false, err
+		}
 		return false, nil
 	}
 	if err != nil {
@@ -141,6 +151,16 @@ func setPasswordStopped(ctx context.Context, dataDir, dbPath, agent, pw string) 
 		return false, message(inv.Fields["password"])
 	}
 	return err == nil, err
+}
+
+// maintenanceRunning is the refusal when a backup restore or import holds
+// the data directory's lock: no server answers then, and the password can
+// wait for it to finish. Any other holder, or none, is nil.
+func maintenanceRunning(dataDir string) error {
+	if _, role, running, _ := lockfile.HolderRole(dataDir); running && role == lockfile.RoleMaintenance {
+		return message("A backup restore or import is running; run vaquero password when it finishes.")
+	}
+	return nil
 }
 
 // askPassword reads the new password: on a terminal prompted twice with

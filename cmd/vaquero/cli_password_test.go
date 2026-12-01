@@ -210,6 +210,25 @@ func TestPasswordIgnoresTheSavedCurrentServer(t *testing.T) {
 	}
 }
 
+// While a restore or import holds the lock, the command says so instead
+// of "can't reach" (VAQ-311), before asking for a password.
+func TestPasswordWhileMaintenanceHoldsTheLock(t *testing.T) {
+	dir, _ := localEnv(t)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	release, _, err := lockfile.AcquireRole(dir, lockfile.RoleMaintenance)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	cliStdin(t, "correct horse battery\n")
+	code, _, errOut := cli(t, "password")
+	if code != 1 || strings.TrimSpace(errOut) != "A backup restore or import is running; run vaquero password when it finishes." {
+		t.Fatalf("exit %d: %q", code, errOut)
+	}
+}
+
 func passwordIs(e *webtest.Env, try string) (set, ok bool, err error) {
 	if set, err = core.PasswordSet(context.Background(), e.Deps.R); err != nil || !set {
 		return set, false, err
