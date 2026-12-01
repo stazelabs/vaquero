@@ -77,8 +77,8 @@ func (c *Code) rows() []string {
 // with the reference's mask forced (testdata/golden.txt says why).
 func TestGolden(t *testing.T) {
 	cases := readGolden(t)
-	if len(cases) < 16 {
-		t.Fatalf("read %d golden cases, want at least 16", len(cases))
+	if len(cases) < 27 {
+		t.Fatalf("read %d golden cases, want at least 27", len(cases))
 	}
 	versions, masks := map[int]bool{}, map[int]bool{}
 	for _, g := range cases {
@@ -114,7 +114,7 @@ func TestGolden(t *testing.T) {
 			}
 		})
 	}
-	for _, v := range []int{1, 2, 6, 7, 10, 14, 20} {
+	for v := 1; v <= 20; v++ {
 		if !versions[v] {
 			t.Errorf("no golden case at version %d", v)
 		}
