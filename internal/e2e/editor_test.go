@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"regexp"
 	"runtime"
 	"strings"
@@ -30,11 +31,30 @@ import (
 )
 
 // The Markdown editor (VAQ-6) over the ticket page's body boxes: images in
-// place, uploads, the saved text, its keys and run V's machinery. Each
-// runs at 375, 640, 768 and 1280 px, light and dark.
+// place, uploads, the saved text, its keys and run V's machinery.
+//
+// A test of behaviour (keys, saves, uploads) runs through eachSize, at 1280
+// px light only; a test whose point is layout or theme (it asserts a width,
+// a position in the viewport, or what a narrow page or dark scheme draws)
+// runs through eachLayout, at 375, 640, 768 and 1280 px, light and dark.
+// VQ_E2E_ALL_SIZES=1 runs every eachSize test at all eight too; the
+// quality gate workflow (CI and releases) sets it (VAQ-317).
 
-// eachSize runs body once per width and scheme, as its own subtest.
+// allSizes is VQ_E2E_ALL_SIZES=1.
+var allSizes = os.Getenv("VQ_E2E_ALL_SIZES") == "1"
+
+// eachSize runs body at 1280 px light, as the subtest 1280-light, or at
+// every width and scheme with VQ_E2E_ALL_SIZES=1.
 func eachSize(t *testing.T, body func(t *testing.T, w int64, sc string)) {
+	if allSizes {
+		eachLayout(t, body)
+		return
+	}
+	t.Run("1280-light", func(t *testing.T) { body(t, 1280, "light") })
+}
+
+// eachLayout runs body once per width and scheme, as its own subtest.
+func eachLayout(t *testing.T, body func(t *testing.T, w int64, sc string)) {
 	for _, w := range []int64{375, 640, 768, 1280} {
 		for _, sc := range []string{"light", "dark"} {
 			t.Run(fmt.Sprintf("%d-%s", w, sc), func(t *testing.T) { body(t, w, sc) })
@@ -172,10 +192,11 @@ func editorFixture(t *testing.T, key, body string) (*webtest.Env, *fixture, stri
 // TestEditorPasteImageShowsInPlace (AD-R7, AD-R8): a PNG pasted into the
 // description, the plan, the new comment and a comment being edited is
 // uploaded, its Markdown goes in on a line of its own, and the image shows
-// in the editor once the cursor leaves that line.
+// in the editor once the cursor leaves that line. At every size: the one
+// test of the images in place in all four boxes, at phone width and dark.
 func TestEditorPasteImageShowsInPlace(t *testing.T) {
 	img := bytesOf(galleryPNG(t, 40, 20))
-	eachSize(t, func(t *testing.T, w int64, sc string) {
+	eachLayout(t, func(t *testing.T, w int64, sc string) {
 		env, _, cid := editorFixture(t, "IMG", "Text.")
 		p := openSized(t, env, w, sc)
 		p.goTo("/t/IMG-1")
@@ -313,10 +334,10 @@ func TestEditorCursorShowsMarkdown(t *testing.T) {
 }
 
 // TestEditorFileChip (AD-R7): a pasted PDF shows as a chip with its name
-// and size.
+// and size. At every size: the chip must fit a phone's width.
 func TestEditorFileChip(t *testing.T) {
 	pdf := bytesOf(append([]byte("%PDF-1.4\n"), make([]byte, 3000)...))
-	eachSize(t, func(t *testing.T, w int64, sc string) {
+	eachLayout(t, func(t *testing.T, w int64, sc string) {
 		env, _, _ := editorFixture(t, "CHP", "")
 		p := openSized(t, env, w, sc)
 		p.goTo("/t/CHP-1")
@@ -606,9 +627,10 @@ func TestEditorNoJS(t *testing.T) {
 // TestEditorInQuickCreate (AB's quick create, AD-R6): over Focus, a page
 // that loaded no editor, More fields' description gets the editor (the
 // bundle loaded then, with the nonce); Cmd+Enter in it creates the ticket
-// with the text as typed; Escape in it closes the dialog, the one open.
+// with the text as typed; Escape in it closes the dialog, the one open. At
+// every size: the editor inside the dialog, at phone width and dark.
 func TestEditorInQuickCreate(t *testing.T) {
-	eachSize(t, func(t *testing.T, w int64, sc string) {
+	eachLayout(t, func(t *testing.T, w int64, sc string) {
 		env, f := shortcutsFixture(t)
 		p := openSized(t, env, w, sc)
 		p.goTo("/p/WEB")
@@ -650,9 +672,10 @@ const suggestTop = `(function () { var li = document.querySelector(".vq-editor .
 
 // TestEditorSuggestsTickets (AD-R9, AD-R10): typing a key's prefix lists
 // tickets, Enter puts in the plain key, "UTF-8" opens nothing, Escape closes
-// the list and keeps the box, and the list stays inside the viewport.
+// the list and keeps the box, and the list stays inside the viewport. At
+// every size: the viewport check is its point.
 func TestEditorSuggestsTickets(t *testing.T) {
-	eachSize(t, func(t *testing.T, w int64, sc string) {
+	eachLayout(t, func(t *testing.T, w int64, sc string) {
 		env, f, _ := editorFixture(t, "SUG", "Text.")
 		for i := 2; i <= 12; i++ {
 			f.ticket(fmt.Sprintf("Filler %d", i), "Todo")
@@ -911,10 +934,11 @@ func TestEditorSuggestKeys(t *testing.T) {
 // new-ticket form shows in the editor, and creating the ticket attaches it:
 // the description shows the image, the Attachments list has the file and
 // History says "with 1 file". A second tab pasting at the same time keeps
-// its own file apart (Review focus 4).
+// its own file apart (Review focus 4). At every size: the new-ticket
+// page's editor, at phone width and dark.
 func TestNewTicketPasteImage(t *testing.T) {
 	img := bytesOf(galleryPNG(t, 40, 20))
-	eachSize(t, func(t *testing.T, w int64, sc string) {
+	eachLayout(t, func(t *testing.T, w int64, sc string) {
 		env := webtest.New(t)
 		newProject(t, env, "NEW")
 		const sel = `#f-body`

@@ -91,8 +91,8 @@ build: gen ## Generate, then build bin/vaquero for this machine
 test: ## Run all tests
 	CGO_ENABLED=0 $(GO) test ./...
 
-e2e: ## Run the browser tests in headless Chrome (internal/e2e; they skip when no Chrome is installed)
-	CGO_ENABLED=0 $(GO) test -tags e2e -count=1 ./internal/e2e/
+e2e: ## Run the browser tests in headless Chrome, in E2E_SHARDS processes (4); VQ_E2E_ALL_SIZES=1 runs every size (they skip when no Chrome is installed)
+	./scripts/e2e.sh
 
 cover: ## Run tests and list coverage by function
 	CGO_ENABLED=0 $(GO) test -coverprofile=coverage.out ./... >/dev/null && $(GO) tool cover -func=coverage.out | sort -k3 -n

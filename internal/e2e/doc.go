@@ -3,7 +3,14 @@
 // (make e2e), boot webtest's server (a fixed clock, core to arrange
 // state), and skip when no Chrome or Chromium is installed, unless
 // VQ_E2E_REQUIRE_CHROME is set (the gate workflow sets it). They wait on
-// the page's own state, never on a timer.
+// the page's own state, never on a timer. make e2e (scripts/e2e.sh) builds
+// them once and runs them in E2E_SHARDS processes at once, each with its own
+// Chrome; a test must never depend on another having run.
+//
+// The editor tests run at 1280 px light through eachSize, or at 375, 640,
+// 768 and 1280 px in both schemes through eachLayout when their point is
+// layout or theme; VQ_E2E_ALL_SIZES=1 runs every eachSize test at all
+// eight as well, and the gate workflow sets it (VAQ-317).
 //
 // The harness (harness_test.go) runs one browser per test run and a fresh
 // browser context, with its own temp profile, per test. open sets the true
