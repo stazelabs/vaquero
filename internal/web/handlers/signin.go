@@ -35,9 +35,52 @@ func SignInState(d Deps) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			req := r
 			ctx := templates.WithSignIn(r.Context(), func() bool { return signedIn(d, req) })
-			next.ServeHTTP(w, r.WithContext(ctx))
+			r = r.WithContext(ctx)
+			next.ServeHTTP(&noStoreWriter{ResponseWriter: w, signedIn: func() bool { return IsSignedIn(r) }}, r)
 		})
 	}
+}
+
+// noStoreWriter marks an HTML answer to a signed-in request no-store when
+// its header goes out (VAQ-304), so Back after Sign out on a shared phone
+// shows no cached tracker page. Only a response that is HTML and names no
+// Cache-Control of its own is touched; the sign-in state is read, once, only
+// then. Other answers (static files, event streams, attachments) keep theirs.
+type noStoreWriter struct {
+	http.ResponseWriter
+	signedIn func() bool
+	done     bool
+}
+
+func (n *noStoreWriter) WriteHeader(code int) {
+	if !n.done {
+		n.done = true
+		h := n.Header()
+		if h.Get("Cache-Control") == "" && strings.HasPrefix(h.Get("Content-Type"), "text/html") && n.signedIn() {
+			h.Set("Cache-Control", "no-store")
+		}
+	}
+	n.ResponseWriter.WriteHeader(code)
+}
+
+func (n *noStoreWriter) Write(b []byte) (int, error) {
+	if !n.done {
+		n.WriteHeader(http.StatusOK)
+	}
+	return n.ResponseWriter.Write(b)
+}
+
+// Unwrap lets http.NewResponseController reach the real writer.
+func (n *noStoreWriter) Unwrap() http.ResponseWriter { return n.ResponseWriter }
+
+// signInStillHolds is signedIn judged on the session store as it is now, for
+// a request that outlives its sign-in check (the live stream, VAQ-307).
+func signInStillHolds(d Deps, r *http.Request) bool {
+	after, err := d.R.SessionsValidAfter(r.Context(), d.Actor.ID)
+	if err != nil {
+		return false
+	}
+	return d.SignIn.Current(r, after)
 }
 
 // signedIn reports whether r's browser is signed in as the owner.

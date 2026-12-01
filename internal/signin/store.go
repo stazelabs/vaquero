@@ -3,6 +3,7 @@ package signin
 import (
 	"database/sql"
 	"reflect"
+	"sync"
 	"time"
 
 	"github.com/alexedwards/scs/sqlite3store"
@@ -18,6 +19,15 @@ const table = "web_sessions"
 // request would REPLACE its row on the single writer connection.
 const slideThrottle = time.Hour
 
+// tombstoneKeep is how long a destroyed token is remembered (VAQ-306), and
+// tombstoneMax how many are: past it the oldest go first. A request that was
+// in flight when its browser signed out finishes within seconds, far inside
+// ten minutes.
+const (
+	tombstoneKeep = 10 * time.Minute
+	tombstoneMax  = 10000
+)
+
 // store reads sessions on the reader pool and writes them on the writer.
 // Find and All use the reader; Commit and Delete (and the expired-row
 // cleanup goroutine, started once by the embedded store) use the writer.
@@ -29,18 +39,77 @@ const slideThrottle = time.Hour
 // than IdleTimeout after its last request, never later, and the absolute
 // Lifetime is untouched. Any change to the data still commits at once, and
 // sign-out's Destroy goes to Delete.
+//
+// Delete also remembers the token, in memory, for tombstoneKeep, and Commit
+// refuses a remembered one (VAQ-306): scs marks every loaded session
+// modified, so a request in flight while its browser signed out would
+// otherwise write the row back and bring the sign-in with it.
 type store struct {
 	*sqlite3store.SQLite3Store
 	r     *sql.DB
 	codec scs.Codec
+	now   func() time.Time
+
+	// wmu orders a Delete (bury, then delete the row) against a Commit
+	// (check the tombstone, then write), so a commit can't pass the check
+	// and write after the sign-out's delete. mu guards tombs and is held
+	// only briefly.
+	wmu   sync.Mutex
+	mu    sync.Mutex
+	tombs map[string]time.Time // token to when it was destroyed
 }
 
-func newStore(r, w *sql.DB, codec scs.Codec) *store {
+func newStore(r, w *sql.DB, codec scs.Codec, now func() time.Time) *store {
 	return &store{
 		SQLite3Store: sqlite3store.NewWithConfig(w, sqlite3store.Config{TableName: table, CleanUpInterval: 5 * time.Minute}),
 		r:            r,
 		codec:        codec,
+		now:          now,
+		tombs:        map[string]time.Time{},
 	}
+}
+
+// Delete removes the session and remembers its token.
+func (s *store) Delete(token string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	s.bury(token)
+	return s.SQLite3Store.Delete(token)
+}
+
+func (s *store) bury(token string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	if len(s.tombs) >= tombstoneMax {
+		for t, at := range s.tombs {
+			if now.Sub(at) >= tombstoneKeep {
+				delete(s.tombs, t)
+			}
+		}
+	}
+	for len(s.tombs) >= tombstoneMax {
+		oldest, first := "", true
+		var at time.Time
+		for t, a := range s.tombs {
+			if first || a.Before(at) {
+				oldest, at, first = t, a, false
+			}
+		}
+		delete(s.tombs, oldest)
+	}
+	s.tombs[token] = now
+}
+
+func (s *store) buried(token string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	at, ok := s.tombs[token]
+	if ok && s.now().Sub(at) >= tombstoneKeep {
+		delete(s.tombs, token)
+		return false
+	}
+	return ok
 }
 
 // Find reads the live (unexpired) session on the reader.
@@ -80,6 +149,11 @@ func (s *store) All() (map[string][]byte, error) {
 // Commit writes the session on the writer unless the throttle says the
 // stored row already says the same thing.
 func (s *store) Commit(token string, b []byte, expiry time.Time) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	if s.buried(token) {
+		return nil
+	}
 	if s.unchanged(token, b, expiry) {
 		return nil
 	}

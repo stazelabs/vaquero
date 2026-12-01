@@ -4,7 +4,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
+	"net/netip"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -15,6 +17,7 @@ import (
 	"github.com/stazelabs/vaquero/internal/api"
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/db/gen"
+	"github.com/stazelabs/vaquero/internal/signin"
 	"github.com/stazelabs/vaquero/internal/timefmt"
 )
 
@@ -89,7 +92,7 @@ func resolveSession(r *http.Request, d Deps, accepts func(actorID string) bool) 
 	// Ancestry runs in both modes (AE-R6): hosted mode has one user, so a
 	// process on this machine is as much the owner's as in local mode.
 	// VAQ-104 (more users) revisits it.
-	pids, ok := parseAncestors(r.Header.Get(AncestorsHeader))
+	pids, ok := requestAncestors(r, d)
 	if !ok {
 		return sessionRef{}, false
 	}
@@ -113,6 +116,29 @@ func sessionByAncestors(r *http.Request, d Deps, pids []int64, accepts func(acto
 		}
 	}
 	return sessionRef{}, false
+}
+
+// requestAncestors is the process ids a request's Vaquero-Ancestors names,
+// read only from this machine (VAQ-308): a remote vaquero mcp sends the pids
+// of another machine, which can match an unrelated harness here. The peer
+// must be a loopback address and the Host not the public one (a tunnel's
+// agent connects from loopback with the public Host).
+func requestAncestors(r *http.Request, d Deps) ([]int64, bool) {
+	h := r.Header.Get(AncestorsHeader)
+	if h == "" || !loopbackPeer(r) || !signin.Loopback(r, d.Cfg) {
+		return nil, false
+	}
+	return parseAncestors(h)
+}
+
+// loopbackPeer is whether the connection comes from a loopback address.
+func loopbackPeer(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	a, err := netip.ParseAddr(strings.TrimSpace(host))
+	return err == nil && a.Unmap().IsLoopback()
 }
 
 // parseAncestors reads "pid,pid,…": 1 to maxAncestors positive numbers.
@@ -582,7 +608,7 @@ func pinHookSession(r *http.Request, d Deps, s sessionRef, hookID string) (sessi
 // own session can't be told apart, and a false pause is worse than a
 // missed one (ancestry is unreadable only off macOS and Linux).
 func sharedContext(r *http.Request, d Deps, in hookInput, own sessionRef, matched bool) string {
-	if _, ok := parseAncestors(r.Header.Get(AncestorsHeader)); !ok {
+	if _, ok := requestAncestors(r, d); !ok {
 		return ""
 	}
 	clean := func(p string) string {

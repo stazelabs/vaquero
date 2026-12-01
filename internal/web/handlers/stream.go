@@ -18,6 +18,9 @@ var streamPing = 25 * time.Second
 // it the quiet state and the ages never redraw.
 var streamSessionsTick = 60 * time.Second
 
+// streamSignInCheck is how often a hosted-mode stream re-checks its sign-in.
+var streamSignInCheck = 30 * time.Second
+
 // Stream is GET /events/stream: server-sent events announcing that the
 // tracker changed. Every Deps.StreamPoll it reads the newest event sequence
 // number and, when it rose, sends "event: change" with the sequence as its
@@ -38,6 +41,10 @@ var streamSessionsTick = 60 * time.Second
 // nothing made between a render and its stream, or while the server was
 // down, goes unannounced; otherwise only the id is sent, so the browser's
 // next reconnect starts from it.
+//
+// In hosted mode the stream asks every streamSignInCheck whether its browser
+// is still signed in and ends when it is not (VAQ-307); the page's next
+// request meets the sign-in gate.
 //
 // The stream clears the server's read and write deadlines so it can stay
 // open, and ends when the request does or the server shuts down.
@@ -84,9 +91,20 @@ func Stream(d Deps) http.HandlerFunc {
 		minute := time.NewTicker(streamSessionsTick)
 		defer minute.Stop()
 		quiet := time.Duration(0)
+		var signInTick <-chan time.Time
+		if d.SignIn != nil {
+			t := time.NewTicker(streamSignInCheck)
+			defer t.Stop()
+			signInTick = t.C
+		}
 		for {
 			due := false
 			select {
+			case <-signInTick:
+				if !signInStillHolds(d, r) {
+					return
+				}
+				continue
 			case <-ctx.Done():
 				return
 			case <-d.Shutdown:
@@ -205,7 +223,10 @@ var readEventSeq = func(ctx context.Context, d Deps) (int64, error) { return d.R
 func withSeq(d Deps, applies func(*http.Request) bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if applies(r) && r.Header.Get("HX-Request") != "true" {
+			// A hosted-mode page shown signed out (the licences) renders
+			// nothing from the sequence and has no stream (VAQ-307).
+			signedOut := templates.SignInOn(r.Context()) && !templates.SignedIn(r.Context())
+			if !signedOut && applies(r) && r.Header.Get("HX-Request") != "true" {
 				// A page reads it first, before anything it shows.
 				if seq, err := readEventSeq(r.Context(), d); err == nil {
 					r = r.WithContext(templates.WithEventSeq(r.Context(), seq))
