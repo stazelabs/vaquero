@@ -18,6 +18,7 @@
     "cat-in-progress": "circle-dot",
     "cat-in-review": "eye",
     "cat-todo": "circle",
+    "checked": "check",
     "claim": "lock",
     "close": "x",
     "comment": "message-square",

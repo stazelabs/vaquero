@@ -348,6 +348,9 @@ func ticketView(r *http.Request, d Deps, t gen.Ticket, p gen.Project) (templates
 		return v, err
 	}
 	v.Commits = commitsView(d, p, v.Key)
+	if v.Criteria, err = criteriaPage(ctx, d, p, t, v.Key, now); err != nil {
+		return v, err
+	}
 	if v.Comments, err = commentRows(ctx, d, t.ID, r.URL.Query().Get("edit"), now, lk); err != nil {
 		return v, err
 	}

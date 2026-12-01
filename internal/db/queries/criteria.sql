@@ -56,3 +56,21 @@ DELETE FROM criterion_evidence WHERE ticket_id IN (SELECT id FROM tickets WHERE 
 
 -- name: DeleteProjectCriteria :exec
 DELETE FROM criteria WHERE ticket_id IN (SELECT id FROM tickets WHERE project_id = ?);
+
+-- name: ListDecisionRunCriteria :many
+-- For each given decision naming a run (a merge approval), the run's
+-- tickets that have criteria, in the run's order: each ticket's key now and
+-- how many of its criteria that aren't removed are met or waived, of how
+-- many. One read for a page of cards (VAQ-331).
+SELECT d.id AS decision_id, p.key AS project_key, t.number,
+       CAST(coalesce(sum(c.state IN ('met', 'waived')), 0) AS INTEGER) AS met_or_waived,
+       count(*) AS total
+FROM decisions d
+JOIN runs r ON r.project_id = d.project_id AND r.name = d.run_id
+JOIN run_tickets rt ON rt.run_id = r.id
+JOIN tickets t ON t.id = rt.ticket_id
+JOIN projects p ON p.id = t.project_id
+JOIN criteria c ON c.ticket_id = t.id AND c.state <> 'removed'
+WHERE d.id IN (sqlc.slice('ids'))
+GROUP BY d.id, rt.position, t.id
+ORDER BY d.id, rt.position, t.id;

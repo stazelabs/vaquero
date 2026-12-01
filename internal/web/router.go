@@ -247,6 +247,8 @@ func NewRouter(d handlers.Deps) http.Handler {
 			r.Post("/refs/{id}/delete", handlers.RefDelete(d))
 			r.Get("/link-targets", handlers.LinkTargets(d))
 			r.Get("/commits", handlers.TicketCommits(d))
+			r.Get("/criteria", handlers.TicketCriteria(d))
+			r.With(fs).Post("/criteria/{n}", handlers.TicketCriterion(d))
 			r.Get("/changes/{seq}", handlers.TicketChanges(d))
 			r.Get("/plan", handlers.TicketPlan(d))
 			r.With(fs).Post("/plan", handlers.PlanSave(d))

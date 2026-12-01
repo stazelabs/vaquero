@@ -246,6 +246,9 @@ templ cardItem(k board.Card) {
 					if k.Run != "" {
 						@runMark(k.Run)
 					}
+					if k.Criteria != nil {
+						@criteriaMark(k.Criteria, "h-3 w-3 shrink-0")
+					}
 					for _, t := range k.Tags {
 						<span class="rounded-sm bg-accent/10 px-1 text-ink/80">{ t }</span>
 					}
@@ -280,6 +283,15 @@ templ runMark(name string) {
 	<span data-run={ name } class="inline-flex min-w-0 items-center gap-0.5 truncate text-muted">
 		@IconClass("run", "h-3 w-3 shrink-0")
 		{ name }
+	</span>
+}
+
+// criteriaMark is a ticket's criteria count on a card or row (VAQ-331):
+// the glyph and "3/5", in words for screen readers.
+templ criteriaMark(c *board.CriteriaCount, glyph string) {
+	<span data-card-criteria role="img" aria-label={ criteriaMetLabel(c) } title={ criteriaMetLabel(c) } class="inline-flex shrink-0 items-center gap-0.5 text-muted">
+		@IconClass("criterion", glyph)
+		{ criteriaShort(c) }
 	</span>
 }
 
@@ -368,6 +380,9 @@ templ rowLinkWith(k board.Card, reason string, full, claim, status bool) {
 				}
 				if full && k.Run != "" {
 					@runMark(k.Run)
+				}
+				if full && k.Criteria != nil {
+					@criteriaMark(k.Criteria, "h-3.5 w-3.5 shrink-0")
 				}
 				if full {
 					for _, t := range k.Tags {

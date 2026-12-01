@@ -20,6 +20,7 @@ var uiIcons = map[string]string{
 	"cat-in-progress":      "<circle cx=\"12\" cy=\"12\" r=\"1\"></circle><circle cx=\"12\" cy=\"12\" r=\"10\"></circle>",
 	"cat-in-review":        "<path d=\"M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0\"></path><circle cx=\"12\" cy=\"12\" r=\"3\"></circle>",
 	"cat-todo":             "<circle cx=\"12\" cy=\"12\" r=\"10\"></circle>",
+	"checked":              "<path d=\"M20 6 9 17l-5-5\"></path>",
 	"claim":                "<rect x=\"3\" y=\"11\" width=\"18\" height=\"11\" rx=\"2\" ry=\"2\"></rect><path d=\"M7 11V7a5 5 0 0 1 10 0v4\"></path>",
 	"close":                "<path d=\"M18 6 6 18\"></path><path d=\"m6 6 12 12\"></path>",
 	"comment":              "<path d=\"M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z\"></path>",

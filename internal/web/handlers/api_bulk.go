@@ -242,7 +242,8 @@ func runBulkItem(ctx context.Context, d Deps, actor gen.Actor, i int, it bulkIte
 	version := it.Version
 	var failed *api.Failure
 	var cause error
-	// moved: a move ran, so the answer warns about open criteria.
+	// moved: a move or a status update ran, so the answer warns about open
+	// criteria.
 	moved := false
 	// after notes a ticket an update or move returned.
 	after := func(nt gen.Ticket) {
@@ -281,8 +282,11 @@ func runBulkItem(ctx context.Context, d Deps, actor gen.Actor, i int, it bulkIte
 			n := &names{ctx: ctx, d: d, p: p, fields: map[string]string{}}
 			pt := it.Update.patch(n)
 			if failed, cause = n.failure(), n.err; failed == nil {
+				prev := cur.StatusID
 				if nt, err = d.Core.PatchTicket(ctx, by, t.ID, pt, version); err == nil {
 					after(nt)
+					// A status change is a move too (as PATCH warns).
+					moved = moved || nt.StatusID != prev
 				}
 			}
 		case "criteria":

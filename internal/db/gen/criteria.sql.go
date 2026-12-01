@@ -236,6 +236,72 @@ func (q *Queries) ListCriterionEvidence(ctx context.Context, ticketID string) ([
 	return items, nil
 }
 
+const listDecisionRunCriteria = `-- name: ListDecisionRunCriteria :many
+SELECT d.id AS decision_id, p.key AS project_key, t.number,
+       CAST(coalesce(sum(c.state IN ('met', 'waived')), 0) AS INTEGER) AS met_or_waived,
+       count(*) AS total
+FROM decisions d
+JOIN runs r ON r.project_id = d.project_id AND r.name = d.run_id
+JOIN run_tickets rt ON rt.run_id = r.id
+JOIN tickets t ON t.id = rt.ticket_id
+JOIN projects p ON p.id = t.project_id
+JOIN criteria c ON c.ticket_id = t.id AND c.state <> 'removed'
+WHERE d.id IN (/*SLICE:ids*/?)
+GROUP BY d.id, rt.position, t.id
+ORDER BY d.id, rt.position, t.id
+`
+
+type ListDecisionRunCriteriaRow struct {
+	DecisionID  string
+	ProjectKey  string
+	Number      int64
+	MetOrWaived int64
+	Total       int64
+}
+
+// For each given decision naming a run (a merge approval), the run's
+// tickets that have criteria, in the run's order: each ticket's key now and
+// how many of its criteria that aren't removed are met or waived, of how
+// many. One read for a page of cards (VAQ-331).
+func (q *Queries) ListDecisionRunCriteria(ctx context.Context, ids []string) ([]ListDecisionRunCriteriaRow, error) {
+	query := listDecisionRunCriteria
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDecisionRunCriteriaRow{}
+	for rows.Next() {
+		var i ListDecisionRunCriteriaRow
+		if err := rows.Scan(
+			&i.DecisionID,
+			&i.ProjectKey,
+			&i.Number,
+			&i.MetOrWaived,
+			&i.Total,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const removeCriterion = `-- name: RemoveCriterion :exec
 UPDATE criteria SET state = 'removed', updated_by = ?, updated_at = ?
 WHERE ticket_id = ? AND number = ?

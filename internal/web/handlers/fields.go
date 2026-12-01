@@ -41,7 +41,8 @@ var fieldBoxes = map[string]bool{
 // version, so the next chip isn't refused). A stale save answers the part
 // as it is now with the toast staleTicket; a refused value answers the part
 // with its message under the chip and what was typed kept; a save on a
-// ticket someone else claims goes through and says so (ruling V-R12).
+// ticket someone else claims goes through and says so (ruling V-R12), as
+// does a move into review or done with criteria open (VAQ-331).
 // Without htmx it answers 303 to the ticket with a toast, and a refused
 // value the page itself (422).
 func TicketFields(d Deps) http.HandlerFunc {
@@ -135,6 +136,16 @@ func TicketFields(d Deps) http.HandlerFunc {
 		if err != nil {
 			serverError(w, r, d, err)
 			return
+		}
+		if saved.StatusID != t.StatusID {
+			// A move into review or done with criteria open says so
+			// (VAQ-331), beside any claim's note.
+			warn, err := moveCriteriaWarning(r.Context(), d, saved)
+			if err != nil {
+				serverError(w, r, d, err)
+				return
+			}
+			note = strings.TrimSpace(note + " " + warn)
 		}
 		if !hx {
 			msg := note
@@ -265,7 +276,9 @@ func fieldsPart(w http.ResponseWriter, r *http.Request, d Deps, t gen.Ticket, p 
 	if desc {
 		head := v
 		head.Edit, head.FieldErr, head.Typed = "", nil, nil
-		renderPart(w, r, d, http.StatusOK, templ.Join(templates.TicketDesc(v), templates.TicketHead(head, true)))
+		// The criteria follow the description: a save may add or remove
+		// them (VAQ-331).
+		renderPart(w, r, d, http.StatusOK, templ.Join(templates.TicketDesc(v), templates.TicketHead(head, true), templates.CriteriaSection(v.Criteria, true)))
 		return
 	}
 	renderPart(w, r, d, http.StatusOK, templates.TicketHead(v, false))
