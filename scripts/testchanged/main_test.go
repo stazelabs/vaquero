@@ -41,6 +41,10 @@ func TestPlanFor(t *testing.T) {
 		{[]string{"internal/e2e/editor_test.go"}, nil, guards, false, true},
 		{[]string{"go.sum"}, []string{"."}, nil, true, false},
 		{[]string{"packaging/homebrew/vaquero.rb.tmpl"}, []string{"."}, []string{"scripts/formula"}, false, false},
+		// The formula's golden is read by the root's TestPublishFormula; a
+		// vendored script runs the browser tests (VAQ-322).
+		{[]string{"scripts/formula/testdata/vaquero.rb.golden"}, []string{"scripts/formula"}, []string{"."}, false, false},
+		{[]string{"internal/web/static/vendor/htmx.min.js"}, []string{"internal/web/static"}, []string{"internal/legal", "internal/web/handlers", "internal/web/templates"}, false, true},
 	} {
 		got := plan(c.files...)
 		readers := slices.Clone(c.readers)

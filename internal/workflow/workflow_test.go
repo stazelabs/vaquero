@@ -480,14 +480,29 @@ func TestWorkPromptSafety(t *testing.T) {
 	}
 	// No push but the run's own branch for CI (VAQ-319), no tag, stash or
 	// reset command anywhere, and no exclamation point.
-	const ciPush = "`git push {remote} {branch}`"
+	const ciPush = "`git push {remote} refs/heads/{branch}:refs/heads/{branch}`"
 	if strings.Count(out, ciPush) != 1 {
 		t.Errorf("the work prompt names %s %d times", ciPush, strings.Count(out, ciPush))
 	}
 	if ask, push := strings.Index(out, "subject merge, the project"), strings.Index(out, ciPush); push < 0 || push > ask {
 		t.Errorf("the CI push isn't before the merge approval: %d %d", push, ask)
 	}
-	for _, bad := range []string{"git push", "git tag", "git stash", "git reset", "--force", "!"} {
+	// VAQ-322: never main, never a full ref, and a Hard stops item naming
+	// pushing still asks first.
+	for _, want := range []string{
+		"always that explicit refspec, never with a force flag",
+		"When {branch} is the project's main branch or starts with `refs/`, push nothing: stop and ask the owner.",
+		"When the Hard stops section names pushing, ask the owner before the push and wait for the yes.",
+		"a Hard stops item naming pushing still asks the owner before it.",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the work prompt lacks %q", want)
+		}
+	}
+	if strings.Contains(out, "is the owner's yes to that push") {
+		t.Error("a CI item still stands for the owner's yes to the push")
+	}
+	for _, bad := range []string{"git push", "git tag", "git stash", "git reset", "--force", "+refs/", "!"} {
 		if strings.Contains(strings.ReplaceAll(out, ciPush, ""), bad) {
 			t.Errorf("the work prompt says %q", bad)
 		}

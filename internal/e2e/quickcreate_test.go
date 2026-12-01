@@ -313,3 +313,27 @@ func TestE2EQuickCreateFewerKeepsText(t *testing.T) {
 	p.goTo("/t/WEB-4")
 	p.until(`document.body.textContent.indexOf("Keep me") >= 0`)
 }
+
+// VAQ-322 (I2): a refusal on a field Fewer fields hid opens the box, so its
+// message shows and takes focus.
+func TestE2EQuickCreateFewerShowsRefusal(t *testing.T) {
+	env, _ := quickWorld(t)
+	p := open(t, env, 1280, 800)
+	p.goTo("/p/WEB")
+	p.key("c")
+	p.until(createOpen)
+	p.click(`[data-create-more]`)
+	p.until(`!!document.getElementById("qc-parent")`)
+	p.typeInto("#qc-parent", "OTH-99")
+	p.click(`[data-create-more]`)
+	p.until(`document.getElementById("vq-create-fields").hidden`)
+	p.typeInto("#qc-title", "Bad parent")
+	p.key(enter)
+	p.until(`!document.getElementById("vq-create-fields").hidden && document.activeElement && document.activeElement.id === "qc-parent"`)
+	if !eval[bool](p, `document.getElementById("qc-parent").getAttribute("aria-invalid") === "true"`) {
+		t.Fatal("the parent isn't marked invalid")
+	}
+	if !eval[bool](p, createOpen) || eval[string](p, `document.querySelector("[data-create-more]").textContent.trim()`) != "Fewer fields" {
+		t.Fatal("the dialog didn't stay open with its fields shown")
+	}
+}

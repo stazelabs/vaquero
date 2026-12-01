@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/stazelabs/vaquero/internal/db/gen"
+	"github.com/stazelabs/vaquero/internal/gitread"
 	"github.com/stazelabs/vaquero/internal/timefmt"
 	"github.com/stazelabs/vaquero/internal/units"
 )
@@ -25,10 +26,16 @@ const recentWork = time.Hour
 // maxRecentCommits caps the count: "50 commits" is as telling as 500.
 const maxRecentCommits = 50
 
+// holdsTimeout bounds all the git reads behind one set of holds. The
+// SessionStart hook gives up after 2 s (hookBudget) and every claim in a
+// shared place waits on these reads, so they get well under that; past it
+// the commit counts are left out and the rest of the warning stands.
+var holdsTimeout = 500 * time.Millisecond
+
 // sessionHolds is, for each of ss, the words for what it holds, by session
 // id: "holds VAQ-1, VAQ-2; doing "X"; 2 commits there in the last hour", or
 // "coordinating, no claims". The commit count is left out when the
-// session's project or branch can't be read.
+// session's project or branch can't be read, or not within holdsTimeout.
 func sessionHolds(ctx context.Context, d Deps, ss []gen.Session) map[string]string {
 	out := map[string]string{}
 	if len(ss) == 0 {
@@ -46,10 +53,11 @@ func sessionHolds(ctx context.Context, d Deps, ss []gen.Session) map[string]stri
 			claims[c.SessionID.String] = append(claims[c.SessionID.String], c.ProjectKey+"-"+strconv.FormatInt(c.Number, 10))
 		}
 	}
-	gctx, cancel := context.WithTimeout(ctx, statusTimeout)
+	gctx, cancel := context.WithTimeout(ctx, holdsTimeout)
 	defer cancel()
+	repos := map[string]*gitread.Repo{}
 	for _, s := range ss {
-		n := recentCommits(gctx, d, s)
+		n := recentCommits(ctx, gctx, d, repos, s)
 		out[s.ID] = holdWords(claims[s.ID], s.Doing, n)
 	}
 	return out
@@ -57,20 +65,25 @@ func sessionHolds(ctx context.Context, d Deps, ss []gen.Session) map[string]stri
 
 // recentCommits is how many commits s's branch has from the last hour, or
 // -1 when that can't be read (no project, no repo, no git, a branch the
-// repo lacks).
-func recentCommits(ctx context.Context, d Deps, s gen.Session) int {
-	if !s.ProjectID.Valid || s.Branch == "" {
+// repo lacks, past gctx's deadline). repos holds each project's repo,
+// opened once (nil: it couldn't be).
+func recentCommits(ctx, gctx context.Context, d Deps, repos map[string]*gitread.Repo, s gen.Session) int {
+	if !s.ProjectID.Valid || s.Branch == "" || gctx.Err() != nil {
 		return -1
 	}
-	p, err := d.R.GetProject(ctx, s.ProjectID.String)
-	if err != nil {
+	repo, seen := repos[s.ProjectID.String]
+	if !seen {
+		if p, err := d.R.GetProject(ctx, s.ProjectID.String); err == nil {
+			if r, f := openRepo(gctx, d, p); f == nil {
+				repo = r
+			}
+		}
+		repos[s.ProjectID.String] = repo
+	}
+	if repo == nil {
 		return -1
 	}
-	repo, f := openRepo(ctx, d, p)
-	if f != nil {
-		return -1
-	}
-	n, err := repo.RecentCommits(ctx, s.Branch, d.Now().Add(-recentWork), maxRecentCommits)
+	n, err := repo.RecentCommits(gctx, s.Branch, d.Now().Add(-recentWork), maxRecentCommits)
 	if err != nil {
 		return -1
 	}

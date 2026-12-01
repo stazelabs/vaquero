@@ -42,6 +42,7 @@ var alsoRead = map[string][]string{
 	"package-lock.json":        {"internal/legal"},
 	"scripts/editor/":          {"internal/legal"},
 	"packaging/":               {"scripts/formula"},
+	"scripts/formula/":         {"."},
 	"internal/web/static/":     {"internal/legal", "internal/web/templates", "internal/web/handlers"},
 	"internal/web/icons/":      {"internal/legal"},
 	"internal/web/templates/":  {"internal/help", "internal/web/handlers"},
@@ -55,7 +56,7 @@ var alsoRead = map[string][]string{
 var wholeTree = []string{"internal/archive", "internal/db", "internal/gitread", "internal/timefmt"}
 
 // e2eInputs are the paths whose change runs the browser tests.
-var e2eInputs = []string{"internal/web/templates/", "internal/web/static/css/", "internal/web/static/js/app.js", "internal/e2e/"}
+var e2eInputs = []string{"internal/web/templates/", "internal/web/static/css/", "internal/web/static/js/app.js", "internal/web/static/vendor/", "internal/e2e/"}
 
 // Plan is what a set of changed paths asks for, as module-relative package
 // directories ("." for the module root): Changed are the packages whose

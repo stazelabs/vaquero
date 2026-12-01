@@ -390,7 +390,9 @@ window.vqDragging = false;
 // with a reload, which would land the owner somewhere else than the delete
 // sends them. From the submit on, no live refresh is sent and the answer to
 // one already out is dropped, until the page is gone (or 5 s pass, should
-// the post never navigate).
+// the post never navigate). A form that only closes a dialog
+// (method="dialog", or a formmethod="dialog" button) never navigates, so
+// it sets nothing.
 (function () {
   var leaving = false;
   var timer = 0;
@@ -401,6 +403,9 @@ window.vqDragging = false;
   }
   document.addEventListener("submit", function (ev) {
     if (ev.defaultPrevented) { return; } // htmx's own, or the confirm dialog's first pass
+    var sub = ev.submitter;
+    var method = sub && sub.hasAttribute("formmethod") ? sub.getAttribute("formmethod") : ev.target.getAttribute("method");
+    if ((method || "").toLowerCase() === "dialog") { return; } // closes a dialog, never navigates
     leaving = true;
     clearTimeout(timer);
     timer = setTimeout(function () { leaving = false; }, 5000);

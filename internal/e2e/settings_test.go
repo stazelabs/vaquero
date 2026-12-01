@@ -248,3 +248,31 @@ func TestE2EProjectDeleteIgnoresLiveRefresh(t *testing.T) {
 	p.reloaded(func() { p.click(`[data-confirm-ok]`) }, `location.pathname === "/"`)
 	p.until(`!!document.getElementById("vq-toast") && document.getElementById("vq-toast").textContent.indexOf("Project SET deleted.") >= 0`)
 }
+
+// Closing a dialog through its method="dialog" form never navigates, so it
+// doesn't hold back live refreshes the way a real post does (VAQ-322).
+func TestE2EDialogCloseKeepsLiveRefresh(t *testing.T) {
+	env := webtest.New(t)
+	newProject(t, env, "SET")
+	p := open(t, env, 1280, 900)
+	p.goTo("/p/SET/settings/archive")
+	eval[bool](p, `(function () {
+		var d = document.createElement("div");
+		d.id = "vq-test-live";
+		d.setAttribute("data-live", "");
+		d.setAttribute("hx-get", "/p/SET/board");
+		d.setAttribute("hx-trigger", "vq:change");
+		d.setAttribute("hx-swap", "none");
+		document.body.appendChild(d);
+		window.htmx.process(d);
+		window.__refreshed = 0;
+		d.addEventListener("htmx:afterRequest", function () { window.__refreshed++; });
+		return true;
+	})()`)
+	p.key("?")
+	p.until(`document.getElementById("vq-shortcuts").open`)
+	p.click(`#vq-shortcuts form[method="dialog"] button[type="submit"]`)
+	p.until(`!document.getElementById("vq-shortcuts").open`)
+	eval[bool](p, `(window.htmx.trigger(document.getElementById("vq-test-live"), "vq:change"), true)`)
+	p.until(`window.__refreshed > 0`)
+}

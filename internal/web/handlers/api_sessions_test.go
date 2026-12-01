@@ -1,6 +1,7 @@
 package handlers_test
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"slices"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/stazelabs/vaquero/internal/api"
 	"github.com/stazelabs/vaquero/internal/core"
+	"github.com/stazelabs/vaquero/internal/gitread"
 	"github.com/stazelabs/vaquero/internal/gitread/gittest"
 	"github.com/stazelabs/vaquero/internal/timefmt"
 	"github.com/stazelabs/vaquero/internal/web/handlers"
@@ -745,6 +747,57 @@ func TestSharedWarningSaysWhatTheOtherHolds(t *testing.T) {
 	if !strings.Contains(a.Context, `codex is on branch main in `+repo.Dir+`: doing "Reading the specs"; 1 commit there in the last hour.`) ||
 		!strings.Contains(a.Context, "Quote the line above") {
 		t.Fatalf("with a doing line: %q", a.Context)
+	}
+}
+
+// VAQ-322 (I1): the holds' git reads open each project's repo once and
+// stay well inside the hook's 2 s budget. With git blocked, the warning
+// still arrives in time, without the commit count.
+func TestSharedWarningSurvivesSlowGit(t *testing.T) {
+	e, c, tok, repo := gitWorld(t)
+	e.SetClock(gittest.FixedTime.Add(30 * time.Minute))
+	e.Rebuild()
+	place := `,"vq_worktree":"` + repo.Dir + `","vq_repo_root":"` + repo.Dir + `","vq_branch":"main"`
+	start := `{"session_id":"abc","cwd":"` + repo.Dir + `","hook_event_name":"SessionStart","source":"startup"` + place + `}`
+	other := startAs(t, e, tok, "codex", map[string]any{"harness_pid": 30, "worktree": repo.Dir, "repo_root": repo.Dir, "branch": "main"})
+	startAs(t, e, tok, "codex-2", map[string]any{"harness_pid": 40, "worktree": repo.Dir, "repo_root": repo.Dir, "branch": "main"})
+	if r := c.API("POST", "/api/v1/sessions/"+other.Session.ID+"/touch", tok, map[string]any{"doing": "Reading the specs"}); r.Status != 200 {
+		t.Fatalf("touch: %d %s", r.Status, r.Body)
+	}
+
+	// Two sessions in one project: its repo is opened once.
+	rec := gittest.Record(e.Deps.Git)
+	a := hook(t, e, tok, "10,20", start)
+	if !strings.Contains(a.Context, `codex is on branch main in `+repo.Dir+`: doing "Reading the specs"; 1 commit there in the last hour.`) ||
+		!strings.Contains(a.Context, "codex-2 is on branch main in "+repo.Dir+": no claims, 1 commit there in the last hour.") {
+		t.Fatalf("with git: %q", a.Context)
+	}
+	opens := 0
+	for _, call := range rec.Calls() {
+		if slices.Contains(call, "--is-inside-work-tree") {
+			opens++
+		}
+	}
+	if opens != 1 {
+		t.Fatalf("opened the repo %d times, not once", opens)
+	}
+
+	// Every git read blocks until its deadline.
+	e.Deps.Git.Wrap(func(next gitread.RunFunc) gitread.RunFunc {
+		return func(ctx context.Context, dir string, args []string, env []string, limit int) ([]byte, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+	})
+	began := time.Now()
+	a = hook(t, e, tok, "10,20", start)
+	if took := time.Since(began); took > time.Second {
+		t.Fatalf("the hook waited %v on git", took)
+	}
+	if !strings.Contains(a.Context, `codex is on branch main in `+repo.Dir+`: doing "Reading the specs".`) ||
+		!strings.Contains(a.Context, "codex-2 is on branch main in "+repo.Dir+": coordinating, no claims.") ||
+		!strings.Contains(a.Context, "Quote the line above") {
+		t.Fatalf("with git blocked: %q", a.Context)
 	}
 }
 
