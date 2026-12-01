@@ -3528,9 +3528,16 @@ document.addEventListener("change", function (ev) {
     var s = pick();
     return !!key && !!s && Array.prototype.some.call(s.options, function (o) { return o.value === key; });
   }
-  function more() {
+  // The extra fields are loaded once More fields is first pressed and stay
+  // in the form; Fewer fields only hides them, so what was typed is kept and
+  // posted (VAQ-282). loaded() is the more flag, shown() is the box open.
+  function loaded() {
     var flag = field("more");
     return !!flag && flag.value === "1";
+  }
+  function more() {
+    var box = document.getElementById("vq-create-fields");
+    return loaded() && !!box && !box.hidden;
   }
   function fullLink() {
     var f = form();
@@ -3544,20 +3551,8 @@ document.addEventListener("change", function (ev) {
     }
     a.setAttribute("href", href);
   }
-  function setMore(on, keep) {
+  function fetchFields(keep) {
     var f = form();
-    var box = document.getElementById("vq-create-fields");
-    var btn = f && f.querySelector("[data-create-more]");
-    var flag = field("more");
-    if (!f || !box || !btn || !flag) { return; }
-    flag.value = on ? "1" : "";
-    btn.setAttribute("aria-expanded", on ? "true" : "false");
-    btn.textContent = on ? "Fewer fields" : "More fields";
-    if (!on) {
-      box.dispatchEvent(new CustomEvent("vq:unmount", { bubbles: true })); // its editor goes with it
-      box.innerHTML = "";
-      return;
-    }
     var q = new URLSearchParams();
     ["body", "priority", "tags", "parent", "draft"].forEach(function (n) {
       var el = keep ? f.querySelector("[name=" + n + "]") : null;
@@ -3566,12 +3561,38 @@ document.addEventListener("change", function (ev) {
     var url = "/p/" + encodeURIComponent(pick().value) + "/new/fields" + (q.toString() ? "?" + q.toString() : "");
     window.htmx.ajax("GET", url, { target: "#vq-create-fields", swap: "innerHTML" });
   }
+  function setMore(on, keep) {
+    var f = form();
+    var box = document.getElementById("vq-create-fields");
+    var btn = f && f.querySelector("[data-create-more]");
+    var flag = field("more");
+    var shut = field("shut");
+    if (!f || !box || !btn || !flag || !shut) { return; }
+    btn.setAttribute("aria-expanded", on ? "true" : "false");
+    btn.textContent = on ? "Fewer fields" : "More fields";
+    shut.value = on ? "" : (loaded() ? "1" : "");
+    box.hidden = !on;
+    if (!on) { return; }
+    if (loaded()) { return; } // opened before: the fields are all there
+    flag.value = "1";
+    fetchFields(keep);
+  }
+  // clearFields drops the extra fields for good: a fresh dialog.
+  function clearFields() {
+    var box = document.getElementById("vq-create-fields");
+    var flag = field("more");
+    if (!box || !flag) { return; }
+    box.dispatchEvent(new CustomEvent("vq:unmount", { bubbles: true })); // its editor goes with it
+    box.innerHTML = "";
+    flag.value = "";
+  }
   function reset() {
     var f = form();
     if (!f) { return; }
     f.reset();
     f.querySelectorAll("[role=alert]").forEach(function (a) { a.remove(); });
     f.querySelectorAll("[aria-invalid]").forEach(function (a) { a.removeAttribute("aria-invalid"); });
+    clearFields();
     setMore(false);
   }
   // vqQuickCreate opens the dialog; false when the page has none (no
@@ -3621,7 +3642,9 @@ document.addEventListener("change", function (ev) {
   document.addEventListener("change", function (ev) {
     if (ev.target.matches && ev.target.matches("#vq-create-form [name=project]")) {
       fullLink();
-      if (more()) { setMore(true, true); }
+      // The fields belong to the project: fetched again for the new one,
+      // collapsed or not, keeping what was typed.
+      if (loaded()) { fetchFields(true); }
     }
   });
   document.addEventListener("input", function (ev) {

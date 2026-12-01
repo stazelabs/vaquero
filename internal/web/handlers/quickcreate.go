@@ -19,7 +19,7 @@ func QuickCreate(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		key := strings.ToUpper(strings.TrimSpace(r.PostFormValue("project")))
 		more := r.PostFormValue("more") == "1"
-		v := templates.QuickCreateView{Project: key, Title: r.PostFormValue("title"), More: more}
+		v := templates.QuickCreateView{Project: key, Title: r.PostFormValue("title"), More: more, Shut: more && r.PostFormValue("shut") == "1"}
 		refuse := func(f templates.TicketForm, errs map[string]string) {
 			v.Errors = errs
 			if more && f.Project.ID != "" {
@@ -42,7 +42,7 @@ func QuickCreate(d Deps) http.HandlerFunc {
 		}
 		f := templates.TicketForm{Project: p}
 		if p.ID == "" { // the title stays; the project is the one thing to choose
-			v.More = false // no project to draw the fields for
+			v.More, v.Shut = false, false // no project to draw the fields for
 			v.Errors = map[string]string{"project": "Choose a project."}
 			renderPart(w, r, d, http.StatusUnprocessableEntity, templates.QuickCreateForm(v))
 			return

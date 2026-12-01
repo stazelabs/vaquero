@@ -149,7 +149,8 @@ func TestE2EQuickCreateMoreFields(t *testing.T) {
 		t.Fatal("a refusal lost the typed text")
 	}
 	p.click(`[data-create-more]`)
-	p.until(`!document.getElementById("qc-body")`)
+	// Fewer fields hides them; what was typed stays (VAQ-282).
+	p.until(`document.getElementById("vq-create-fields").hidden`)
 }
 
 // c typed in a field is a letter; with no project it goes to /projects/new.
@@ -283,4 +284,32 @@ func TestE2EDialogsHaveClose(t *testing.T) {
 		p.until(c.shut)
 		p.until(`document.activeElement === document.body || !document.activeElement.closest("dialog")`)
 	}
+}
+
+// Fewer fields hides the extra fields and keeps what was typed (VAQ-282):
+// More again shows it, and Create sends it even while collapsed.
+func TestE2EQuickCreateFewerKeepsText(t *testing.T) {
+	env, _ := quickWorld(t)
+	p := open(t, env, 1280, 800)
+	p.goTo("/p/WEB")
+	p.key("c")
+	p.until(createOpen)
+	p.click(`[data-create-more]`)
+	p.until(`!!document.getElementById("qc-body")`)
+	p.typeInto("#qc-body", "Keep me")
+	p.click(`[data-create-more]`)
+	p.until(`document.getElementById("vq-create-fields").hidden && document.querySelector("[data-create-more]").textContent.trim() === "More fields"`)
+	p.click(`[data-create-more]`)
+	p.until(`!document.getElementById("vq-create-fields").hidden`)
+	if got := eval[string](p, `document.getElementById("qc-body").value`); got != "Keep me" {
+		t.Fatalf("description %q after More again", got)
+	}
+	// Collapsed again, Create sends the description.
+	p.click(`[data-create-more]`)
+	p.until(`document.getElementById("vq-create-fields").hidden`)
+	p.typeInto("#qc-title", "Has a body")
+	p.key(enter)
+	p.until(createShut)
+	p.goTo("/t/WEB-4")
+	p.until(`document.body.textContent.indexOf("Keep me") >= 0`)
 }

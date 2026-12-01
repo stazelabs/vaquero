@@ -8,7 +8,8 @@ import "context"
 type QuickCreateView struct {
 	Project string
 	Title   string
-	More    bool
+	More    bool // the extra fields are loaded (and so posted)
+	Shut    bool // ...but collapsed: hidden, never cleared (VAQ-282)
 	Fields  TicketForm
 	Errors  map[string]string
 }
@@ -47,15 +48,16 @@ templ QuickCreateForm(v QuickCreateView) {
 		@Select(SelectProps{Name: "project", ID: "qc-project", Label: "Project", Selected: v.Project, Options: quickProjects(ctx), Error: v.Errors["project"]})
 		@TextInput(InputProps{Name: "title", ID: "qc-title", Label: "Title", Value: v.Title, Error: v.Errors["title"], Attrs: templ.Attributes{"data-create-title": true}})
 		<input type="hidden" name="more" value={ moreValue(v.More) } data-create-more-flag/>
-		<div id="vq-create-fields" class="space-y-4">
+		<input type="hidden" name="shut" value={ moreValue(v.More && v.Shut) } data-create-shut-flag/>
+		<div id="vq-create-fields" class="space-y-4" hidden?={ v.More && v.Shut }>
 			if v.More {
 				@QuickFields(v.Fields)
 			}
 		</div>
 		<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
 			<button type="submit" class={ btnPrimary }>Create ticket</button>
-			<button type="button" data-create-more aria-expanded={ moreValue(v.More) == "1" } class={ btnSecondary }>
-				if v.More {
+			<button type="button" data-create-more aria-expanded={ moreValue(v.More && !v.Shut) == "1" } class={ btnSecondary }>
+				if v.More && !v.Shut {
 					Fewer fields
 				} else {
 					More fields
