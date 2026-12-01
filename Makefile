@@ -21,7 +21,7 @@ SQLC_VERSION        := v1.31.1
 
 .DEFAULT_GOAL := help
 
-.PHONY: help tools deps gen templ sqlc icons css notices dev build test e2e cover cover-check vet lint modernize-check modernize fmt migration db-reset ci clean fixture formula editor
+.PHONY: help tools deps gen templ sqlc icons css notices dev build test test-changed e2e cover cover-check vet lint modernize-check modernize fmt migration db-reset ci clean fixture formula editor
 
 help: ## Show this list (the default)
 	@echo "usage: make <target>"
@@ -90,6 +90,13 @@ build: gen ## Generate, then build bin/vaquero for this machine
 
 test: ## Run all tests
 	CGO_ENABLED=0 $(GO) test ./...
+
+# BASE is the branch test-changed compares against, from its merge base.
+BASE ?= main
+
+test-changed: ## Test the packages changed against BASE (main) and their importers; e2e too when templates, CSS or app.js changed
+	@mb=$$(git merge-base HEAD $(BASE)) || { echo "test-changed: no merge base with $(BASE)" >&2; exit 1; }; \
+	{ git diff --name-only "$$mb"; git ls-files --others --exclude-standard; } | sort -u | CGO_ENABLED=0 $(GO) run ./scripts/testchanged
 
 e2e: ## Run the browser tests in headless Chrome, in E2E_SHARDS processes (4); VQ_E2E_ALL_SIZES=1 runs every size (they skip when no Chrome is installed)
 	./scripts/e2e.sh

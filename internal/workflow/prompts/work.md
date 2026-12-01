@@ -101,7 +101,7 @@ Then decide whether it can be worked:
 
 ## 5. Gate
 
-Run the Gate section's one command in the worktree after each batch and before asking to merge, and follow its notes yourself: they may say when the gate runs and what else runs, such as e2e. Give them to every subagent that builds or reviews. Never ask to merge on red: fix it test-first, or stop and say what fails.
+The Gate section's one command is the full gate: run it in the worktree once the run's last batch and its review fixes are in, and pass it before asking to merge (step 8); a fix after it runs it again. After each batch, run it too, unless its notes name a quicker per-task check, such as the changed packages' tests, which then runs after each batch in its place. In every run of either, follow its notes yourself: they may say when the gate runs and what else runs, such as e2e. Give them to every subagent that builds or reviews. Never ask to merge on red: fix it test-first, or stop and say what fails.
 
 ## 6. Review
 

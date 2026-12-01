@@ -306,6 +306,9 @@ func TestWorkPromptSafety(t *testing.T) {
 		"never merges, tags or pushes without", "design", "CLAUDE.md", "AGENTS.md",
 		// VAQ-286: a new worktree has no ignored files; the Gate notes say what it needs.
 		"none of the main checkout's ignored files", "what the Gate section's notes say a new worktree needs",
+		// VAQ-318: the full gate before the merge, a quicker per-task check its notes may name.
+		"The Gate section's one command is the full gate", "pass it before asking to merge (step 8)",
+		"unless its notes name a quicker per-task check",
 		// AC-R12: the settings replace the hard-coded gate, branch, commit and merge wording.
 		"`git merge --ff-only {branch}`", "the Gate section", "the Branches section", "the run-name rule",
 		"the Commits section's subject", "the Hard stops section",
@@ -1363,10 +1366,13 @@ func TestVaqueroWorkflowSettings(t *testing.T) {
 		len(s.HardStops) < 4 || s.Audits["qa"] != (Cadence{3, 7}) || s.Audits["docs"] != (Cadence{5, 14}) {
 		t.Errorf("%+v", s)
 	}
-	// CLAUDE.md's timing: the gate before every commit touching Go, SQL,
-	// templ or CSS, and e2e for a page, template, CSS or app.js change.
-	for _, want := range []string{"before every commit that touches Go, SQL, templ or CSS",
-		"a page, a template, CSS or app.js also runs `VQ_E2E_REQUIRE_CHROME=1 make e2e`"} {
+	// CLAUDE.md's timing (VAQ-318): the full gate once per run before its
+	// merge approval, with e2e when the run changed a page, template, CSS or
+	// app.js; the per-task check before every commit touching Go, SQL, templ
+	// or CSS.
+	for _, want := range []string{"once per run (or sweep), after the last change and before asking for the merge approval",
+		"`VQ_E2E_REQUIRE_CHROME=1 make e2e` when the run changed a page, a template, CSS or app.js",
+		"before every commit that touches Go, SQL, templ or CSS, is `make gen && make fmt && make vet && make lint && VQ_GIT_REQUIRE=1 make test-changed`"} {
 		if !strings.Contains(s.GateNotes, want) {
 			t.Errorf("notes lack %q: %q", want, s.GateNotes)
 		}

@@ -8,7 +8,7 @@ Vaquero's own workflow settings, read by the workflow prompts from main. The rul
 make gen && make fmt && make vet && make lint && VQ_GIT_REQUIRE=1 make test
 ```
 
-Run it before every commit that touches Go, SQL, templ or CSS, not only before the merge. A change to a page, a template, CSS or app.js also runs `VQ_E2E_REQUIRE_CHROME=1 make e2e` before its last commit, which fails when Chrome is missing instead of skipping. In a new worktree, `make gen` installs the npm packages itself (`make deps`: `npm ci --ignore-scripts`) when node_modules is missing or older than package-lock.json; offline, it stops with one line naming `npm ci`. Before a release, run `make ci`, which adds the coverage floors. The generated files are committed: `make gen` must leave `git diff --exit-code` clean.
+This is the full gate: run it once per run (or sweep), after the last change and before asking for the merge approval, together with `VQ_E2E_REQUIRE_CHROME=1 make e2e` when the run changed a page, a template, CSS or app.js (it fails when Chrome is missing instead of skipping). The per-task check, before every commit that touches Go, SQL, templ or CSS, is `make gen && make fmt && make vet && make lint && VQ_GIT_REQUIRE=1 make test-changed`: it tests the packages changed against main and every package that imports them, and runs `make e2e` itself when a template, CSS or app.js changed. In a new worktree, `make gen` installs the npm packages itself (`make deps`: `npm ci --ignore-scripts`) when node_modules is missing or older than package-lock.json; offline, it stops with one line naming `npm ci`. Before a release, run `make ci`, which adds the coverage floors. The generated files are committed: `make gen` must leave `git diff --exit-code` clean.
 
 ## Branches
 
