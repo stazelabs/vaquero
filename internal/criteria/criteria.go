@@ -108,10 +108,16 @@ func Parse(body string) []Item {
 	return items
 }
 
-func scan(body string) []raw {
+func scan(body string) (out []raw) {
+	// goldmark panics on a few inputs (a tab after a blockquote marker before a
+	// fence, found by FuzzMark); such a body has no readable criteria.
+	defer func() {
+		if recover() != nil {
+			out = nil
+		}
+	}()
 	src := []byte(body)
 	doc := parser.Parse(text.NewReader(src))
-	var out []raw
 	inSection, level := false, 0
 	for n := doc.FirstChild(); n != nil; n = n.NextSibling() {
 		switch n := n.(type) {
@@ -211,16 +217,32 @@ type edit struct {
 
 // Mark numbers the criteria in body that have no marker and returns the
 // marked body. prior are the ticket's criteria before this save; next is its
-// next number.
+// next number, which must be below the marker ceiling (1<<40). A marker that
+// is not in prior and is below next is foreign (its number was removed or
+// never given): it is treated as unmarked, so it may take back a vanished
+// prior's number by text, else gets a fresh one. Only a plain item's first
+// line is its Text: lazy continuation lines of a line-form item are not part
+// of it.
 func Mark(body string, prior []Prior, next int64) Result {
 	raws := scan(body)
 	if next < 1 {
 		next = 1
 	}
+	// A marker the ticket never had, below next, names a number that was used
+	// and removed or never given: it is foreign and renumbered. Markers at or
+	// above next (an import, a fresh body) stay.
+	priorNums := map[int64]bool{}
+	for _, p := range prior {
+		priorNums[p.Number] = true
+	}
+	given := next
+	foreign := func(r raw) bool {
+		return r.hasMarker && r.Number > 0 && !priorNums[r.Number] && r.Number < given
+	}
 	// Numbers already in the body stay clear of new ones.
 	present := map[int64]bool{}
 	for _, r := range raws {
-		if r.hasMarker && r.Number > 0 {
+		if r.hasMarker && r.Number > 0 && !foreign(r) {
 			present[r.Number] = true
 			next = max(next, r.Number+1)
 		}
@@ -237,22 +259,18 @@ func Mark(body string, prior []Prior, next int64) Result {
 			gone = append(gone, &vanished{number: p.Number, text: Normalize(p.Text)})
 		}
 	}
-	priorNums := map[int64]bool{}
-	for _, p := range prior {
-		priorNums[p.Number] = true
-	}
 
 	res := Result{Items: make([]Item, 0, len(raws))}
 	var edits []edit
 	seen := map[int64]bool{}
 	var kept []int64
 	for _, r := range raws {
-		if r.hasMarker && r.Number > 0 && !seen[r.Number] {
+		if r.hasMarker && r.Number > 0 && !seen[r.Number] && !foreign(r) {
 			seen[r.Number] = true
 		} else {
 			// Unmarked, or a marker that repeats one or isn't a number.
 			n := int64(0)
-			if !r.hasMarker {
+			if !r.hasMarker || foreign(r) {
 				t := Normalize(r.Text)
 				for _, g := range gone {
 					if !g.used && !seen[g.number] && g.text == t {
@@ -293,7 +311,6 @@ func Mark(body string, prior []Prior, next int64) Result {
 
 	b := []byte(body)
 	for _, e := range slices.Backward(edits) {
-
 		b = slices.Replace(b, e.from, e.to, []byte(e.with)...)
 	}
 	res.Body = string(b)

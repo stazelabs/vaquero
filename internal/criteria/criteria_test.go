@@ -253,3 +253,43 @@ func TestNormalize(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestMarkForeignMarkerNeverReusesANumber(t *testing.T) {
+	// AC-2 was removed earlier; next is 4. An agent re-adds it by hand.
+	prior := []Prior{{1, "a"}, {3, "c"}}
+	res := Mark("## Acceptance criteria\n- AC-1: a\n- AC-2: b\n- AC-3: c\n", prior, 4)
+	if want := "## Acceptance criteria\n- AC-1: a\n- AC-4: b\n- AC-3: c\n"; res.Body != want {
+		t.Fatalf("body %q, want %q", res.Body, want)
+	}
+	if !reflect.DeepEqual(res.Added, []int64{4}) || !reflect.DeepEqual(res.Kept, []int64{1, 3}) || res.Next != 5 {
+		t.Fatalf("result %+v", res)
+	}
+	// Markers at or above next stay (an import).
+	res = Mark("## Acceptance criteria\n- AC-7: x\n", prior, 4)
+	if res.Items[0].Number != 7 || res.Next != 8 {
+		t.Fatalf("result %+v", res)
+	}
+}
+
+func TestMarkForeignMarkerMatchesVanishedByText(t *testing.T) {
+	// A re-typed AC-9 whose text equals the vanished AC-1 becomes AC-1.
+	prior := []Prior{{1, "a"}, {2, "b"}}
+	res := Mark("## Acceptance criteria\n- AC-9: a\n- AC-2: b\n", prior, 10)
+	if want := "## Acceptance criteria\n- AC-1: a\n- AC-2: b\n"; res.Body != want {
+		t.Fatalf("body %q, want %q", res.Body, want)
+	}
+	if len(res.Added) != 0 || !reflect.DeepEqual(res.Kept, []int64{1, 2}) || res.Next != 10 {
+		t.Fatalf("result %+v", res)
+	}
+}
+
+func TestParserPanicIsNoCriteria(t *testing.T) {
+	// goldmark panics on this input; a save must not.
+	body := "> \t`"
+	if got := Parse(body); len(got) != 0 {
+		t.Fatalf("got %+v", got)
+	}
+	if res := Mark(body, nil, 1); res.Body != body || res.Next != 1 {
+		t.Fatalf("result %+v", res)
+	}
+}
