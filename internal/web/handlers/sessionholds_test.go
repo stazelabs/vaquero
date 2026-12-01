@@ -9,7 +9,7 @@ func TestHoldWords(t *testing.T) {
 		n      int
 		want   string
 	}{
-		{nil, "", -1, "coordinating, no claims"},
+		{nil, "", -1, "no claims"},
 		{nil, "", 0, "coordinating, no claims"},
 		{nil, "", 3, "no claims, 3 commits there in the last hour"},
 		{[]string{"VAQ-1", "VAQ-2"}, "", -1, "holds VAQ-1, VAQ-2"},
