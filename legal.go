@@ -1,5 +1,8 @@
 // Package vaquero holds what must ship with the binary from the repository
 // root: the licence and the notice.
+//
+// License and Notice return the repository's LICENSE and NOTICE, embedded
+// for /about/licenses.
 package vaquero
 
 import _ "embed"

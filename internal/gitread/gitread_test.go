@@ -369,6 +369,33 @@ func TestFirstTagContaining(t *testing.T) {
 	}
 }
 
+func TestRecentCommits(t *testing.T) {
+	r := gittest.Repo(t)
+	r.WriteCommit("a", "1", "one")
+	r.Branch("feat")
+	r.WriteCommit("b", "1", "feat one")
+	r.WriteCommit("b", "2", "feat two")
+	r.Checkout("main")
+	_, g := open(t, r)
+	ctx := t.Context()
+	long := gittest.FixedTime.Add(-time.Hour)
+	if n, err := g.RecentCommits(ctx, "feat", long, 50); err != nil || n != 2 {
+		t.Fatalf("feat since long ago: %d %v", n, err)
+	}
+	if n, err := g.RecentCommits(ctx, "main", long, 50); err != nil || n != 1 {
+		t.Fatalf("main: %d %v", n, err)
+	}
+	if n, err := g.RecentCommits(ctx, "feat", gittest.FixedTime.Add(24*time.Hour), 50); err != nil || n != 0 {
+		t.Fatalf("feat since the future: %d %v", n, err)
+	}
+	if _, err := g.RecentCommits(ctx, "nosuch", long, 50); err == nil {
+		t.Error("a missing branch has no count")
+	}
+	if _, err := g.RecentCommits(ctx, "feat~1", long, 50); !errors.Is(err, gitread.ErrInvalid) {
+		t.Errorf("bad branch: %v", err)
+	}
+}
+
 func TestMerged(t *testing.T) {
 	r := gittest.Repo(t)
 	r.WriteCommit("a", "1", "one")

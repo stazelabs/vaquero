@@ -71,6 +71,12 @@ func FileView(d Deps) http.HandlerFunc {
 // commitsView is the ticket page's Commits section before its fragment
 // loads: the problem at once when there is no repository or no git (no git
 // runs), else a section that asks for the fragment.
+// commitsWanted is whether the commits route will run git for p: it has a
+// repo and git exists. Only then does it need a slot of the GitGate.
+func commitsWanted(d Deps, p gen.Project) bool {
+	return commitsView(d, p, "").Lazy
+}
+
 func commitsView(d Deps, p gen.Project, key string) templates.CommitsView {
 	v := templates.CommitsView{Key: key, ProjectKey: p.Key}
 	switch {
@@ -93,6 +99,17 @@ func TicketCommits(d Deps) http.HandlerFunc {
 		t, p, ok := ticketFromURL(w, r, d)
 		if !ok {
 			return
+		}
+		if commitsWanted(d, p) {
+			release, ok := d.GitGate.try()
+			if !ok {
+				refuseBusy(w)
+				v := commitsView(d, p, ticketKey(p, t.Number))
+				v.Lazy, v.Problem = false, gitBusyNote
+				renderPart(w, r, d, http.StatusServiceUnavailable, templates.CommitsSection(v))
+				return
+			}
+			defer release()
 		}
 		v, git, err := loadCommits(r.Context(), d, t, p)
 		switch {

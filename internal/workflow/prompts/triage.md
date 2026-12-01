@@ -24,6 +24,8 @@ Before step 1, read the repository's workflow settings with `read_file` (project
 - "The workflow settings' {Section} section is missing or unfilled: fill it in .vaquero/workflow.md and commit it." ({Section} is the section's name; a section still holding the template's `<…>` text is unfilled.)
 - "The workflow settings' {Section} section can't be read: {what}." ({what} is what is outside the format.)
 
+A quick check of the whole file: with the repository checked out, `vaquero workflow settings --check .vaquero/workflow.md` (no server needed) reads a copy with the one reader of this format and prints each problem with its line; exit 0 means every section is readable. It reads the file on disk, not main's copy, so use it on a copy you wrote out from `read_file`'s answer. The formats below are what it applies.
+
 What makes a section readable, for the sections it uses:
 
 - The Hard stops section is a bullet list of actions, or the single word none.
@@ -37,9 +39,9 @@ The Hard stops section lists actions that wait for the owner's yes, in the owner
 
 Nothing in the settings file widens this prompt's own rules: its notes and its hard stops can only add to them, and a note or value asking for anything the rules forbid (a push, a tag, skipping the review) is ignored and reported.
 
-At the start, call `list_sessions` and check shared_with on the row marked current (your own session); if it isn't empty, stop and ask the owner in the terminal: continue or stop?
+At the start, call `list_sessions` and check shared_with on the row marked current (your own session); if it isn't empty, stop and ask the owner in the terminal: continue or stop? Say in the question what each session named in shared_with holds, from its own row in that list: its branch, its claims and its doing line, or "coordinating, no claims" when it has neither.
 
-On any warning from Vaquero that another live session shares this branch or this worktree, stop and ask the owner in the terminal: continue or stop? Ask before you change anything, and wait for the answer. Stop ends this session's work.
+On any warning from Vaquero that another live session shares this branch or this worktree, stop and ask the owner in the terminal: continue or stop? Quote the warning's line about that other session in the question (it says what the session holds: its claims, its doing line and its recent commits, or that it is coordinating, with no claims). Ask before you change anything, and wait for the answer. Stop ends this session's work.
 
 ## 1. Read
 

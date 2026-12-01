@@ -5,6 +5,9 @@
 // line rotates vaquero.log before starting a server (Rotate); a server
 // writing to a log file rotates it as it goes (Writer). PathOf finds the
 // file a descriptor writes to.
+//
+// One .1 is kept. Redirect keeps a background server's stdout and stderr on
+// the current file as it rotates.
 package logfile
 
 import (

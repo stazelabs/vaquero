@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -467,4 +468,63 @@ func matchRoute(pat, segs []string) bool {
 		}
 	}
 	return len(pat) == len(segs)
+}
+
+// VAQ-279: `workflow settings --check` reads a file with ParseSettings:
+// exit 0 when it is readable, 1 with each problem and its line when not, and
+// the template (every section still a placeholder) is unfilled.
+func TestWorkflowSettingsCheck(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, text string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	own := "../../.vaquero/workflow.md"
+	if code, out, errOut := cli(t, "workflow", "settings", "--check", own); code != 0 || !strings.Contains(out, "is readable.") {
+		t.Fatalf("Vaquero's own settings: %d %q %q", code, out, errOut)
+	}
+	tmpl := write("template.md", workflow.SettingsTemplate())
+	code, out, _ := cli(t, "workflow", "settings", "--check", tmpl)
+	if code != 1 || !strings.Contains(out, tmpl) || !strings.Contains(out, workflow.Unfilled) {
+		t.Fatalf("the template: %d %q", code, out)
+	}
+	text := string(mustRead(t, own))
+	bad := strings.Replace(text, "## Merge\n\nmerge\n", "## Merge\n\nsquash\n", 1)
+	if bad == text {
+		t.Fatal("Vaquero's own Merge section isn't the one word merge")
+	}
+	code, out, _ = cli(t, "workflow", "settings", "--check", write("bad.md", bad))
+	if code != 1 || !strings.Contains(out, "bad.md:") || !strings.Contains(out, "(Merge)") {
+		t.Fatalf("a squash merge: %d %q", code, out)
+	}
+	code, out, _ = cli(t, "workflow", "settings", "--check", "--json", tmpl)
+	var got struct {
+		Readable bool `json:"readable"`
+		Problems []struct {
+			Section string `json:"section"`
+			Say     string `json:"say"`
+		} `json:"problems"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil || code != 1 || got.Readable || len(got.Problems) == 0 {
+		t.Fatalf("--json: %d %v %q", code, err, out)
+	}
+	// A missing file is a failure, not a pass; and a FILE needs --check.
+	if code, _, e := cli(t, "workflow", "settings", "--check", filepath.Join(dir, "none.md")); code != 1 || !strings.Contains(e, "none.md") {
+		t.Fatalf("missing file: %d %q", code, e)
+	}
+	if code, _, _ := cli(t, "workflow", "settings", tmpl); code != 2 {
+		t.Fatalf("a FILE without --check: exit %d", code)
+	}
+}
+
+func mustRead(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }

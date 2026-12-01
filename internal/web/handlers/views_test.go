@@ -270,8 +270,8 @@ func TestViewEventsWorded(t *testing.T) {
 
 // Deleting a view that is already gone (a second tab, a double post) lands
 // on the list with a toast, and a live refresh of a gone view's page
-// neither reloads it nor queues a toast for the next page: it answers 204
-// with the toast in place, so it can't race a delete's own redirect.
+// reloads it once and queues no toast of its own (the reload's redirect
+// brings it), so it can't race a delete's own redirect (VAQ-281).
 func TestViewDeleteGone(t *testing.T) {
 	e := webtest.New(t)
 	project(t, e)
@@ -294,13 +294,12 @@ func TestViewDeleteGone(t *testing.T) {
 	contains(t, next.Body, "That no longer exists.")
 
 	hx := c.GetHX("/views/" + v.ID + "?tag=x")
-	if hx.Status != http.StatusNoContent || hx.Header.Get("HX-Refresh") != "" || hx.Header.Get("HX-Redirect") != "" {
+	if hx.Status != http.StatusOK || hx.Header.Get("HX-Refresh") != "true" || hx.Header.Get("HX-Redirect") != "" {
 		t.Fatalf("refresh of a gone view: %d refresh %q redirect %q", hx.Status, hx.Header.Get("HX-Refresh"), hx.Header.Get("HX-Redirect"))
 	}
 	if strings.Contains(strings.Join(hx.Header.Values("Set-Cookie"), ";"), "vq_flash") {
 		t.Fatal("the refresh queued a toast for the next page")
 	}
-	contains(t, hx.Header.Get("HX-Trigger"), `"vq:toast"`, "That no longer exists.")
 }
 
 // TestViewEmptyPostKeepsQuery: a POST with neither name nor query changes

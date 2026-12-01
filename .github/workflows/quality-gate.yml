@@ -34,9 +34,12 @@ jobs:
           VQ_GIT_REQUIRE: "1"
         run: make test
       - name: Browser tests
-        # ubuntu-latest has Google Chrome installed; the variable makes a
-        # missing Chrome a failure here rather than a skip.
+        # ubuntu-latest has Google Chrome installed; the first variable makes
+        # a missing Chrome a failure here rather than a skip. The second runs
+        # every editor test at all four widths in both schemes, not only
+        # 1280 px light as make e2e does locally (VAQ-317).
         env:
           VQ_E2E_REQUIRE_CHROME: "1"
+          VQ_E2E_ALL_SIZES: "1"
         run: make e2e
       - run: make cover-check

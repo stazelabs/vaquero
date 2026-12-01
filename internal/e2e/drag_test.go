@@ -222,7 +222,10 @@ func TestDragRefusedReloadsWithToast(t *testing.T) {
 	}
 	p.until(`window.vqChanges > 0`) // announced, and held while dragging
 	events := f.events()
-	p.reloaded(func() { p.release(to.cx(), to.cy()) },
+	// The refused drop reloads the page at once, so release's own wait for
+	// vqDragging could race the navigation: the new page is the proof the
+	// drag ended.
+	p.reloaded(func() { p.mouse("release", to.cx(), to.cy()) },
 		`!!document.getElementById("vq-toast") && document.getElementById("vq-toast").textContent.indexOf("Choose a status from this project.") >= 0`)
 	p.until(columnIs(f, "Todo", "WEB-1", "WEB-2", "WEB-3"))
 	if eval[bool](p, `!!document.querySelector(`+js(list(f, "Triage"))+`)`) {

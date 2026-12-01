@@ -149,15 +149,15 @@ func redrawList(w http.ResponseWriter, r *http.Request, d Deps, from string, a v
 
 // viewFromURL reads the owner's view named by the path; anyone else's, or
 // one that is gone, goes to goneTo with "That no longer exists." A live
-// refresh of a gone view answers 204 with the toast in place: reloading
-// the page (HX-Refresh) or queueing the toast for the next one would race
-// a delete's own redirect, whose event is what sent the refresh.
+// refresh of a gone view reloads the page once (refreshGone), which lands on
+// goneTo with the toast; app.js ignores a refresh's answer while its own
+// delete is leaving the page, so it never races the delete's redirect
+// (VAQ-281).
 func viewFromURL(w http.ResponseWriter, r *http.Request, d Deps, goneTo string) (gen.View, bool) {
 	v, err := d.R.GetView(r.Context(), gen.GetViewParams{ID: chi.URLParam(r, "id"), ActorID: d.Actor.ID})
 	if errors.Is(err, sql.ErrNoRows) {
 		if r.Header.Get("HX-Request") == "true" {
-			w.Header().Set("HX-Trigger", toastTrigger("That no longer exists.", true))
-			w.WriteHeader(http.StatusNoContent)
+			refreshGone(w)
 			return v, false
 		}
 		redirectWithFlash(w, r, flash.Error, "That no longer exists.", goneTo)

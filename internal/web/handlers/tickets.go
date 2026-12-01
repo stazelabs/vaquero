@@ -57,6 +57,10 @@ func ticketFromURL(w http.ResponseWriter, r *http.Request, d Deps) (t gen.Ticket
 			redirect(k.String(), http.StatusMovedPermanently)
 			return t, p, false
 		}
+		if r.Header.Get("HX-Request") == "true" {
+			refreshGone(w) // a live refresh of a gone ticket reloads to the redirect below
+			return t, p, false
+		}
 		redirectWithFlash(w, r, flash.Error, "No ticket "+k.String()+".", "/")
 		return t, p, false
 	}

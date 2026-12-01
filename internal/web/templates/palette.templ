@@ -26,7 +26,7 @@ type PaletteView struct {
 // sidebar's search box is the search form.
 templ palette() {
 	<dialog id="vq-palette" aria-label="Command palette" class="mx-auto mt-16 mb-auto w-full max-w-xl rounded-md border border-line bg-paper p-0 text-ink backdrop:bg-scrim/40">
-		<div class="border-b border-line p-2">
+		<div class="flex items-center gap-2 border-b border-line p-2">
 			<label for="vq-palette-input" class="sr-only">Jump to a ticket, project or page, or run an action</label>
 			<input
 				id="vq-palette-input"
@@ -38,8 +38,11 @@ templ palette() {
 				autocomplete="off"
 				spellcheck="false"
 				placeholder="Jump to a ticket, project or page, or run an action"
-				class={ inputBase + " h-row" }
+				class={ inputBase + " h-row min-w-0 flex-1" }
 			/>
+			<button type="button" data-palette-close aria-label="Close" class="shrink-0 rounded-md p-1 opacity-80 hover:opacity-100">
+				@Icon("close")
+			</button>
 		</div>
 		<ul id="vq-palette-list" role="listbox" aria-label="Results" class="max-h-80 overflow-y-auto p-1"></ul>
 	</dialog>

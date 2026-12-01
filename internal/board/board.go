@@ -19,6 +19,14 @@
 // every todo card is also gated by one readiness.CheckAll batch, and Ready
 // needs both. TestProjectStats holds the stats' ready count equal to the
 // board's. The Filter lives in the query string (ParseFilter, With).
+//
+// The list groups and sorts (arrange.go: Arrange; group ids category:,
+// priority:N, assignee:, milestone:, done and cancelled; Filter.By and Sort,
+// which Active ignores) and spans projects (Filter.Projects, at most
+// MaxProjects, 50; span.go's LoadSpanning, one LoadList per project, AB-R7).
+// An epic is ready (epic_ready in ListBoardTickets) when every open
+// sub-ticket is unassigned, unclaimed and blocked only from inside (VAQ-256,
+// VAQ-259).
 package board
 
 import (

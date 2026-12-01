@@ -28,6 +28,21 @@
 // prompt or a template must exist (R-R3); cmd/vaquero's
 // TestWorkflowTextsNameOnlyWhatExists holds that, because only that
 // package sees the CLI's commands.
+//
+// Settings (VAQ-186): fixed sections Gate, Branches, Commits, Merge, Hard
+// stops and Audits. The Merge section is one word, merge or fast-forward,
+// and may carry one item, CI: FILE (Settings.MergeCI, a workflow file the
+// work prompt runs on the run's branch before the merge approval, VAQ-319).
+// `vaquero workflow settings` prints the template and `--check [FILE]` reads
+// a file as the prompts must. Every prompt reads the file from main with
+// read_file, states each section's readable form and stops when it is
+// missing or unfilled (AC-R11). Vaquero's own packs are
+// .vaquero/audits/{kind}.md.
+//
+// Tests: TestWorkPromptSafety, TestVaqueroWorkflowSettings (Vaquero's own
+// settings file), TestVaqueroAuditPacks, TestQAPackRunsOnlyTheScratchBinary
+// and TestQAPackCheckerCatches; internal/help's
+// TestWorkflowPromptsDocumented.
 package workflow
 
 import (

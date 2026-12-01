@@ -17,7 +17,14 @@
 // tool recovers a panic into "Something went wrong.", logged.
 //
 // The server also offers the workflow prompts (internal/workflow) through
-// prompts/list and prompts/get; see addPrompts.
+// prompts/list and prompts/get; see addPrompts (prompts.go).
+//
+// ToolNames lists the 41 tools (record_audit and list_audits are the audit
+// routes; list_decisions takes run). log.go records each call through
+// CallLog. In hosted mode the SDK's own localhost Host check is off, since a
+// tunnel arrives on loopback with the public Host and HostCheck already
+// allows only the loopback names and the public host; local mode keeps it.
+// TestMCPToolList and TestMCPToolsMatchTheAPI live in internal/web/handlers.
 package mcpserver
 
 import (
@@ -50,7 +57,7 @@ var Instructions = "Vaquero is a ticket tracker shared by people and agents; tic
 	"In a project with the agent workflow on, write a ticket's plan with save_plan, park questions and approvals for the owner with ask_decision, " +
 	"record the owner's answer with answer_decision only as relayed, quoting their words (run vaquero mcp with --agent NAME), " +
 	"and ready_tickets lists only tickets that pass readiness: a current plan approval. " +
-	"At the start, call list_sessions and check shared_with on the row marked current; if it isn't empty, stop and ask the owner in the terminal: continue or stop? " +
+	"At the start, call list_sessions and check shared_with on the row marked current; if it isn't empty, stop and ask the owner in the terminal: continue or stop? Say what each of those sessions holds, from its own row: its branch, claims and doing line, or that it is coordinating, with no claims. " +
 	promptsLine()
 
 // Handler is POST /mcp. api serves /api/v1 without the token check (the

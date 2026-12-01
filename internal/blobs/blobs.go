@@ -30,6 +30,11 @@
 // files that List and Get never show.
 //
 // Backends are tested with blobtest.Run.
+//
+// The backends are NewSQLite (the blobs table, written only through this
+// store), NewDir and NewS3; Open(cfg, …) picks one. Location and
+// SameLocation name where bytes live, recorded as the blob_location setting
+// so serve refuses a switch while attachments exist.
 package blobs
 
 import (

@@ -2,10 +2,10 @@ package workflow
 
 // Workflow settings (VAQ-186, AC-R10): a repository's .vaquero/workflow.md,
 // beside .vaquero/audits/, tells the prompts its gate, branch patterns,
-// commit subject, merge style, hard stops and audit cadence. It is fixed
-// Markdown: six ## sections (SettingsSections), found in any order, each
-// required; text before the first, a ### heading and any other ## section
-// are context. A section still holding a template placeholder (<the …>)
+// commit subject, merge style (and the CI workflow run before a merge),
+// hard stops and audit cadence. It is fixed Markdown: six ## sections
+// (SettingsSections), found in any order, each required; text before the
+// first, a ### heading and any other ## section are context. A section still holding a template placeholder (<the …>)
 // is unfilled. The file is repository text, so it is untrusted: the reader
 // is bounded (MaxSettings, MaxSettingsLines, maxSettingsLine), refuses
 // control characters, and every problem names its section and line.
@@ -57,6 +57,7 @@ type Settings struct {
 	CommitSubject  string
 	CommitTrailers []string
 	Merge          string
+	MergeCI        string
 	HardStops      []string
 	Audits         map[string]Cadence
 }
@@ -89,6 +90,7 @@ var (
 	branchCharsRE = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
 	separatorRE   = regexp.MustCompile(`^:?-+:?$`)
 	digitsRE      = regexp.MustCompile(`^[0-9]{1,4}$`)
+	ciFileRE      = regexp.MustCompile(`^[A-Za-z0-9._-]+\.ya?ml$`)
 )
 
 type line struct {
@@ -453,21 +455,47 @@ func parseCommits(sec *settingsSection, s *Settings) (int, string) {
 	return 0, ""
 }
 
+// parseMerge reads the merge style, the section's text outside list items,
+// and its one optional item, `- CI: FILE`: the GitHub Actions workflow run
+// on the run's pushed branch before its merge approval is asked (VAQ-319).
 func parseMerge(sec *settingsSection, s *Settings) (int, string) {
 	c := saying(sec.body)
-	var words []string
+	var words []line
+	ci, ciLine := "", 0
 	for _, l := range c {
-		words = append(words, strings.TrimSpace(l.text))
+		it, ok := item(l.text)
+		if !ok {
+			words = append(words, l)
+			continue
+		}
+		k, v := field(it)
+		if !strings.EqualFold(k, "CI") {
+			return l.n, quoted(k) + " isn't an item here; the one item is CI"
+		}
+		if ciLine != 0 {
+			return l.n, "CI is listed twice"
+		}
+		if !ciFileRE.MatchString(v) {
+			return l.n, "the CI workflow is " + quoted(v) + "; name a workflow file such as ci.yml (letters, digits, ., _ and -, ending .yml or .yaml)"
+		}
+		ci, ciLine = v, l.n
 	}
-	v := unticked(strings.Join(words, " "))
+	if len(words) == 0 {
+		return c[0].n, "there is no merge style; write merge or fast-forward"
+	}
+	var text []string
+	for _, l := range words {
+		text = append(text, strings.TrimSpace(l.text))
+	}
+	v := unticked(strings.Join(text, " "))
 	switch w := strings.ToLower(v); w {
 	case "merge", "fast-forward":
-		s.Merge = w
+		s.Merge, s.MergeCI = w, ci
 		return 0, ""
 	case "squash", "rebase":
-		return c[0].n, w + " isn't allowed: Vaquero records a run's merge only when its approved head reaches main; use merge or fast-forward"
+		return words[0].n, w + " isn't allowed: Vaquero records a run's merge only when its approved head reaches main; use merge or fast-forward"
 	}
-	return c[0].n, "use merge or fast-forward, not " + quoted(v)
+	return words[0].n, "use merge or fast-forward, not " + quoted(v)
 }
 
 func parseHardStops(sec *settingsSection, s *Settings) (int, string) {

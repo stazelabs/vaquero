@@ -311,6 +311,19 @@ func TestLiveRefreshOfMissingProject(t *testing.T) {
 		if r.Status != 200 || r.Header.Get("HX-Refresh") != "true" {
 			t.Errorf("%s: %d %v", path, r.Status, r.Header.Get("HX-Refresh"))
 		}
+		// Nothing is queued: a delete's own redirect could otherwise pick
+		// the cookie up in place of its toast (VAQ-281).
+		if strings.Contains(strings.Join(r.Header.Values("Set-Cookie"), ";"), "vq_flash") {
+			t.Errorf("%s: the refresh queued a toast", path)
+		}
+	}
+	// A gone ticket's live refresh reloads too, never swapping the home page in.
+	r := c.GetHX("/t/GONE-9")
+	if r.Status != 200 || r.Header.Get("HX-Refresh") != "true" || strings.Contains(strings.Join(r.Header.Values("Set-Cookie"), ";"), "vq_flash") {
+		t.Errorf("gone ticket: %d %v", r.Status, r.Header.Get("HX-Refresh"))
+	}
+	if r := c.Get("/t/GONE-9"); r.Status != 303 || r.Location != "/" {
+		t.Errorf("gone ticket page: %d %q", r.Status, r.Location)
 	}
 }
 

@@ -149,7 +149,8 @@ func TestE2EQuickCreateMoreFields(t *testing.T) {
 		t.Fatal("a refusal lost the typed text")
 	}
 	p.click(`[data-create-more]`)
-	p.until(`!document.getElementById("qc-body")`)
+	// Fewer fields hides them; what was typed stays (VAQ-282).
+	p.until(`document.getElementById("vq-create-fields").hidden`)
 }
 
 // c typed in a field is a letter; with no project it goes to /projects/new.
@@ -262,4 +263,77 @@ func TestE2EQuickCreatePasteAcrossProjects(t *testing.T) {
 		}
 		p.endChecks(w)
 	})
+}
+
+// Both dialogs carry a Close button (VAQ-283): a tap on it closes the dialog
+// as Escape does, and focus goes back to where it was.
+func TestE2EDialogsHaveClose(t *testing.T) {
+	env, _ := quickWorld(t)
+	p := open(t, env, 375, 800)
+	p.goTo("/p/WEB")
+	for _, c := range []struct{ name, key, open, shut, button string }{
+		{"quick create", "c", createOpen, createShut, `[data-create-close]`},
+		{"palette", "/", paletteOpen, paletteShut, `[data-palette-close]`},
+	} {
+		p.key(c.key)
+		p.until(c.open)
+		if got := eval[string](p, `document.querySelector(`+js(c.button)+`).getAttribute("aria-label")`); got != "Close" {
+			t.Fatalf("%s: label %q", c.name, got)
+		}
+		p.click(c.button)
+		p.until(c.shut)
+		p.until(`document.activeElement === document.body || !document.activeElement.closest("dialog")`)
+	}
+}
+
+// Fewer fields hides the extra fields and keeps what was typed (VAQ-282):
+// More again shows it, and Create sends it even while collapsed.
+func TestE2EQuickCreateFewerKeepsText(t *testing.T) {
+	env, _ := quickWorld(t)
+	p := open(t, env, 1280, 800)
+	p.goTo("/p/WEB")
+	p.key("c")
+	p.until(createOpen)
+	p.click(`[data-create-more]`)
+	p.until(`!!document.getElementById("qc-body")`)
+	p.typeInto("#qc-body", "Keep me")
+	p.click(`[data-create-more]`)
+	p.until(`document.getElementById("vq-create-fields").hidden && document.querySelector("[data-create-more]").textContent.trim() === "More fields"`)
+	p.click(`[data-create-more]`)
+	p.until(`!document.getElementById("vq-create-fields").hidden`)
+	if got := eval[string](p, `document.getElementById("qc-body").value`); got != "Keep me" {
+		t.Fatalf("description %q after More again", got)
+	}
+	// Collapsed again, Create sends the description.
+	p.click(`[data-create-more]`)
+	p.until(`document.getElementById("vq-create-fields").hidden`)
+	p.typeInto("#qc-title", "Has a body")
+	p.key(enter)
+	p.until(createShut)
+	p.goTo("/t/WEB-4")
+	p.until(`document.body.textContent.indexOf("Keep me") >= 0`)
+}
+
+// VAQ-322 (I2): a refusal on a field Fewer fields hid opens the box, so its
+// message shows and takes focus.
+func TestE2EQuickCreateFewerShowsRefusal(t *testing.T) {
+	env, _ := quickWorld(t)
+	p := open(t, env, 1280, 800)
+	p.goTo("/p/WEB")
+	p.key("c")
+	p.until(createOpen)
+	p.click(`[data-create-more]`)
+	p.until(`!!document.getElementById("qc-parent")`)
+	p.typeInto("#qc-parent", "OTH-99")
+	p.click(`[data-create-more]`)
+	p.until(`document.getElementById("vq-create-fields").hidden`)
+	p.typeInto("#qc-title", "Bad parent")
+	p.key(enter)
+	p.until(`!document.getElementById("vq-create-fields").hidden && document.activeElement && document.activeElement.id === "qc-parent"`)
+	if !eval[bool](p, `document.getElementById("qc-parent").getAttribute("aria-invalid") === "true"`) {
+		t.Fatal("the parent isn't marked invalid")
+	}
+	if !eval[bool](p, createOpen) || eval[string](p, `document.querySelector("[data-create-more]").textContent.trim()`) != "Fewer fields" {
+		t.Fatal("the dialog didn't stay open with its fields shown")
+	}
 }

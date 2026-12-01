@@ -384,6 +384,41 @@ window.vqDragging = false;
   }, true);
 })();
 
+// Leaving the page (VAQ-281): a form that posts for real (a delete, say) is
+// about to navigate to its own redirect. The delete's event also triggers a
+// live refresh, and the refresh of an object the delete just removed answers
+// with a reload, which would land the owner somewhere else than the delete
+// sends them. From the submit on, no live refresh is sent and the answer to
+// one already out is dropped, until the page is gone (or 5 s pass, should
+// the post never navigate). A form that only closes a dialog
+// (method="dialog", or a formmethod="dialog" button) never navigates, so
+// it sets nothing.
+(function () {
+  var leaving = false;
+  var timer = 0;
+  function live(ev) {
+    var cfg = ev.detail && ev.detail.requestConfig;
+    var trig = cfg && cfg.triggeringEvent;
+    return !!trig && trig.type === "vq:change";
+  }
+  document.addEventListener("submit", function (ev) {
+    if (ev.defaultPrevented) { return; } // htmx's own, or the confirm dialog's first pass
+    var sub = ev.submitter;
+    var method = sub && sub.hasAttribute("formmethod") ? sub.getAttribute("formmethod") : ev.target.getAttribute("method");
+    if ((method || "").toLowerCase() === "dialog") { return; } // closes a dialog, never navigates
+    leaving = true;
+    clearTimeout(timer);
+    timer = setTimeout(function () { leaving = false; }, 5000);
+  });
+  window.addEventListener("pageshow", function () { leaving = false; });
+  document.body.addEventListener("htmx:beforeRequest", function (ev) {
+    if (leaving && live(ev)) { ev.preventDefault(); }
+  });
+  document.body.addEventListener("htmx:beforeOnLoad", function (ev) {
+    if (leaving && live(ev)) { ev.preventDefault(); }
+  });
+})();
+
 // Live updates. One EventSource per tab (not per page part) listens to
 // /events/stream; on "change" every [data-live] element gets a vq:change
 // event, which its hx-trigger turns into a refresh. The stream opens from
@@ -3252,6 +3287,7 @@ document.addEventListener("change", function (ev) {
       .then(function (r) {
         // Anything but a JSON answer (a redirect to a page) is final: the
         // spans stay marked, so later swaps don't ask again.
+        if (r.status === 503) { throw new Error("busy"); } // the server is reading other repositories: names stay text, asked again at the next swap
         var json = !window.vqSignedOut(r) && r.ok && /json/.test(r.headers.get("Content-Type") || "");
         return json ? r.json() : null;
       })
@@ -3273,10 +3309,19 @@ document.addEventListener("change", function (ev) {
           }
         });
       })
-      .catch(function () { // the network failed: ask again at the next swap
+      .catch(function () { // the network failed or the server was busy: ask again at the next swap
         asked.forEach(function (o) { o.el.removeAttribute("data-git-asked"); });
       });
   }
+  // A commits section the server was too busy to read (503, Retry-After)
+  // still swaps in its note; any other 503 stays an error.
+  document.body.addEventListener("htmx:beforeSwap", function (ev) {
+    var d = ev.detail || {};
+    if (d.xhr && d.xhr.status === 503 && d.xhr.getResponseHeader("Retry-After") && d.target && d.target.id === "commits") {
+      d.shouldSwap = true;
+      d.isError = false;
+    }
+  });
   document.addEventListener("DOMContentLoaded", resolveGitLinks);
   if (document.readyState !== "loading") { resolveGitLinks(); }
   document.addEventListener("htmx:afterSettle", resolveGitLinks);
@@ -3528,9 +3573,16 @@ document.addEventListener("change", function (ev) {
     var s = pick();
     return !!key && !!s && Array.prototype.some.call(s.options, function (o) { return o.value === key; });
   }
-  function more() {
+  // The extra fields are loaded once More fields is first pressed and stay
+  // in the form; Fewer fields only hides them, so what was typed is kept and
+  // posted (VAQ-282). loaded() is the more flag, shown() is the box open.
+  function loaded() {
     var flag = field("more");
     return !!flag && flag.value === "1";
+  }
+  function more() {
+    var box = document.getElementById("vq-create-fields");
+    return loaded() && !!box && !box.hidden;
   }
   function fullLink() {
     var f = form();
@@ -3544,20 +3596,8 @@ document.addEventListener("change", function (ev) {
     }
     a.setAttribute("href", href);
   }
-  function setMore(on, keep) {
+  function fetchFields(keep) {
     var f = form();
-    var box = document.getElementById("vq-create-fields");
-    var btn = f && f.querySelector("[data-create-more]");
-    var flag = field("more");
-    if (!f || !box || !btn || !flag) { return; }
-    flag.value = on ? "1" : "";
-    btn.setAttribute("aria-expanded", on ? "true" : "false");
-    btn.textContent = on ? "Fewer fields" : "More fields";
-    if (!on) {
-      box.dispatchEvent(new CustomEvent("vq:unmount", { bubbles: true })); // its editor goes with it
-      box.innerHTML = "";
-      return;
-    }
     var q = new URLSearchParams();
     ["body", "priority", "tags", "parent", "draft"].forEach(function (n) {
       var el = keep ? f.querySelector("[name=" + n + "]") : null;
@@ -3566,12 +3606,38 @@ document.addEventListener("change", function (ev) {
     var url = "/p/" + encodeURIComponent(pick().value) + "/new/fields" + (q.toString() ? "?" + q.toString() : "");
     window.htmx.ajax("GET", url, { target: "#vq-create-fields", swap: "innerHTML" });
   }
+  function setMore(on, keep) {
+    var f = form();
+    var box = document.getElementById("vq-create-fields");
+    var btn = f && f.querySelector("[data-create-more]");
+    var flag = field("more");
+    var shut = field("shut");
+    if (!f || !box || !btn || !flag || !shut) { return; }
+    btn.setAttribute("aria-expanded", on ? "true" : "false");
+    btn.textContent = on ? "Fewer fields" : "More fields";
+    shut.value = on ? "" : (loaded() ? "1" : "");
+    box.hidden = !on;
+    if (!on) { return; }
+    if (loaded()) { return; } // opened before: the fields are all there
+    flag.value = "1";
+    fetchFields(keep);
+  }
+  // clearFields drops the extra fields for good: a fresh dialog.
+  function clearFields() {
+    var box = document.getElementById("vq-create-fields");
+    var flag = field("more");
+    if (!box || !flag) { return; }
+    box.dispatchEvent(new CustomEvent("vq:unmount", { bubbles: true })); // its editor goes with it
+    box.innerHTML = "";
+    flag.value = "";
+  }
   function reset() {
     var f = form();
     if (!f) { return; }
     f.reset();
     f.querySelectorAll("[role=alert]").forEach(function (a) { a.remove(); });
     f.querySelectorAll("[aria-invalid]").forEach(function (a) { a.removeAttribute("aria-invalid"); });
+    clearFields();
     setMore(false);
   }
   // vqQuickCreate opens the dialog; false when the page has none (no
@@ -3610,6 +3676,9 @@ document.addEventListener("change", function (ev) {
         d.close();
       }
     }
+    if (d && d.open && ev.target.closest && ev.target.closest("[data-create-close]")) {
+      d.close();
+    }
     var btn = ev.target.closest ? ev.target.closest("[data-create-more]") : null;
     if (btn) {
       setMore(!more(), true);
@@ -3618,7 +3687,9 @@ document.addEventListener("change", function (ev) {
   document.addEventListener("change", function (ev) {
     if (ev.target.matches && ev.target.matches("#vq-create-form [name=project]")) {
       fullLink();
-      if (more()) { setMore(true, true); }
+      // The fields belong to the project: fetched again for the new one,
+      // collapsed or not, keeping what was typed.
+      if (loaded()) { fetchFields(true); }
     }
   });
   document.addEventListener("input", function (ev) {
@@ -3764,6 +3835,9 @@ document.addEventListener("change", function (ev) {
     closedAt = Date.now();
     dlg.close();
   }
+  dlg.addEventListener("click", function (ev) {
+    if (ev.target.closest && ev.target.closest("[data-palette-close]")) { shut(); }
+  });
   function finish(fn) {
     shut(); // the close handler puts focus back first
     // After this click has reached the document, whose handlers close a

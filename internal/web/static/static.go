@@ -1,5 +1,13 @@
 // Package static embeds the stylesheet, scripts and icon, and links them by
 // a hash of their content so browsers never keep a stale copy.
+//
+// The tree: logo.svg (also the favicon), css/tailwind.css (generated from
+// input.css), js/app.js (all page behaviour, commented section by section),
+// vendored htmx and SortableJS, and the editor bundle (vendor/editor.min.js:
+// CodeMirror, built by make editor from scripts/editor/ and its lock,
+// committed and byte-reproducible, checked by the manual editor-bundle
+// workflow; loaded only on pages that draw a body box). URL(path) adds the
+// content hash.
 package static
 
 import (

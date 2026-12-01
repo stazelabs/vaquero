@@ -31,6 +31,24 @@
 // premigrate snapshot of each schema version), and compact.go builds a
 // compacted copy with its search indexes rebuilt (CompactInto,
 // RebuildSearchFile). dbtest.New gives each test a migrated database.
+//
+// search.go's SearchTickets and SearchMatching read comment snippets in one
+// pass (TestSearchCommentSnippetsInOnePass); backup.go is Snapshot,
+// SnapshotNext and PruneBackups. Ticket history never scans events
+// (TestTicketHistoryUsesIndexes).
+//
+// Goose refuses a database missing an older migration, so a branch's
+// migration number reaches main only after every lower one has. Recent
+// tables, each described in its file: 0021_audits.sql the audit record
+// (audits, audit_tickets; exported), 0022_views.sql saved views (views, the
+// actor's, never a project foreign key; exported after actors),
+// 0023_pending_attachments.sql files pasted into a ticket not yet created
+// (pending_attachments, under the form's draft id; never exported),
+// 0024_sign_in.sql the owner's password (users, one row on the owner's
+// actor: an argon2id PHC string and sessions_valid_after) and signed-in
+// browsers (web_sessions, the scs store; neither exported). testdata/upgrade
+// holds a database from every release, and TestFixturesMigrateToHead
+// migrates each to head and compares every value.
 package db
 
 import (

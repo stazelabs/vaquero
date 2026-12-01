@@ -297,28 +297,33 @@ func sharedWarning(r *http.Request, d Deps) string {
 		d.Logger.DebugContext(ctx, "claim shared sessions", "err", err)
 		return ""
 	}
-	var out []string
+	var others []gen.Session
 	for _, o := range rows {
 		if o.ID == s.ID || s.HarnessPid > 0 && o.HarnessPid == s.HarnessPid {
 			continue
 		}
-		out = append(out, sharedClaimLine(o.Name, o.Branch, o.Worktree))
+		others = append(others, o)
+	}
+	holds := sessionHolds(ctx, d, others)
+	var out []string
+	for _, o := range others {
+		out = append(out, sharedClaimLine(o.Name, o.Branch, o.Worktree, holds[o.ID]))
 	}
 	return strings.Join(out, " ")
 }
 
 // sharedClaimLine says where a sharing session works, for a claim's
 // warning.
-func sharedClaimLine(name, branch, worktree string) string {
-	const ask = "; ask the owner whether to continue."
+func sharedClaimLine(name, branch, worktree, holds string) string {
+	const ask = "; ask the owner whether to continue, quoting this."
+	where := name + " also works in " + worktree
 	switch {
 	case branch != "" && worktree != "":
-		return name + " also works on branch " + branch + " in " + worktree + ask
+		where = name + " also works on branch " + branch + " in " + worktree
 	case branch != "":
-		return name + " also works on branch " + branch + ask
-	default:
-		return name + " also works in " + worktree + ask
+		where = name + " also works on branch " + branch
 	}
+	return where + " (" + holds + ")" + ask
 }
 
 // APIHeartbeat is POST /api/v1/tickets/{ticket}/heartbeat {lease_minutes?}.

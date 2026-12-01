@@ -32,6 +32,8 @@ Before step 1, read the repository's workflow settings with `read_file` (project
 - "The workflow settings' {Section} section is missing or unfilled: fill it in .vaquero/workflow.md and commit it." ({Section} is the section's name; a section still holding the template's `<…>` text is unfilled.)
 - "The workflow settings' {Section} section can't be read: {what}." ({what} is what is outside the format.)
 
+A quick check of the whole file: with the repository checked out, `vaquero workflow settings --check .vaquero/workflow.md` (no server needed) reads a copy with the one reader of this format and prints each problem with its line; exit 0 means every section is readable. It reads the file on disk, not main's copy, so use it on a copy you wrote out from `read_file`'s answer. The formats below are what it applies.
+
 What makes a section readable, for the sections it uses:
 
 - The Hard stops section is a bullet list of actions, or the single word none.

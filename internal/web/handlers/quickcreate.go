@@ -19,9 +19,16 @@ func QuickCreate(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		key := strings.ToUpper(strings.TrimSpace(r.PostFormValue("project")))
 		more := r.PostFormValue("more") == "1"
-		v := templates.QuickCreateView{Project: key, Title: r.PostFormValue("title"), More: more}
+		v := templates.QuickCreateView{Project: key, Title: r.PostFormValue("title"), More: more, Shut: more && r.PostFormValue("shut") == "1"}
 		refuse := func(f templates.TicketForm, errs map[string]string) {
 			v.Errors = errs
+			// A refusal on a field Fewer fields hid opens the box, so the
+			// message shows and takes focus (VAQ-322).
+			for k := range errs {
+				if k != "title" && k != "project" {
+					v.Shut = false
+				}
+			}
 			if more && f.Project.ID != "" {
 				f.Errors = errs
 				if err := formChoices(r.Context(), d, f.Project, &f, f.MilestoneID); err != nil {
@@ -42,7 +49,7 @@ func QuickCreate(d Deps) http.HandlerFunc {
 		}
 		f := templates.TicketForm{Project: p}
 		if p.ID == "" { // the title stays; the project is the one thing to choose
-			v.More = false // no project to draw the fields for
+			v.More, v.Shut = false, false // no project to draw the fields for
 			v.Errors = map[string]string{"project": "Choose a project."}
 			renderPart(w, r, d, http.StatusUnprocessableEntity, templates.QuickCreateForm(v))
 			return

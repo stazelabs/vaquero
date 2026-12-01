@@ -1,4 +1,7 @@
 // Package version carries build metadata stamped in via -ldflags -X.
+//
+// Version, Commit and BuildDate are the stamped values; Line is the one line
+// that shows them.
 package version
 
 var (

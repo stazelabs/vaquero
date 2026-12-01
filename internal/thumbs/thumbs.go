@@ -15,7 +15,7 @@
 // A thumbnail fits within Max × Max, keeps the aspect ratio and is never
 // larger than the source. A JPEG's Exif orientation is applied, so the
 // preview is upright. It is a PNG when any of its pixels is not fully
-// opaque, else a JPEG at quality 85.
+// opaque, else a JPEG at quality 85. Make(ctx, r) makes one.
 package thumbs
 
 import (

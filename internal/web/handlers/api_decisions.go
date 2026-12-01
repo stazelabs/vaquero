@@ -115,7 +115,8 @@ func APIDecisionCreate(d Deps) http.HandlerFunc {
 }
 
 // APIDecisions is GET /api/v1/decisions: newest first, narrowed by
-// project, state, kind and ticket (a key); an unknown one is a 422.
+// project, state, kind, ticket (a key) and run (a name, with project); an
+// unknown one is a 422.
 func APIDecisions(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -148,6 +149,25 @@ func APIDecisions(d Deps) http.HandlerFunc {
 		if key := q.Get("ticket"); key != "" {
 			if id := n.ticket("ticket", key); id != "" {
 				arg.TicketID = id
+			}
+		}
+		if name := q.Get("run"); name != "" {
+			switch {
+			case arg.ProjectID == nil:
+				if q.Get("project") == "" {
+					n.fields["project"] = "Give the project, with run."
+				}
+			default:
+				run, err := core.ResolveRun(ctx, d.R, arg.ProjectID.(string), name)
+				switch {
+				case errors.Is(err, core.ErrNotFound):
+					n.fields["run"] = "No run " + units.Clip(strings.ToLower(strings.TrimSpace(name)), 80) + " in " + strings.ToUpper(q.Get("project")) + "."
+				case err != nil:
+					apiFail(w, r, d, api.Internal(), err)
+					return
+				default:
+					arg.Run = run.Name
+				}
 			}
 		}
 		if n.fail(w, r) {

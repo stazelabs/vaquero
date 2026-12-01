@@ -41,4 +41,16 @@
 // web_sessions is written only by this package's store and by core's
 // SetPassword and EndSignIns (AE-R5). Sessions are presence, not records:
 // they raise no events and are never exported.
+//
+// New builds the two managers over one store on web_sessions (reads on the
+// reader, writes on the writer, the hour-long slide throttle, ported from
+// startcase). A destroyed session's token is tombstoned for 10 minutes, so a
+// request in flight can't write it back (VAQ-306). In hosted mode every HTML
+// answer to a signed-in request is no-store, /static/* and /healthz skip the
+// session, and the event stream re-checks its sign-in every 30 s and ends
+// without one (VAQ-304, VAQ-305, VAQ-307). Limiter: Try reserves, Refund
+// gives back after a right password, Check runs at most 2 password checks at
+// once; 5 failures a minute per address, 30 in all. ClientIP trusts
+// VQ_CLIENT_IP_HEADER only on the public Host (the last X-Forwarded-For
+// entry).
 package signin

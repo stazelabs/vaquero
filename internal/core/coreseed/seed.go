@@ -9,6 +9,9 @@
 // answered by relay, with its approvals; a held question and a held plan
 // approval), runs (one with its tickets, changed once, and one removed)
 // and an MCP log row. The upgrade fixture (scripts/fixture) and the export tests use it.
+//
+// A release with a new payload shape adds it here before make fixture;
+// TestSeedCarriesThisReleasesPayloads holds that.
 package coreseed
 
 import (

@@ -304,6 +304,15 @@ func TestWorkPromptSafety(t *testing.T) {
 		"never stash, reset or check out", "`claim_ticket`", "`heartbeat`", "`unclaim_ticket`", "`set_doing`",
 		"`get_plan`", "`list_decisions`", "`withdraw_decision`", "`create_ticket`", "tagged `review`",
 		"never merges, tags or pushes without", "design", "CLAUDE.md", "AGENTS.md",
+		// VAQ-286: a new worktree has no ignored files; the Gate notes say what it needs.
+		"none of the main checkout's ignored files", "what the Gate section's notes say a new worktree needs",
+		// VAQ-318: the full gate before the merge, a quicker per-task check its notes may name.
+		"The Gate section's one command is the full gate", "pass it before asking to merge (step 8)",
+		"unless its notes name a quicker per-task check",
+		// VAQ-319: CI on the pushed run branch before the merge approval.
+		"The one push it makes is the run's own branch", "`gh workflow run FILE --ref {branch}`",
+		"`gh run watch ID --exit-status`", "Ask for the merge only once that CI run passed", "naming the CI run's url",
+		"never any other branch", "`gh run view ID --log-failed`",
 		// AC-R12: the settings replace the hard-coded gate, branch, commit and merge wording.
 		"`git merge --ff-only {branch}`", "the Gate section", "the Branches section", "the run-name rule",
 		"the Commits section's subject", "the Hard stops section",
@@ -342,7 +351,8 @@ func TestWorkPromptSafety(t *testing.T) {
 		"a merged run's branch is never checked out again",
 		"the Ticket pattern with `{number}` read as `{number}-2`",
 		"and the owner answers continue, work in it",
-		"keeping the merge approvals whose run is that run",
+		"and run set to that run's name, so only its own decisions come back",
+		"(project, run set to ",
 		"A run made under your agent's name, or one step 1 took up, is yours to resume",
 	} {
 		if !strings.Contains(out, want) {
@@ -468,9 +478,43 @@ func TestWorkPromptSafety(t *testing.T) {
 	if merge, run := strings.Index(out, "git merge --no-ff --no-edit"), strings.LastIndex(out, "`get_run`"); run < merge {
 		t.Errorf("get_run isn't read after the merge: %d %d", merge, run)
 	}
-	// No push, tag, stash or reset command anywhere, and no exclamation point.
-	for _, bad := range []string{"git push", "git tag", "git stash", "git reset", "--force", "!"} {
-		if strings.Contains(out, bad) {
+	// No push but the run's own branch for CI (VAQ-319), no tag, stash or
+	// reset command anywhere, and no exclamation point.
+	const ciPush = "`git push --no-follow-tags {remote} refs/heads/{branch}:refs/heads/{branch}`"
+	if strings.Count(out, ciPush) != 1 {
+		t.Errorf("the work prompt names %s %d times", ciPush, strings.Count(out, ciPush))
+	}
+	if ask, push := strings.Index(out, "subject merge, the project"), strings.Index(out, ciPush); push < 0 || push > ask {
+		t.Errorf("the CI push isn't before the merge approval: %d %d", push, ask)
+	}
+	// VAQ-322: never main, never a full ref, never a tag along with it, and
+	// a Hard stops item naming pushing still asks first: in step 8, beside
+	// the push, and in the rules at the top.
+	s8, s9 := strings.Index(out, "## 8. Ask to merge"), strings.Index(out, "## 9. Merge")
+	if s8 < 0 || s9 < s8 {
+		t.Fatalf("steps 8 and 9 not found: %d %d", s8, s9)
+	}
+	step8 := out[s8:s9]
+	if !strings.Contains(step8, ciPush) {
+		t.Errorf("step 8 lacks %s", ciPush)
+	}
+	for _, want := range []string{
+		"always that explicit refspec and `--no-follow-tags` (so no tag goes with it, whatever `push.followTags` says), never with a force flag",
+		"When {branch} is the project's main branch or starts with `refs/`, push nothing: stop and ask the owner.",
+		"When the Hard stops section names pushing, ask the owner before the push and wait for the yes.",
+	} {
+		if !strings.Contains(step8, want) {
+			t.Errorf("the work prompt's step 8 lacks %q", want)
+		}
+	}
+	if top := out[:max(strings.Index(out, "## The workflow settings"), 0)]; !strings.Contains(top, "a Hard stops item naming pushing still asks the owner before it.") {
+		t.Error("the work prompt's rules don't say a Hard stops item naming pushing still asks first")
+	}
+	if strings.Contains(out, "is the owner's yes to that push") {
+		t.Error("a CI item still stands for the owner's yes to the push")
+	}
+	for _, bad := range []string{"git push", "git tag", "git stash", "git reset", "--force", "+refs/", "!"} {
+		if strings.Contains(strings.ReplaceAll(out, ciPush, ""), bad) {
 			t.Errorf("the work prompt says %q", bad)
 		}
 	}
@@ -676,10 +720,11 @@ func TestPromptsReadSettings(t *testing.T) {
 // ParseSettings reads it.
 func TestPromptsStateTheFormats(t *testing.T) {
 	formats := map[string][]string{
-		"Gate":       {"The Gate section is exactly one fenced code block holding one line, the command"},
-		"Branches":   {"The Branches section is two list items, `- Ticket: PATTERN` and `- Epic: PATTERN`", "Ticket holds `{number}`", "Epic holds `{run}` or `{number}`"},
-		"Commits":    {"The Commits section has a `- Subject: TEMPLATE` item holding `({ticket})` and `{summary}`"},
-		"Merge":      {"The Merge section is exactly one word, `merge` or `fast-forward`", "squash and rebase included", "it must be merge or fast-forward"},
+		"Gate":     {"The Gate section is exactly one fenced code block holding one line, the command"},
+		"Branches": {"The Branches section is two list items, `- Ticket: PATTERN` and `- Epic: PATTERN`", "Ticket holds `{number}`", "Epic holds `{run}` or `{number}`"},
+		"Commits":  {"The Commits section has a `- Subject: TEMPLATE` item holding `({ticket})` and `{summary}`"},
+		"Merge": {"The Merge section is exactly one word, `merge` or `fast-forward`", "squash and rebase included", "it must be merge or fast-forward",
+			"one list item, `- CI: FILE`"},
 		"Hard stops": {"The Hard stops section is a bullet list of actions, or the single word none"},
 		"Audits": {"The Audits section is a table whose header is `| Audit | Merged runs | Days |`", "one row for each of qa, hygiene, continuity and docs",
 			"each of Merged runs and Days is a whole number from 0 to 1000", "0 turns that part off"},
@@ -1200,8 +1245,16 @@ func TestParseSettings(t *testing.T) {
 
 	// none for Hard stops is an empty list; fast-forward is a merge.
 	s, problems = ParseSettings(section(t, section(t, validSettings, "Hard stops", "none"), "Merge", "`fast-forward`"))
-	if len(problems) != 0 || s.HardStops == nil || len(s.HardStops) != 0 || s.Merge != "fast-forward" {
+	if len(problems) != 0 || s.HardStops == nil || len(s.HardStops) != 0 || s.Merge != "fast-forward" || s.MergeCI != "" {
 		t.Fatalf("none: %+v %+v", s, problems)
+	}
+	// VAQ-319: the Merge section may name the CI workflow run before the
+	// merge approval, with the style before or after it.
+	for _, body := range []string{"merge\n\n- CI: `ci.yml`", "- CI: gate.yaml\n\n`merge`"} {
+		s, problems = ParseSettings(section(t, validSettings, "Merge", body))
+		if want := map[bool]string{true: "ci.yml", false: "gate.yaml"}[strings.HasPrefix(body, "merge")]; len(problems) != 0 || s.Merge != "merge" || s.MergeCI != want {
+			t.Errorf("%q: %+v %+v", body, s, problems)
+		}
 	}
 
 	for _, c := range []struct {
@@ -1229,6 +1282,11 @@ func TestParseSettings(t *testing.T) {
 		{"rebase", "Merge", "rebase", "rebase isn't allowed: Vaquero records a run's merge only when its approved head reaches main; use merge or fast-forward"},
 		{"other merge", "Merge", "octopus", "use merge or fast-forward, not octopus"},
 		{"two words", "Merge", "merge always", "use merge or fast-forward, not merge always"},
+		{"ci alone", "Merge", "- CI: `ci.yml`", "there is no merge style; write merge or fast-forward"},
+		{"ci not a file", "Merge", "merge\n\n- CI: `make ci`", "the CI workflow is make ci; name a workflow file such as ci.yml (letters, digits, ., _ and -, ending .yml or .yaml)"},
+		{"ci path", "Merge", "merge\n\n- CI: `../ci.yml`", "the CI workflow is ../ci.yml; name a workflow file such as ci.yml (letters, digits, ., _ and -, ending .yml or .yaml)"},
+		{"ci twice", "Merge", "merge\n\n- CI: ci.yml\n- CI: gate.yml", "CI is listed twice"},
+		{"other merge item", "Merge", "merge\n\n- Squash: yes", "Squash isn't an item here; the one item is CI"},
 		{"no stops", "Hard stops", "Ask first.", "list the hard stops, or write none"},
 		{"unknown kind", "Audits", "| Audit | Merged runs | Days |\n|---|---|---|\n| qa | 3 | 7 |\n| hygiene | 5 | 14 |\n| continuity | 5 | 14 |\n| docs | 5 | 14 |\n| perf | 1 | 1 |", "perf isn't an audit kind; use qa, hygiene, continuity and docs"},
 		{"missing kind", "Audits", "| Audit | Merged runs | Days |\n|---|---|---|\n| qa | 3 | 7 |\n| hygiene | 5 | 14 |\n| continuity | 5 | 14 |", "there is no row for docs"},
@@ -1356,20 +1414,24 @@ func TestVaqueroWorkflowSettings(t *testing.T) {
 	if len(problems) != 0 {
 		t.Fatalf("%+v", problems)
 	}
-	if s.Gate != "make gen && make fmt && make vet && make lint && VQ_GIT_REQUIRE=1 make test" || s.Merge != "merge" ||
+	if s.Gate != "make gen && make fmt && make vet && make lint && VQ_GIT_REQUIRE=1 make test" || s.Merge != "merge" || s.MergeCI != "ci.yml" ||
 		s.TicketBranch != "{key}-{number}-{slug}" || s.EpicBranch != "{run}" || s.CommitSubject != "{Area}: {summary} ({ticket})" ||
 		len(s.HardStops) < 4 || s.Audits["qa"] != (Cadence{3, 7}) || s.Audits["docs"] != (Cadence{5, 14}) {
 		t.Errorf("%+v", s)
 	}
-	// CLAUDE.md's timing: the gate before every commit touching Go, SQL,
-	// templ or CSS, and e2e for a page, template, CSS or app.js change.
-	for _, want := range []string{"before every commit that touches Go, SQL, templ or CSS",
-		"a page, a template, CSS or app.js also runs `VQ_E2E_REQUIRE_CHROME=1 make e2e`"} {
+	// CLAUDE.md's timing (VAQ-318): the full gate once per run before its
+	// merge approval, with e2e when the run changed a page, template, CSS or
+	// app.js; the per-task check before every commit touching Go, SQL, templ
+	// or CSS.
+	for _, want := range []string{"once per run (or sweep), after the last change and before asking for the merge approval",
+		"`VQ_E2E_REQUIRE_CHROME=1 make e2e` when the run changed a page, a template, CSS or app.js",
+		"before every commit that touches Go, SQL, templ or CSS, is `make gen && make fmt && make vet && make lint && VQ_GIT_REQUIRE=1 make test-changed`"} {
 		if !strings.Contains(s.GateNotes, want) {
 			t.Errorf("notes lack %q: %q", want, s.GateNotes)
 		}
 	}
-	if !strings.Contains(s.GateNotes, "VQ_E2E_REQUIRE_CHROME=1 make e2e") || !strings.Contains(s.GateNotes, "make ci") {
+	if !strings.Contains(s.GateNotes, "VQ_E2E_REQUIRE_CHROME=1 make e2e") || !strings.Contains(s.GateNotes, "make ci") ||
+		!strings.Contains(s.GateNotes, "In a new worktree, `make gen` installs the npm packages itself") {
 		t.Errorf("notes: %q", s.GateNotes)
 	}
 	angle := regexp.MustCompile(`<[^<>\n]+>`)

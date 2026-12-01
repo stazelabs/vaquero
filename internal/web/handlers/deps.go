@@ -41,6 +41,66 @@
 // api_statuses.go, api_milestones.go, api_attachments.go,
 // api_projectlinks.go, api_profile.go and api_tokens.go. MCP reaches the
 // same routes in-process (web.mountAPI).
+//
+// In hosted mode Deps.SignIn's session store is a third writer
+// (web_sessions); Deps.SignIn and Deps.Limiter are nil in local mode.
+// Deps.GitGate bounds git work across tabs (gitgate.go,
+// NewGitGate(MaxGitBatches), 4 at once): git-links, a ticket's commits and
+// the API's commits refuse with 503 and Retry-After: 2 when it is full,
+// never queue (VAQ-276).
+//
+// Names in ticket text link in one batch per page (linker.go: keys and
+// decision ids, no git). Git names (paths, commits, branches, tags) link
+// after the page through GET /p/{key}/git-links (gitlinks.go, at most 200
+// names, candidates ranked, the busy rule in app.js) to the commit, branch
+// and release views (gitviews.go; hrefs only from commitURL, branchURL and
+// releaseURL).
+//
+// Settings are one side-list layout (/p/{key}/settings/{section}, admin too;
+// VAQ-180), every destructive action behind the one confirm dialog, the tier
+// map a form posting what core already takes. Run AB (VAQ-177 to VAQ-179):
+// GET /list across projects (AllListView), saved views (views.go: /views,
+// /views/{id}), bulk select (bulk_web.go: POST /tickets/bulk through
+// runBulk, the code APITicketsBulk runs, AB-R12; app.js posts each row's
+// version as picked), quick create on c (quickcreate.go; Fewer fields hides
+// the extra fields and never clears them, the more and shut flags, VAQ-282)
+// and the command palette on ⌘K and / (palette.go, GET /palette).
+// isLocalPath is the one local-return check.
+//
+// Run AD (VAQ-6): every body box is a CodeMirror editor (data-editor; a
+// plain textarea without JavaScript); GET /suggest/tickets (suggest.go)
+// suggests ticket keys as they are typed; POST
+// /p/{key}/drafts/{draft}/attachments takes files pasted into a ticket not
+// yet created, served only to their uploader and never through the API;
+// quick create carries its draft across a project switch (MoveDraft); the
+// description and one's own comment open on a click (data-click-edit), and
+// Escape or Cancel asks through window.vqAsk (the one confirm dialog) when
+// the text changed.
+//
+// Run AE (VAQ-267): signin.go is the sign-in page (PublicShell, no sidebar
+// or owner data) and its POST (Try, Check, Refund; "That password isn't
+// right.", 429 "Too many tries. Wait a minute and try again."; it logs sign
+// in, sign in refused and sign out with the address, never the password),
+// POST /signout and POST /profile/signout-all (Sign out of every browser);
+// api_password.go is PUT /api/v1/me/password (the local token only, AE-R2).
+//
+// Live refresh: a gone project, ticket or view answers a live refresh with
+// HX-Refresh and no toast (refreshGone), and app.js drops live refreshes
+// from a page that sent a native submit until it navigates (VAQ-281).
+// sessionholds.go says what a shared session holds: its claims, its doing
+// line, commits on its branch in the last hour, else "coordinating, no
+// claims" (VAQ-285). A manual snapshot (POST /admin/backups/snapshot) has
+// its own 10-minute write deadline (VAQ-301).
+//
+// Work this (workthis.go, VAQ-232) is the line to paste into a terminal,
+// decided on the server: Plan it is /mcp__vaquero__plan KEY or vaquero
+// workflow plan --ticket KEY; Work it and Continue it are
+// /mcp__vaquero__work KEY or vaquero workflow work --ticket KEY. workThis
+// holds the rule.
+//
+// Tests: TestHandlersNeverWriteDirectly (also the two outside writers),
+// TestDecisionsListBatched, TestDecisionAnswerGolden,
+// TestEventsAPIUnchanged.
 package handlers
 
 import (
@@ -101,6 +161,9 @@ type Deps struct {
 	// GitLinks keeps the git-links route's answers while main stays put
 	// (NewGitLinksCache, VAQ-226); nil keeps none.
 	GitLinks *GitLinksCache
+	// GitGate bounds the git work of the git-links and commits routes
+	// across tabs (NewGitGate(MaxGitBatches), VAQ-276); nil bounds none.
+	GitGate *GitGate
 	// RunGit reads runs' state over Git, keeping its ancestry answers; the
 	// same value as Core.RunGit. Nil makes one over Git each time.
 	RunGit *runs.Git

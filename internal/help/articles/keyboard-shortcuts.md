@@ -43,7 +43,7 @@ order: 5
 
 ## Command palette and quick create
 
-`/` and `⌘K` (`Ctrl+K` on Linux) open the palette. Type to jump: tickets come first (a ticket key typed whole is the first row, so Enter opens it), then actions, projects, views and pages whose names start with the words you typed. Up and Down move through the rows, Enter runs the one marked, and `esc` closes the palette and puts you back where you were. With nothing typed it lists the actions that apply to the page you are on, then pages, projects and views. The last row is always Search for what you typed, which opens the [search page](/help/search).
+`/` and `⌘K` (`Ctrl+K` on Linux) open the palette. Type to jump: tickets come first (a ticket key typed whole is the first row, so Enter opens it), then actions, projects, views and pages whose names start with the words you typed. Up and Down move through the rows, Enter runs the one marked, and `esc` (or the Close button in its corner) closes the palette and puts you back where you were. With nothing typed it lists the actions that apply to the page you are on, then pages, projects and views. The last row is always Search for what you typed, which opens the [search page](/help/search).
 
 The actions are New ticket (`c`) and New project everywhere, Save view… on a list, and, where there are tickets to change, the field actions: on a ticket's page Change status…, Change priority…, Assign…, Change milestone… and Add tags… open that field's menu, as `s`, `p`, `a`, `m` and `l` do; on a list with rows selected they name the selection ("Change status of 3 tickets…") and open the bulk bar's menu. Clicking the sidebar's search box opens the palette too, with what you had typed.
 

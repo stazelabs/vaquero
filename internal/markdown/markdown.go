@@ -23,6 +23,14 @@
 // ticket keys, project keys and decision ids the page resolved, and git
 // names as spans app.js looks up. Render is Parse then HTML with no links.
 // RenderDoc takes no links.
+//
+// The linker: Parse finds names as text is rendered (Doc.Found; FindText for
+// plain text), Doc.HTML(Links) links only what the caller resolved, and
+// LinkText splits plain text into Pieces. No database read or git runs here;
+// resolvers are passed in. Never inside a code block, and inside a code span
+// only when the span is exactly one git name (AA-R3). An Href with a control
+// character, or starting // or /\, is no link (TestControlHrefIsNoLink,
+// FuzzLinks).
 package markdown
 
 import (

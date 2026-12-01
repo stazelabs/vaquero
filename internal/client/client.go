@@ -1,6 +1,14 @@
 // Package client is the vaquero CLI's side of the API: an HTTP client that
 // speaks /api/v1, the profiles saying which server to talk to, and
 // starting the local server when it isn't running.
+//
+// Every request carries Vaquero-Client: vaquero-cli/{Version} (Do, Upload;
+// More pages a list, Warnings and UpgradeNeeded read an answer's notes).
+// Profiles (profile.go) are Config in {user config dir}/vaquero/config.json,
+// 0600; Resolve picks the server from --server, then VAQUERO_SERVER, then
+// the saved current profile, then local. EnsureLocal (start.go) starts
+// vaquero serve detached and never hangs; WaitUp waits for it. Older and
+// IsDev compare releases, so a dev build is never restarted.
 package client
 
 import (

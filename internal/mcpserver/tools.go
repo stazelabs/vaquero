@@ -247,6 +247,7 @@ type (
 		State   string `json:"state,omitempty" jsonschema:"open, answered or withdrawn."`
 		Kind    string `json:"kind,omitempty" jsonschema:"question, ruling or approval."`
 		Ticket  string `json:"ticket,omitempty" jsonschema:"Only decisions about this ticket, by key."`
+		Run     string `json:"run,omitempty" jsonschema:"Only decisions naming this run, by name; needs project."`
 		Limit   int64  `json:"limit,omitempty" jsonschema:"At most this many, up to 500. Leave it out for 100."`
 	}
 
@@ -470,6 +471,7 @@ func addTools(s *mcp.Server, c *caller) {
 			set(q, "state", in.State)
 			set(q, "kind", in.Kind)
 			set(q, "ticket", in.Ticket)
+			set(q, "run", in.Run)
 			num(q, "limit", in.Limit)
 			return get("/decisions", q)
 		})
