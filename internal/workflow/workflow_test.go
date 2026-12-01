@@ -307,7 +307,7 @@ func TestPromptsWritePlainCriteria(t *testing.T) {
 		}
 	}
 	work, _ := Get("work")
-	for _, want := range []string{"`update_criterion`", "path:Name", "never waive", "AC-"} {
+	for _, want := range []string{"`list_criteria`", "`update_criterion`", "path:Name", "never waive"} {
 		if !strings.Contains(work.Body, want) {
 			t.Errorf("work lacks %q", want)
 		}

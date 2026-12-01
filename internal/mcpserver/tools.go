@@ -129,6 +129,10 @@ type (
 		Target string `json:"target" jsonschema:"A test as path:Name, a commit hash, a decision id, or the note's text."`
 	}
 
+	listCriteriaArgs struct {
+		Ticket string `json:"ticket" jsonschema:"The ticket's key, such as VAQ-12."`
+	}
+
 	updateCriterionArgs struct {
 		Ticket    string         `json:"ticket" jsonschema:"The ticket's key, such as VAQ-12."`
 		Criterion string         `json:"criterion" jsonschema:"The criterion, such as AC-3 (or 3)."`
@@ -320,7 +324,7 @@ type (
 // toolNames is every tool, sorted.
 var toolNames = []string{
 	"answer_decision", "ask_decision", "bulk_update", "claim_ticket", "create_comment", "create_reference", "create_run", "create_ticket", "delete_reference", "get_me", "get_plan", "get_run", "get_ticket",
-	"go_decision", "heartbeat", "link_tickets", "list_audits", "list_commits", "list_decisions", "list_projects", "list_runs", "list_sessions", "list_statuses", "list_tags", "list_tickets", "list_work_log", "log_work", "move_ticket", "read_file", "ready_tickets", "recent_activity", "record_audit", "save_plan",
+	"go_decision", "heartbeat", "link_tickets", "list_audits", "list_commits", "list_criteria", "list_decisions", "list_projects", "list_runs", "list_sessions", "list_statuses", "list_tags", "list_tickets", "list_work_log", "log_work", "move_ticket", "read_file", "ready_tickets", "recent_activity", "record_audit", "save_plan",
 	"search", "set_doing", "unclaim_ticket", "unlink_tickets", "update_criterion", "update_run", "update_ticket", "wait", "withdraw_decision",
 }
 
@@ -484,6 +488,9 @@ func addTools(s *mcp.Server, c *caller) {
 	add(s, c, "list_commits", "List a ticket's commits", true,
 		"The commits on the project's main branch that mention a ticket's key, newest first, with their diffstat and the release that first holds the newest. Needs the project's repository.",
 		func(in keyArgs) request { return get(ticketPath(in.Key, "/commits"), nil) })
+	add(s, c, "list_criteria", "List a ticket's acceptance criteria", true,
+		"A ticket's acceptance criteria, each with its number (AC-3), words, state (open, met or waived) and evidence checked against main. Mark one with update_criterion.",
+		func(in listCriteriaArgs) request { return get(ticketPath(in.Ticket, "/criteria"), nil) })
 	add(s, c, "list_decisions", "List decisions", true,
 		"Questions, rulings and approvals, newest first, each with its options, state, answer (direct from the owner or relayed), and for an approved plan the approvals it pinned. An approval answered Approve with held true isn't a go yet: wait until held is false (the owner's Go).",
 		func(in listDecisionsArgs) request {

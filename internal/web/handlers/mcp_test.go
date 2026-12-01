@@ -63,7 +63,7 @@ func mcpCall(t *testing.T, cs *mcp.ClientSession, name string, args map[string]a
 
 var frozenTools = []string{
 	"answer_decision", "ask_decision", "bulk_update", "claim_ticket", "create_comment", "create_reference", "create_run", "create_ticket", "delete_reference", "get_me", "get_plan", "get_run", "get_ticket",
-	"go_decision", "heartbeat", "link_tickets", "list_audits", "list_commits", "list_decisions", "list_projects", "list_runs", "list_sessions", "list_statuses", "list_tags", "list_tickets", "list_work_log", "log_work", "move_ticket", "read_file", "ready_tickets", "recent_activity", "record_audit", "save_plan",
+	"go_decision", "heartbeat", "link_tickets", "list_audits", "list_commits", "list_criteria", "list_decisions", "list_projects", "list_runs", "list_sessions", "list_statuses", "list_tags", "list_tickets", "list_work_log", "log_work", "move_ticket", "read_file", "ready_tickets", "recent_activity", "record_audit", "save_plan",
 	"search", "set_doing", "unclaim_ticket", "unlink_tickets", "update_criterion", "update_run", "update_ticket", "wait", "withdraw_decision",
 }
 
@@ -257,6 +257,7 @@ func TestMCPToolsMatchTheAPI(t *testing.T) {
 			"/api/v1/events?before=99&from=2026-11-01&kind=comments&kind=tickets&project=VAQ&ticket=VAQ-2&to=2026-11-30&who=agents"},
 		{"list_sessions", map[string]any{"all": true}, "/api/v1/sessions?all=1"},
 		{"list_work_log", map[string]any{"key": "VAQ-2", "limit": 5}, "/api/v1/tickets/VAQ-2/work-log?limit=5"},
+		{"list_criteria", map[string]any{"ticket": "VAQ-2"}, "/api/v1/tickets/VAQ-2/criteria"},
 	} {
 		res, text := mcpCall(t, cs, tc.tool, tc.args)
 		if res.IsError {
