@@ -16,6 +16,7 @@ Re-checked against the direction reset (`2026-11-26-direction-reset.md`). It sti
 - **Review evidence (controller's call):** its target is a decision id in the ticket's project (a plan, merge or release approval); it is checked when that decision was answered Approve.
 - **Version (controller's call):** a criterion's state change does not raise the ticket's `version` or `updated_at` (an agent's evidence never stales the owner's open draft); criteria carry their own `updated_at`. Criterion state is outside what an approval pins; only the text with its markers is.
 - **Waiving (controller's call):** only the owner acting directly, as with other owner-only acts; an agent wanting a waiver asks a decision. MCP `update_criterion` accepts `met` and `open` only.
+- **As shipped (run AF):** `criterion_evidence` has the columns `added_by` and `added_at`, not `by` and `at`. `list_criteria` was added for agents (a ticket's criteria with evidence checked). A note alone marks a criterion met.
 
 The rest of this document is the original design; where it disagrees with this section, this section wins.
 

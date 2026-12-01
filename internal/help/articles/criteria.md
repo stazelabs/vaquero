@@ -38,10 +38,12 @@ Checks are worked out when you read the criteria, so a test or commit merged lat
 
 ## Moving with open criteria
 
-Moving a ticket to an in-review or done status while some of its criteria are open goes through, with a warning: "2 of 5 acceptance criteria aren't met." The board card shows how many are met or waived, such as 3/5.
+Moving a ticket to an in-review or done status while some of its criteria are open goes through, with a warning: "2 of 5 acceptance criteria aren't met." The board card shows how many are met or waived, such as 3/5. On a [run](/help/runs), the merge approval card and the run page add one line for each ticket with open criteria, such as "VAQ-12: 2 of 5 acceptance criteria aren't met." They never block the merge.
+
+A Markdown spec's file page lists the tickets that reference each heading, with their criteria counts. See [repositories](/help/repositories).
 
 ## From the command line, the API and agents
 
 - `vaquero criteria TICKET` lists them with their evidence checked; `vaquero criterion met`, `reopen` and `waive` change one. See [the command line](/help/cli).
 - `GET /api/v1/tickets/{ticket}/criteria` and `POST /api/v1/tickets/{ticket}/criteria/{n}`; a ticket's answer carries `criteria: {"done", "total"}` when it has any. See [the API](/help/api).
-- The MCP tool `update_criterion` marks one met or reopens it, and `bulk_update` items take `criteria`. See [MCP](/help/mcp).
+- The MCP tool `list_criteria` reads a ticket's criteria with evidence checked; `update_criterion` marks one met or reopens it, and `bulk_update` items take `criteria`. See [MCP](/help/mcp).

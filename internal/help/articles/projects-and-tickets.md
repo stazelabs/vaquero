@@ -52,6 +52,7 @@ A ticket has a title (up to 200 characters), a description in markdown, a status
 - **Tier** is the execution tier, shown when the [agent workflow](/help/agent-workflow#execution-tiers) is on: design, light, standard or heavy, or none. A ticket may also name an exact **model**; otherwise the project's tier map picks one.
 - **Sub-tickets** are tickets whose parent is another ticket in the same project. A ticket can't become its own ancestor.
 - **Comments** are markdown. You can edit or delete your own.
+- **Acceptance criteria** under a heading of that name in the description are tracked, each open, met or waived. See [Acceptance criteria](/help/criteria).
 
 Every change is recorded in the ticket's history and on the Activity page, with one exception: reordering a card within its column shows only in the ticket's history. Renaming, merging or deleting a tag is one line on the Activity page and one in the history of each ticket it changed (a tag change from an older Vaquero that didn't record its tickets shows on the Activity page only).
 
