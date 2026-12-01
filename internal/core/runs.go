@@ -70,7 +70,7 @@ func runBranch(f fields, branch, name string) string {
 		b = name
 	}
 	switch {
-	case hasRefPrefix(b):
+	case hasRefPrefix(b) || isGitHead(b):
 		f.add("branch", ownBranchRule)
 	case len(b) > maxRunBranch || !gitread.ValidRev(b):
 		f.add("branch", runBranchRule)
@@ -85,6 +85,16 @@ func hasRefPrefix(b string) bool {
 		if strings.HasPrefix(b, p) {
 			return true
 		}
+	}
+	return false
+}
+
+// isGitHead reports one of git's special ref names, which resolve to the
+// checked-out or in-flight commit and not to a branch of the run's own.
+func isGitHead(b string) bool {
+	switch strings.ToUpper(b) {
+	case "HEAD", "FETCH_HEAD", "ORIG_HEAD", "MERGE_HEAD", "CHERRY_PICK_HEAD":
+		return true
 	}
 	return false
 }
