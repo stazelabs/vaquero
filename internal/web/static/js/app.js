@@ -3610,6 +3610,9 @@ document.addEventListener("change", function (ev) {
         d.close();
       }
     }
+    if (d && d.open && ev.target.closest && ev.target.closest("[data-create-close]")) {
+      d.close();
+    }
     var btn = ev.target.closest ? ev.target.closest("[data-create-more]") : null;
     if (btn) {
       setMore(!more(), true);
@@ -3764,6 +3767,9 @@ document.addEventListener("change", function (ev) {
     closedAt = Date.now();
     dlg.close();
   }
+  dlg.addEventListener("click", function (ev) {
+    if (ev.target.closest && ev.target.closest("[data-palette-close]")) { shut(); }
+  });
   function finish(fn) {
     shut(); // the close handler puts focus back first
     // After this click has reached the document, whose handlers close a

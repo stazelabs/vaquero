@@ -263,3 +263,24 @@ func TestE2EQuickCreatePasteAcrossProjects(t *testing.T) {
 		p.endChecks(w)
 	})
 }
+
+// Both dialogs carry a Close button (VAQ-283): a tap on it closes the dialog
+// as Escape does, and focus goes back to where it was.
+func TestE2EDialogsHaveClose(t *testing.T) {
+	env, _ := quickWorld(t)
+	p := open(t, env, 375, 800)
+	p.goTo("/p/WEB")
+	for _, c := range []struct{ name, key, open, shut, button string }{
+		{"quick create", "c", createOpen, createShut, `[data-create-close]`},
+		{"palette", "/", paletteOpen, paletteShut, `[data-palette-close]`},
+	} {
+		p.key(c.key)
+		p.until(c.open)
+		if got := eval[string](p, `document.querySelector(`+js(c.button)+`).getAttribute("aria-label")`); got != "Close" {
+			t.Fatalf("%s: label %q", c.name, got)
+		}
+		p.click(c.button)
+		p.until(c.shut)
+		p.until(`document.activeElement === document.body || !document.activeElement.closest("dialog")`)
+	}
+}

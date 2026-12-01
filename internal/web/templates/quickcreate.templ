@@ -29,7 +29,12 @@ func quickProjects(ctx context.Context) []Option {
 templ quickCreate() {
 	if ps := NavOf(ctx).Projects; len(ps) > 0 {
 		<dialog id="vq-create" aria-labelledby="vq-create-title" class="m-auto w-full max-w-lg rounded-md border border-line bg-paper p-5 text-ink backdrop:bg-scrim/40">
-			<h2 id="vq-create-title" class="text-base font-semibold">New ticket</h2>
+			<div class="flex items-center justify-between gap-2">
+				<h2 id="vq-create-title" class="text-base font-semibold">New ticket</h2>
+				<button type="button" data-create-close aria-label="Close" class="shrink-0 rounded-md p-1 opacity-80 hover:opacity-100">
+					@Icon("close")
+				</button>
+			</div>
 			@QuickCreateForm(QuickCreateView{Project: ps[0].Key})
 		</dialog>
 	}
