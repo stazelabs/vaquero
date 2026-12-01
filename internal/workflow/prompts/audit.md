@@ -197,7 +197,7 @@ For each approved finding, `create_ticket` with:
   - **Finding**: what is wrong, with the rule it breaks quoted, or for a discontinuity the peer set spelled out.
   - **Evidence**: `file:line` for every occurrence; for qa, the page, the steps, expected and actual, and the log or console lines quoted, then the traced `file:line`.
   - **Why it matters**: the concrete failure or cost.
-  - **Acceptance criteria**: a short list of checkable outcomes.
+  - **Acceptance criteria**: a short list of checkable outcomes under an "Acceptance criteria" heading, as plain items with no checkboxes (Vaquero numbers them AC-1, AC-2 and so on when the ticket saves).
   - A last line: "Found by the {{kind}} audit on YYYY-MM-DD." with today's date.
 
 Never cite a ticket you haven't created: create it first and use the key it returns. Relate findings that touch each other with `link_tickets`, kind relates. Add each approved comment to its duplicate with `create_comment`.
