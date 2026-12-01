@@ -95,16 +95,16 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) (err err
 		_ = w.Close()
 	}()
 
-	// Hosted mode signs in with the owner's password: with none set there is
-	// nothing to sign in with, so the boot stops, before anything is served.
+	// Hosted mode signs in with the owner's password. With none set the
+	// server waits (web.Waiting): it serves only /healthz and the password
+	// route until the password is set, then goes on without a restart.
+	needPassword := false
 	if cfg.Mode == config.ModeHosted {
 		set, err := core.PasswordSet(ctx, gen.New(r))
 		if err != nil {
 			return fmt.Errorf("password: %w", err)
 		}
-		if !set {
-			return errNeedPassword
-		}
+		needPassword = !set
 	}
 
 	c := core.New(w, time.Now)
@@ -168,8 +168,18 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) (err err
 		defer d.SignIn.Close()
 		d.Limiter = signin.NewLimiter(5, 30, time.Minute, d.Now)
 	}
+	var handler http.Handler
+	var waiting *web.Waiting
+	if needPassword {
+		waiting = web.NewWaiting(d)
+		handler = waiting
+		logger.Warn(web.NeedPassword)
+		go remindNeedPassword(ctx, logger, waiting.Ready, needPasswordEvery)
+	} else {
+		handler = web.NewRouter(d)
+	}
 	srv := &http.Server{
-		Handler:           web.NewRouter(d),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -214,10 +224,27 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) (err err
 	return nil
 }
 
-// errNeedPassword is the refusal to boot hosted mode with no password set.
-//
-//lint:ignore ST1005 the refusal is a sentence the operator reads as is
-var errNeedPassword = errors.New("Hosted mode needs a password: run `vaquero password` first.")
+// needPasswordEvery is how often a waiting hosted server repeats its
+// message in the log.
+var needPasswordEvery = 5 * time.Minute
+
+// remindNeedPassword logs the waiting message every interval until ready is
+// closed or ctx ends.
+func remindNeedPassword(ctx context.Context, logger *slog.Logger, ready <-chan struct{}, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ready:
+			logger.Info("password set; serving")
+			return
+		case <-t.C:
+			logger.Warn(web.NeedPassword)
+		}
+	}
+}
 
 // prepareDataDir creates dir 0700 when it is missing. An existing directory
 // is never changed; one that grants group or other any access is warned

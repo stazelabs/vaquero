@@ -40,7 +40,7 @@ func NewRouter(d handlers.Deps) http.Handler {
 	r.Use(
 		middleware.RequestID,
 		middleware.Recover(d.Logger),
-		middleware.HostCheck(d.Cfg.AllowedHosts(), d.Logger),
+		middleware.HostCheck(d.Cfg.AllowedHosts(), d.Cfg.PublicHost(), d.Logger),
 		middleware.Logger(d.Logger),
 		middleware.SecurityHeaders(hsts(d)),
 		middleware.CSP,

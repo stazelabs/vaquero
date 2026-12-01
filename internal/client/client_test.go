@@ -141,6 +141,24 @@ func TestResolveLocalIgnoresServerOnlySettings(t *testing.T) {
 	}
 }
 
+// VAQ-309: a hosted server bound to every interface is dialled on loopback.
+func TestResolveLocalDialsLoopbackForAnUnspecifiedBind(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	for addr, want := range map[string]string{
+		"0.0.0.0:8080":   "http://127.0.0.1:8080",
+		":8080":          "http://127.0.0.1:8080",
+		"[::]:8080":      "http://[::1]:8080",
+		"127.0.0.1:8080": "http://127.0.0.1:8080",
+	} {
+		env := map[string]string{"VQ_DATA_DIR": t.TempDir(), "VQ_ADDR": addr, "VQ_MODE": "hosted", "VQ_PUBLIC_URL": "https://vq.example.com"}
+		p, _, err := client.Resolve("local", func(k string) string { return env[k] })
+		if err != nil || p.URL != want {
+			t.Errorf("%s: %q %v, want %s", addr, p.URL, err, want)
+		}
+	}
+}
+
 func TestResolveLocalReadsTokenFile(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
