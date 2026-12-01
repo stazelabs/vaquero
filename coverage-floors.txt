@@ -35,3 +35,4 @@ internal/workflow 85
 internal/blobs 85
 internal/logfile 85
 internal/units 95
+internal/qr 95
