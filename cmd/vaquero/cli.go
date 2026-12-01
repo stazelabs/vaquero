@@ -64,9 +64,6 @@ type cmd struct {
 	restartLocal func(ctx context.Context) (string, error)
 	// upgradeTold: the upgrade message was printed; it shows once a run.
 	upgradeTold bool
-	// outsideTold: the note that the server runs outside brew services
-	// was printed; it too shows once a run.
-	outsideTold bool
 	// runningTold: "Vaquero is running at ..." was printed; once a run.
 	runningTold bool
 	// printCurrent prints a conflict's current object; nil prints it as a
@@ -301,6 +298,10 @@ func (c *cmd) replaceStale(ctx context.Context, exe string, p client.Profile) er
 	return c.startLocal(ctx, exe, p)
 }
 
+// errBrewNotStarted is the answer when the service file is there, nothing is
+// loaded and brew services won't start it.
+var errBrewNotStarted = message("The brew service isn't loaded and brew services start vaquero failed; run it yourself, then try again.")
+
 // errBrewGone is the answer when the brew service is loaded but its server
 // never answers.
 var errBrewGone = message("The brew service didn't come back; run brew services restart vaquero.")
@@ -310,9 +311,9 @@ var errBrewGone = message("The brew service didn't come back; run brew services 
 // started here would hold the port and the data directory, and the
 // service's own would fail and be retried every few seconds for as long as
 // it ran. So wait for the service, and when it never comes, say so and
-// start nothing. With the service file there but nothing loaded (brew
-// services stop --keep), no service will start it: start it here, and say
-// once how to hand it back.
+// start nothing. With the service file there but nothing loaded (during a
+// brew upgrade, or after brew services stop --keep), brew services start
+// is asked to load it, and the same wait follows (VAQ-316).
 func (c *cmd) startLocal(ctx context.Context, exe string, p client.Profile) error {
 	// A server that answers needs nothing more, and no question to the
 	// service manager (after replaceStale's stop nothing answers yet, so
@@ -320,7 +321,7 @@ func (c *cmd) startLocal(ctx context.Context, exe string, p client.Profile) erro
 	if client.WaitUp(ctx, p.URL, 0) == nil {
 		return nil
 	}
-	label, state := brewServiceState(p.DataDir)
+	_, state := brewServiceState(p.DataDir)
 	if state == brewRunning {
 		// The command waited for the service to bring the server up, so
 		// it says where it is, as for a server it started itself.
@@ -328,23 +329,28 @@ func (c *cmd) startLocal(ctx context.Context, exe string, p client.Profile) erro
 			c.tellRunning(p.URL)
 			return nil
 		}
-		if label, state = brewServiceState(p.DataDir); state == brewRunning {
+		if _, state = brewServiceState(p.DataDir); state == brewRunning {
 			return errBrewGone
 		}
 	}
 	if state != brewStopped {
 		return c.ensureLocal(ctx, exe, p)
 	}
+	// The service file is there and nothing is loaded: during a brew
+	// upgrade, or after brew services stop --keep. A server started here
+	// would hold the port and the data directory, and brew services start
+	// would then fail against it (VAQ-316), so ask brew services to start
+	// the service instead.
 	if client.WaitUp(ctx, p.URL, 0) == nil {
 		return nil
 	}
-	if err := c.ensureLocal(ctx, exe, p); err != nil {
-		return err
+	if _, err := serviceProbe("brew", "services", "start", "vaquero"); err != nil {
+		return errBrewNotStarted
 	}
-	if !c.outsideTold {
-		c.outsideTold = true
-		fmt.Fprintf(c.stderr, "vaquero: the brew service (%s) isn't loaded, so this server runs outside brew services; to hand it back, run vaquero stop, then brew services start vaquero\n", label)
+	if client.WaitUp(ctx, p.URL, brewRestartWait) != nil {
+		return errBrewGone
 	}
+	c.tellRunning(p.URL)
 	return nil
 }
 

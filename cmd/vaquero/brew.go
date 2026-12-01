@@ -26,8 +26,12 @@ import (
 // replace it.
 var serviceOS = runtime.GOOS
 
-// probeTimeout bounds each question to a service manager or to brew.
+// probeTimeout bounds each question to a service manager.
 var probeTimeout = 2 * time.Second
+
+// brewStartTimeout bounds a call to brew itself, which is slower to answer
+// than launchctl or systemctl.
+var brewStartTimeout = 30 * time.Second
 
 // probe runs a command (launchctl, systemctl, brew) and returns its
 // standard output, which a command that ran and failed may have printed
@@ -45,7 +49,11 @@ var errProbeUnknown = errors.New("no answer")
 
 // runProbe runs name with args, giving up after probeTimeout.
 func runProbe(name string, args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
+	timeout := probeTimeout
+	if name == "brew" {
+		timeout = brewStartTimeout // brew services start loads the service
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.WaitDelay = 100 * time.Millisecond

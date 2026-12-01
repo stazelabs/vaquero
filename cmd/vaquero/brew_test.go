@@ -338,30 +338,46 @@ func TestBrewServiceThatNeverComesBack(t *testing.T) {
 	}
 }
 
-// With the service file there but nothing loaded, the command starts a
-// server itself at once, and says once how to hand it back to brew
-// services.
-func TestBrewServiceNotLoadedStartsOutsideIt(t *testing.T) {
+// With the service file there but nothing loaded (the window in a brew
+// upgrade, or stop --keep), the command asks brew services to start the
+// service and starts no server itself, so a later brew services start
+// never finds a detached holder (VAQ-316). Here the "service" answers.
+func TestBrewServiceNotLoadedAsksBrewToStart(t *testing.T) {
 	dataDir, _ := brewEnv(t)
-	useManager(t, &fakeManager{})
-	start := time.Now()
+	shortBrewWait(t)
+	m := &fakeManager{}
+	useManager(t, m)
+	old := serviceProbe
+	serviceProbe = func(name string, args ...string) ([]byte, error) {
+		if name == "brew" {
+			serverAt(t, dataDir, version.Version)
+			_, _ = m.probe(name, args...)
+			return nil, nil
+		}
+		return old(name, args...)
+	}
 	code, _, e := runCLI(t, "projects")
-	if code != 0 {
+	if code != 0 || strings.Contains(e, "outside brew services") {
 		t.Fatalf("%d %q", code, e)
 	}
-	if took := time.Since(start); took >= brewRestartWait {
-		t.Fatalf("waited %v for brew services", took)
+	if !slices.Contains(m.called(), "brew services start vaquero") {
+		t.Fatalf("asked %v", m.called())
 	}
-	if _, running, _ := lockfile.Holder(dataDir); !running {
-		t.Fatal("no server")
-	}
-	note := "vaquero: the brew service (sh.brew.vaquero) isn't loaded, so this server runs outside brew services; to hand it back, run vaquero stop, then brew services start vaquero"
-	if strings.Count(e, note) != 1 {
-		t.Fatalf("stderr %q", e)
-	}
-	// Running already: no note.
-	if code, _, e := runCLI(t, "projects"); code != 0 || strings.Contains(e, "outside brew services") {
+}
+
+// When brew services won't start the service, the command says so and
+// starts no server.
+func TestBrewServiceNotLoadedAndBrewFails(t *testing.T) {
+	dataDir, _ := brewEnv(t)
+	shortBrewWait(t)
+	m := &fakeManager{}
+	useManager(t, m)
+	code, _, e := runCLI(t, "projects")
+	if code != 1 || !strings.Contains(e, "brew services start vaquero failed") {
 		t.Fatalf("%d %q", code, e)
+	}
+	if _, running, _ := lockfile.Holder(dataDir); running {
+		t.Fatal("the command started a server")
 	}
 }
 
