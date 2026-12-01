@@ -3,6 +3,9 @@
 // sends its ancestors' pids and the server matches them to a live session's
 // harness pid. It never runs a program: darwin asks sysctl
 // (kern.proc.pid.{pid}), linux reads /proc/{pid}/stat.
+//
+// Ancestors(pid) is the chain; the client sends it as the Vaquero-Ancestors
+// header.
 package procs
 
 import (

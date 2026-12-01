@@ -4,6 +4,16 @@
 // the body limit. The request log carries
 // method, path, status, duration and request id only: never a header or a
 // query string.
+//
+// By name: Origin; APIToken (the Vaquero-Agent rule, OneUser; APITokenHash
+// for the password route); RequireSignIn (hosted: 303 to /signin?next=, 401
+// for htmx and JSON, no-store); SecurityHeaders (HSTS max-age=31536000 only
+// on the public https Host); HostCheck; the request log (redactPath: no
+// query); the CSP nonce; CrossOrigin; BodyLimit (uploadRoutes);
+// UploadDeadline (an upload route's body gets 5 minutes to arrive and 6 to
+// answer from its first read, so a request refused before its body is read
+// keeps the server's 30 s and 60 s; a timed-out upload answers 408,
+// VAQ-114); CurrentPath.
 package middleware
 
 import (

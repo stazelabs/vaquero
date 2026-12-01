@@ -1,4 +1,12 @@
 // Package web wires the HTTP router. Every route mounts in this file.
+//
+// NewRouter(handlers.Deps) builds it. In hosted mode LoadAndSave and
+// RequireSignIn sit after CrossOrigin and before Faces, skipping /api/v1 and
+// /mcp (exactly, or under them); the router decides hosted from Cfg.Mode and
+// panics without Deps.SignIn and Deps.Limiter. mountAPI is shared by /api/v1
+// and MCP's in-process calls; static.go serves the embedded tree.
+// TestEveryWebRouteNeedsSignIn walks the routes in hosted mode,
+// TestLocalModeHasNoSignIn holds local mode free of sign-in.
 package web
 
 import (

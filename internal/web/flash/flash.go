@@ -3,6 +3,8 @@
 // Local mode has no sign-in sessions, so the message rides in a short-lived
 // cookie. It holds only text the server wrote, shown back to the same
 // browser through an escaping template, so it needs no signature.
+//
+// The cookie is vq_flash and lasts 60 seconds.
 package flash
 
 import (

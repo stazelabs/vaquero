@@ -14,7 +14,7 @@
 // live owner token in {data dir}/token (ensureLocalToken).
 //
 // Every other command is a client of /api/v1 (cli.go, cli_cmds.go, and one
-// cli_{noun}.go per noun). It starts the local server when nothing answers
+// cli_*.go per noun). It starts the local server when nothing answers
 // and restarts one that runs an older release than itself (after brew
 // upgrade; a dev build on either side is left alone). Under brew services,
 // on the default data directory only, it never starts a server of its own
@@ -61,6 +61,29 @@
 // TestUsageListsEveryCommand walks cliCommands; cli_workflow_test's
 // TestWorkflowTextsNameOnlyWhatExists and TestAuditPacksNameOnlyWhatExists
 // hold that the prompts and packs name only commands that exist.
+//
+// In hosted mode serve also checks a password is set (no password, no boot)
+// and builds the sign-in Manager and Limiter. password (cli_password.go,
+// noecho_*.go) sets the owner's password: in-process under the
+// data-directory lock when the server is stopped (through core, with its
+// event), else PUT /api/v1/me/password with the local token. It never starts
+// a server and never takes the password as an argument; it uses this
+// machine's server unless --server is given on its own command line, refuses
+// a running server older than itself, says when a restore or import holds
+// the lock, and restores echo on SIGINT, SIGTERM, SIGHUP and SIGQUIT.
+//
+// With the brew service file present but not loaded (during brew upgrade, or
+// after brew services stop --keep) the CLI runs brew services start vaquero
+// and never starts a detached server on the default data directory
+// (VAQ-316); on Linux with no systemd user manager to reach (brewNoManager:
+// an SSH login without lingering, a container) it starts one detached.
+//
+// connect also writes a missing .vaquero/workflow.md template, never over an
+// existing one. audit record KEY KIND and audits KEY (cli_audits.go) are the
+// audit record (VAQ-105). workflow settings --check [FILE] reads a settings
+// file as the prompts must (VAQ-279). decisions --run lists the decisions
+// naming one run (VAQ-290). envfile_test's TestRedactNeverLeaks holds that
+// no command prints a secret setting.
 package main
 
 import (

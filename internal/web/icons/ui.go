@@ -1,3 +1,7 @@
+// Package icons holds the Lucide glyphs the UI draws, by purpose: ui.json
+// names them, and make icons (part of make gen) writes ui_gen.go from the
+// pinned lucide-static package. UI(name) returns one; only the templates'
+// icon.templ draws them.
 package icons
 
 import (

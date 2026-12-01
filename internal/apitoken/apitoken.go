@@ -2,6 +2,8 @@
 // 32 random bytes in base64url (43 characters). Only Hash(raw) and
 // Prefix(raw) are stored; a token is shown once, at creation. Tokens carry
 // 256 bits of entropy, so a plain SHA-256 is enough: no server secret.
+//
+// TouchEvery is the most often a token's last use is written.
 package apitoken
 
 import (

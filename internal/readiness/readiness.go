@@ -60,6 +60,13 @@
 // The board's conditions (unassigned, unclaimed, no open blocker or
 // sub-ticket) are not reasons here: the board query decides them, and the
 // ready queue needs both.
+//
+// Check asks for one ticket, CheckAll for many in a batch; PlanningWork and
+// PlanTarget are the plan queue; files.go holds the file pins and the
+// NewFiles cache. TestReadinessGitBatched holds the git reads batched. The
+// handlers package holds the workflow-off promise: TestWorkflowOffUnchanged
+// (goldens in internal/web/handlers/testdata/workflow-off, which -update
+// rewrites) and TestWorkflowOffRunsNoGit.
 package readiness
 
 import (

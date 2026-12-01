@@ -17,7 +17,14 @@
 // tool recovers a panic into "Something went wrong.", logged.
 //
 // The server also offers the workflow prompts (internal/workflow) through
-// prompts/list and prompts/get; see addPrompts.
+// prompts/list and prompts/get; see addPrompts (prompts.go).
+//
+// ToolNames lists the 41 tools (record_audit and list_audits are the audit
+// routes; list_decisions takes run). log.go records each call through
+// CallLog. In hosted mode the SDK's own localhost Host check is off, since a
+// tunnel arrives on loopback with the public Host and HostCheck already
+// allows only the loopback names and the public host; local mode keeps it.
+// TestMCPToolList and TestMCPToolsMatchTheAPI live in internal/web/handlers.
 package mcpserver
 
 import (

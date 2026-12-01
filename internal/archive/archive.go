@@ -67,6 +67,11 @@
 // refers to tickets and is not deferrable, while tickets come in id order:
 // a loader must set PRAGMA defer_foreign_keys = ON inside its transaction
 // (or insert each parent before its children).
+//
+// Write writes it, Check is what HEAD runs against an export, Read reads one
+// back and Load fills a database in one transaction, then re-runs the
+// migrations' backfills and RebuildSearch. MaxDocument bounds export.json
+// both ways, so an export never writes what an import refuses.
 package archive
 
 import (

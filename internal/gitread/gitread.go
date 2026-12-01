@@ -64,6 +64,15 @@
 // PlaceOf (run Y) reads where a directory sits, for an agent session: its
 // work tree, the repo's main work tree and the branch, in two rev-parse
 // reads with the same guards, in whatever repo the directory is in.
+//
+// New (git 2.31 or later; Repos.Problem() says why not), Open(ctx, path,
+// main, remote), the Repo reads (RecentCommits among them, for a session's
+// branch, VAQ-285), and Fetch and FetchOwned. Every command is checked against
+// Allowed. gittest makes real repos (its tests skip without git unless
+// VQ_GIT_REQUIRE is set) and records the commands run. TestHostileRepoConfig
+// and TestFetchUsesOnlyTheUsersCredentialHelpers hold the guards;
+// TestOnlyGitreadRunsGit's walk skips .claude and any nested checkout
+// (VAQ-295).
 package gitread
 
 import (

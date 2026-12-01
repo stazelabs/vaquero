@@ -40,6 +40,17 @@
 //
 // Reads that only display data do not go through core; callers use the
 // reader queries directly.
+//
+// The struct is Core{DB, Now, Git, RunGit, Logger}. More areas: pending.go
+// (AddPendingAttachment, MoveDraft, DeleteStalePending: a new ticket's draft
+// files, no event; CreateTicket claims the draft's rows in its own
+// transaction and event), audits.go (RecordAudit, one audit.recorded),
+// views.go (CreateView, UpdateView, DeleteView; view.* events in the Access
+// group), password.go (SetPassword: the owner acting directly only,
+// argon2id, 12 to 1024 characters, one owner.password_set in the Access
+// group, and it ends every sign-in; EndSignIns, no event; CheckPassword and
+// PasswordSet are reads, constant time against a dummy hash when none is
+// set).
 package core
 
 import (

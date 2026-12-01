@@ -1,4 +1,6 @@
 // Package units words quantities for people and cuts text by characters.
+//
+// SizeWords words a byte count; Clip cuts text by characters.
 package units
 
 import "fmt"

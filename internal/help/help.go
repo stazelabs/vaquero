@@ -4,6 +4,12 @@
 // matter between --- lines (title, section, summary, order); its ## headings
 // make the page's contents list. A bad article fails at start, so tests
 // catch it.
+//
+// Sections, Get and Search serve it. Tests fail when an article links to a
+// missing page or heading, or when a CLI command, flag, shortcut, API route,
+// error code or MCP tool is undocumented; TestMarkdownArticleExamples checks
+// the Markdown article's examples, TestWorkflowPromptsDocumented the
+// workflow prompts.
 package help
 
 import (

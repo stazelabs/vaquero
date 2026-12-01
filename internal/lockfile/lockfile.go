@@ -3,6 +3,10 @@
 // Package lockfile keeps two vaquero servers from sharing a data directory:
 // serve holds an exclusive flock on {dir}/vaquero.lock for as long as it
 // runs. The kernel drops the lock when the process exits, however it exits.
+//
+// Acquire takes the lock, or returns ErrLocked naming the holder's pid.
+// AcquireRole(dir, RoleMaintenance) is restore's and import's, which stop
+// never signals. Holder only probes.
 package lockfile
 
 import (

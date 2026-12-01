@@ -1,5 +1,9 @@
 // Package webtest boots the real router on a test database for handler
 // tests: a fixed clock, a cookie-free client that never follows redirects.
+//
+// New(t) boots local mode; NewHosted(t, publicURL) boots hosted mode with a
+// test password, and SetClock moves its clock. Client never follows
+// redirects. Rebuild and Wrap are safe while requests are in flight.
 package webtest
 
 import (

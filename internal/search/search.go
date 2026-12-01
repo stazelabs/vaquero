@@ -1,5 +1,8 @@
 // Package search turns what a person types into a safe full-text query and
 // runs it over ticket titles, descriptions and comments.
+//
+// Terms and MatchQuery make safe FTS5 terms; Run puts typed keys and bare
+// numbers first, then text matches.
 package search
 
 import (

@@ -1,4 +1,6 @@
 // Package idgen mints primary keys. ULIDs sort by creation time.
+//
+// New mints one; Valid checks one.
 package idgen
 
 import "github.com/oklog/ulid/v2"

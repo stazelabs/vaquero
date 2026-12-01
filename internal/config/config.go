@@ -3,6 +3,23 @@
 //
 // No struct tags and no reflection: FromEnv reads each variable by name,
 // checks it, and reports every problem at once.
+//
+// Which reader: Load and FromEnv are serve's, with every setting; Local (the
+// mode, address and data directory) is every CLI command's and
+// LocalWithBlobs (Local plus the blob store) is import's, so a bad
+// server-only setting stops only serve.
+//
+// vaquero.env (envfile.go) holds VQ_ keys only, never VQ_DATA_DIR, and is
+// refused when other users can read or write it. Redact(key, value) is the
+// one display form of a setting: an endpoint holding @ shows as "set",
+// whatever the backend, and the S3 secret is never logged. configtest holds
+// the leak sentinel, and cmd/vaquero's TestRedactNeverLeaks uses it.
+//
+// Local mode refuses an address that is not loopback (AllowedHostIP,
+// AllowedHosts). Hosted mode needs VQ_PUBLIC_URL (PublicURL, PublicHost,
+// PublicHTTPS: https, or http only for a loopback host; no user info, path,
+// query or fragment) and may set VQ_CLIENT_IP_HEADER (ClientIPHeader, the
+// proxy's client-address header, trusted only on the public Host).
 package config
 
 import (

@@ -30,4 +30,7 @@
 // itself (waitRequests) and holds matching ones until release (holdWhen),
 // for races. Uncaught exceptions and CSP refusals fail the test, and no
 // page may be wider than 375 px at 375 px.
+//
+// page.click waits a frame before it presses, so a click never lands
+// mid-layout.
 package e2e
