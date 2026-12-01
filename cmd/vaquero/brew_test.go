@@ -330,7 +330,7 @@ func TestBrewServiceThatNeverComesBack(t *testing.T) {
 	dataDir, _ := brewEnv(t)
 	shortBrewWait(t)
 	code, _, e := runCLI(t, "projects")
-	if code != 1 || strings.TrimSpace(e) != "The brew service didn't come back; run brew services restart vaquero." {
+	if code != 1 || strings.TrimSpace(e) != "The brew service didn't come back; run brew services restart vaquero; vaquero logs shows why." {
 		t.Fatalf("%d %q", code, e)
 	}
 	if _, running, _ := lockfile.Holder(dataDir); running {
@@ -404,14 +404,14 @@ func busDown(string, ...string) ([]byte, error) {
 }
 
 // On Linux with a unit file, a user manager that can't be reached at all
-// runs no service: brewStopped. A manager that doesn't answer in time, or a
+// runs no service and brew services can't start one: brewNoManager. A manager that doesn't answer in time, or a
 // missing systemctl, is unknown, which takes the file at its word.
 func TestBrewManagedLinuxBusDown(t *testing.T) {
 	home := t.TempDir()
 	touchFile(t, brewServiceFile(home, "linux", "sh.brew.vaquero"))
 	get := envOf(map[string]string{"HOME": home})
 	linux := filepath.Join(home, ".local", "share", "vaquero")
-	if label, state := brewManaged("linux", linux, get, busDown); state != brewStopped || label != "sh.brew.vaquero" {
+	if label, state := brewManaged("linux", linux, get, busDown); state != brewNoManager || label != "sh.brew.vaquero" {
 		t.Errorf("bus down: %q %v", label, state)
 	}
 	if _, state := brewManaged("linux", linux, get, (&fakeManager{unknown: true}).probe); state != brewRunning {
@@ -545,5 +545,72 @@ func TestStopRefusesWhenThePIDProbeHasNoAnswer(t *testing.T) {
 	}
 	if now, running, _ := lockfile.Holder(dataDir); !running || now != pid {
 		t.Fatal("the server was stopped")
+	}
+}
+
+// With a unit file and no systemd user manager to reach (an SSH login
+// without lingering), brew services can't start anything, so the command
+// starts its own server as before and never asks brew (VAQ-321).
+func TestStartLocalWithNoUserManager(t *testing.T) {
+	_, _ = localEnv(t)
+	home := os.Getenv("HOME")
+	xdg := filepath.Join(home, ".local", "share")
+	t.Setenv("XDG_DATA_HOME", xdg)
+	dataDir := filepath.Join(xdg, "vaquero")
+	t.Setenv("VQ_DATA_DIR", dataDir)
+	t.Cleanup(func() { killTestServer(dataDir) })
+	touchFile(t, brewServiceFile(home, "linux", "sh.brew.vaquero"))
+	oldOS, oldProbe := serviceOS, serviceProbe
+	serviceOS = "linux"
+	var asked []string
+	serviceProbe = func(name string, args ...string) ([]byte, error) {
+		asked = append(asked, name+" "+strings.Join(args, " "))
+		return busDown(name, args...)
+	}
+	t.Cleanup(func() { serviceOS, serviceProbe = oldOS, oldProbe })
+	code, _, e := runCLI(t, "projects")
+	if code != 0 {
+		t.Fatalf("%d %q", code, e)
+	}
+	if _, running, _ := lockfile.Holder(dataDir); !running {
+		t.Fatal("no server was started")
+	}
+	for _, a := range asked {
+		if strings.HasPrefix(a, "brew ") {
+			t.Fatalf("asked brew: %v", asked)
+		}
+	}
+}
+
+// A brew services start that fails while the service comes up anyway (a
+// second command started it at the same moment) is no failure.
+func TestBrewServiceStartLosesTheRace(t *testing.T) {
+	dataDir, _ := brewEnv(t)
+	shortBrewWait(t)
+	m := &fakeManager{}
+	useManager(t, m)
+	old := serviceProbe
+	serviceProbe = func(name string, args ...string) ([]byte, error) {
+		if name == "brew" {
+			serverAt(t, dataDir, version.Version)
+			return nil, errors.New("exit status 1")
+		}
+		return old(name, args...)
+	}
+	if code, _, e := runCLI(t, "projects"); code != 0 {
+		t.Fatalf("%d %q", code, e)
+	}
+}
+
+func TestBrewPathFallsBackToHomebrewPrefix(t *testing.T) {
+	prefix := t.TempDir()
+	touchFile(t, filepath.Join(prefix, "bin", "brew"))
+	if err := os.Chmod(filepath.Join(prefix, "bin", "brew"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("HOMEBREW_PREFIX", prefix)
+	if got := brewPath("brew"); got != filepath.Join(prefix, "bin", "brew") {
+		t.Fatalf("got %q", got)
 	}
 }

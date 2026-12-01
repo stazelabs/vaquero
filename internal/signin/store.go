@@ -50,6 +50,11 @@ type store struct {
 	codec scs.Codec
 	now   func() time.Time
 
+	// wmu orders a Delete (bury, then delete the row) against a Commit
+	// (check the tombstone, then write), so a commit can't pass the check
+	// and write after the sign-out's delete. mu guards tombs and is held
+	// only briefly.
+	wmu   sync.Mutex
 	mu    sync.Mutex
 	tombs map[string]time.Time // token to when it was destroyed
 }
@@ -66,6 +71,8 @@ func newStore(r, w *sql.DB, codec scs.Codec, now func() time.Time) *store {
 
 // Delete removes the session and remembers its token.
 func (s *store) Delete(token string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	s.bury(token)
 	return s.SQLite3Store.Delete(token)
 }
@@ -142,6 +149,8 @@ func (s *store) All() (map[string][]byte, error) {
 // Commit writes the session on the writer unless the throttle says the
 // stored row already says the same thing.
 func (s *store) Commit(token string, b []byte, expiry time.Time) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	if s.buried(token) {
 		return nil
 	}

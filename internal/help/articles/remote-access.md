@@ -12,7 +12,7 @@ First set the password, while Vaquero is still in local mode:
 
     vaquero password
 
-It asks twice, without showing what you type, or reads one line from standard input. It must be at least 12 characters. It works with the server stopped, and with it running, through the local token. It can be set only on the machine Vaquero runs on: an agent, MCP and any other token are refused. Setting it signs out every browser. Do this before the next step: once `VQ_MODE=hosted` is in place, a hosted server with no password won't start ("Hosted mode needs a password: run `vaquero password` first."), and any command that starts the server fails with "vaquero stopped while starting".
+It asks twice, without showing what you type, or reads one line from standard input. It must be at least 12 characters. It works with the server stopped, and with it running, through the local token. It can be set only on the machine Vaquero runs on: an agent, MCP and any other token are refused. Setting it signs out every browser. Do this before the next step: once `VQ_MODE=hosted` is in place, a hosted server with no password won't start ("Hosted mode needs a password: run `vaquero password` first."), and any command that starts the server fails: "vaquero stopped while starting", or, under brew services, "The brew service didn't come back; run brew services restart vaquero; vaquero logs shows why."
 
 Then put two settings in the environment or in `vaquero.env` in the data directory ([where it is, and how the file works](/help/installing-and-upgrading#settings-for-the-server)):
 

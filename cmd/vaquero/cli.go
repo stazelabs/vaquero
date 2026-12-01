@@ -304,7 +304,7 @@ var errBrewNotStarted = message("The brew service isn't loaded and brew services
 
 // errBrewGone is the answer when the brew service is loaded but its server
 // never answers.
-var errBrewGone = message("The brew service didn't come back; run brew services restart vaquero.")
+var errBrewGone = message("The brew service didn't come back; run brew services restart vaquero; vaquero logs shows why.")
 
 // startLocal makes sure the local server answers, starting it when nothing
 // listens. Under brew services the service manager starts it: a server
@@ -345,7 +345,16 @@ func (c *cmd) startLocal(ctx context.Context, exe string, p client.Profile) erro
 		return nil
 	}
 	if _, err := serviceProbe("brew", "services", "start", "vaquero"); err != nil {
-		return errBrewNotStarted
+		// A second command starting the service at the same moment makes
+		// this one's start fail while the service comes up: look again
+		// before giving up.
+		if client.WaitUp(ctx, p.URL, 0) == nil {
+			c.tellRunning(p.URL)
+			return nil
+		}
+		if _, state = brewServiceState(p.DataDir); state != brewRunning {
+			return errBrewNotStarted
+		}
 	}
 	if client.WaitUp(ctx, p.URL, brewRestartWait) != nil {
 		return errBrewGone

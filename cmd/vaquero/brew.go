@@ -51,7 +51,10 @@ var errProbeUnknown = errors.New("no answer")
 func runProbe(name string, args ...string) ([]byte, error) {
 	timeout := probeTimeout
 	if name == "brew" {
-		timeout = brewStartTimeout // brew services start loads the service
+		name = brewPath(name)
+		if len(args) > 0 && args[0] == "services" {
+			timeout = brewStartTimeout // brew services start loads the service
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -63,6 +66,26 @@ func runProbe(name string, args ...string) ([]byte, error) {
 		return out, fmt.Errorf("%w: %s: %w", errProbeUnknown, name, err)
 	}
 	return out, err
+}
+
+// brewPath is the brew to run: the one on PATH, else Homebrew's own
+// places, since a harness started from the Dock has PATH=/usr/bin:/bin.
+// With none found it is "brew", which then fails as no answer.
+func brewPath(name string) string {
+	if p, err := exec.LookPath(name); err == nil {
+		return p
+	}
+	var places []string
+	if prefix := os.Getenv("HOMEBREW_PREFIX"); filepath.IsAbs(prefix) {
+		places = append(places, filepath.Join(prefix, "bin", name))
+	}
+	places = append(places, "/opt/homebrew/bin/"+name, "/usr/local/bin/"+name, "/home/linuxbrew/.linuxbrew/bin/"+name)
+	for _, p := range places {
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() && fi.Mode()&0o111 != 0 {
+			return p
+		}
+	}
+	return name
 }
 
 // brewLabels are Homebrew's names for Vaquero's service, in the order brew
@@ -96,6 +119,11 @@ const (
 	// nothing loaded (brew services stop --keep, say), so no service runs
 	// the server and the CLI may.
 	brewStopped
+	// brewNoManager: its service file is there, but there is no systemd
+	// user manager to reach (a plain SSH login without lingering, a
+	// container), so brew services can't start anything either. The CLI
+	// starts its own server, as with brewNone; nothing runs a service.
+	brewNoManager
 	// brewRunning: the service is loaded, so the service manager runs the
 	// server and restarts it whenever it stops.
 	brewRunning
@@ -149,7 +177,7 @@ func brewManaged(goos, dataDir string, get func(string) string, ask probe) (labe
 	switch {
 	case goos == "darwin":
 	case manager == managerAbsent:
-		return file, brewStopped
+		return file, brewNoManager
 	case manager == managerUnknown:
 		return file, brewRunning
 	}
