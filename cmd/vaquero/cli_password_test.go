@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stazelabs/vaquero/internal/client"
 	"github.com/stazelabs/vaquero/internal/config"
 	"github.com/stazelabs/vaquero/internal/core"
 	appdb "github.com/stazelabs/vaquero/internal/db"
@@ -179,6 +180,33 @@ func TestPasswordOlderRunningServer(t *testing.T) {
 	}
 	if puts != 0 {
 		t.Fatalf("%d PUTs sent", puts)
+	}
+}
+
+// The saved current server and VAQUERO_SERVER don't redirect the command:
+// only --server on its own command line does (VAQ-303).
+func TestPasswordIgnoresTheSavedCurrentServer(t *testing.T) {
+	dir, _ := localEnv(t)
+	if err := os.MkdirAll(filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "vaquero"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := client.Config{Current: "tunnel", Profiles: []client.Profile{{Name: "tunnel", URL: "http://127.0.0.1:1", Token: "vq_x"}}}
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VAQUERO_SERVER", "tunnel")
+	cliStdin(t, "correct horse battery\n")
+	code, out, errOut := cli(t, "password")
+	if code != 0 || !strings.Contains(out, "Password set.") {
+		t.Fatalf("exit %d: %q %q", code, out, errOut)
+	}
+	if set, ok, _ := passwordState(t, dir, "correct horse battery"); !set || !ok {
+		t.Fatal("not set on this machine")
+	}
+	// An explicit --server still goes there.
+	cliStdin(t, "correct horse battery\n")
+	if code, _, errOut := cli(t, "password", "--server", "tunnel"); code == 0 || !strings.Contains(errOut, "127.0.0.1:1") {
+		t.Fatalf("exit %d: %q", code, errOut)
 	}
 }
 

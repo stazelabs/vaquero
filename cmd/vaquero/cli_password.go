@@ -28,7 +28,7 @@ func init() {
 // backup restore: the data directory's lock, migrations, the owner) and
 // sets it in core as the owner; with one running it sends
 // PUT /api/v1/me/password with the local token. A saved remote server
-// (--server) is sent the same request with its own token and refuses it:
+// (--server on this command line) is sent the same request with its own token and refuses it:
 // only the owner, from the machine Vaquero runs on, sets the password.
 // The prompts are "New password: " and "Again: " on stderr with echo off;
 // when stdin isn't a terminal, one line of it is the password.
@@ -37,7 +37,14 @@ func cmdPassword(ctx context.Context, stdout, stderr io.Writer, args []string) i
 	if _, err := c.parse(args, 0, 0); err != nil {
 		return c.finish(err)
 	}
-	p, local, err := client.Resolve(c.server, os.Getenv)
+	// This machine's own server, unless --server names another on this
+	// command line: VAQUERO_SERVER and the saved current one are ignored
+	// (VAQ-303), since the password is set from the machine Vaquero runs on.
+	which := c.server
+	if which == "" {
+		which = "local"
+	}
+	p, local, err := client.Resolve(which, os.Getenv)
 	if err != nil {
 		return c.finish(err)
 	}
