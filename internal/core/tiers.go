@@ -75,7 +75,7 @@ func ParseTierMap(s string) (TierMap, error) {
 		if strings.TrimSpace(h) == "" || h != strings.TrimSpace(h) {
 			return nil, invalid("tier_map", "Name each harness.")
 		}
-		if hasControl(h) {
+		if hasFormat(h) {
 			return nil, invalid("tier_map", controlMsg)
 		}
 		if len([]rune(h)) > 40 {
@@ -89,7 +89,7 @@ func ParseTierMap(s string) (TierMap, error) {
 				return nil, invalid("tier_map", "Use only the tiers design, light, standard and heavy.")
 			}
 			model = strings.TrimSpace(model)
-			if len([]rune(model)) > MaxModel || hasControl(model) {
+			if len([]rune(model)) > MaxModel || hasFormat(model) {
 				return nil, invalid("tier_map", "Keep each model under 80 characters.")
 			}
 			m[h][tier] = model
@@ -128,7 +128,7 @@ func checkTier(f fields, tier, model string) (string, string) {
 		f.add("tier", tierMsg)
 	}
 	model = strings.TrimSpace(model)
-	if hasControl(model) {
+	if hasFormat(model) {
 		f.add("model", controlMsg)
 	} else if len([]rune(model)) > MaxModel {
 		f.add("model", "Keep the model under 80 characters.")

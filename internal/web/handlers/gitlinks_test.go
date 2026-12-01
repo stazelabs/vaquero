@@ -341,4 +341,20 @@ func TestGitRoutesRefuseWhenBusy(t *testing.T) {
 	if r := c.Get("/p/VAQ/git-links?q=" + url.QueryEscape("path:a.txt")); r.Status != 200 {
 		t.Fatalf("free gate: %d", r.Status)
 	}
+
+	// VAQ-325: with every slot taken again, a name the cache already holds
+	// is answered with no git; one it lacks is still refused.
+	e.Deps.GitGate = handlers.NewGitGate(0)
+	e.Rebuild()
+	rec := gittest.Record(e.Deps.Git)
+	r = c.Get("/p/VAQ/git-links?q=" + url.QueryEscape("path:a.txt"))
+	if r.Status != 200 || !strings.Contains(r.Body, "/p/VAQ/files/a.txt") {
+		t.Fatalf("cached while busy: %d %s", r.Status, r.Body)
+	}
+	if len(rec.Calls()) != 0 {
+		t.Fatalf("a cached answer ran git: %v", rec.Calls())
+	}
+	if r = c.Get("/p/VAQ/git-links?q=" + url.QueryEscape("path:a.txt") + "&q=" + url.QueryEscape("path:other.txt")); r.Status != 503 {
+		t.Fatalf("uncached while busy: %d %s", r.Status, r.Body)
+	}
 }

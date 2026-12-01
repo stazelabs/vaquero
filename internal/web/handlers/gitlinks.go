@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/stazelabs/vaquero/internal/db/gen"
 	"github.com/stazelabs/vaquero/internal/gitread"
 )
 
@@ -144,18 +145,29 @@ func GitLinks(d Deps) http.HandlerFunc {
 		links := map[string]gitLink{}
 		if asks := parseGitLinkNames(r.URL.Query()["q"]); len(asks) > 0 {
 			release, ok := d.GitGate.try()
+			cached := false
 			if !ok {
+				// Too many batches at once, but the repo's cache may hold every
+				// name asked: answer from it, with no git (VAQ-325). It is as
+				// fresh as the last batch that ran; the next one checks the
+				// repo's head again.
+				cached = cachedLinks(d, p, asks, links)
+			}
+			switch {
+			case cached:
+			case !ok:
 				// Too many batches at once: the page keeps its names as text.
 				refuseBusy(w)
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusServiceUnavailable)
 				_ = json.NewEncoder(w).Encode(map[string]any{"links": links})
 				return
-			}
-			defer release()
-			if repo, f := openRepo(ctx, d, p); f == nil {
-				if err := resolveGitLinks(ctx, d, repo, p.Key, asks, links); err != nil && r.Context().Err() == nil {
-					d.Logger.WarnContext(ctx, "git links", "project", p.Key, "err", err)
+			default:
+				defer release()
+				if repo, f := openRepo(ctx, d, p); f == nil {
+					if err := resolveGitLinks(ctx, d, repo, p.Key, asks, links); err != nil && r.Context().Err() == nil {
+						d.Logger.WarnContext(ctx, "git links", "project", p.Key, "err", err)
+					}
 				}
 			}
 		}
@@ -163,6 +175,41 @@ func GitLinks(d Deps) http.HandlerFunc {
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(map[string]any{"links": links})
 	}
+}
+
+// cachedLinks fills links from the repo's cache entry and reports true when
+// it holds every name asked (a path or commit it has looked up, the tags
+// once read); branches are never kept, so any branch name says false and
+// nothing is filled. It runs no git and no query.
+func cachedLinks(d Deps, p gen.Project, asks []linkAsk, links map[string]gitLink) bool {
+	c := d.GitLinks
+	if c == nil || p.RepoPath == "" {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e := c.m[p.RepoPath+"\x00"+p.MainBranch+"\x00"+p.Remote]
+	if e == nil {
+		return false
+	}
+	for _, a := range asks {
+		var held bool
+		switch a.kind {
+		case "path":
+			path, _, _ := strings.Cut(a.value, "#")
+			_, held = e.paths[path]
+		case "commit":
+			_, held = e.commits[a.value]
+			// A commit that doesn't exist is never kept, so it is no answer.
+		case "tag":
+			held = e.tagsRead
+		}
+		if !held {
+			return false
+		}
+	}
+	fillLinks(p.Key, p.MainBranch, asks, e, nil, links)
+	return true
 }
 
 // resolveGitLinks fills links with the asked names the repo has: one Blobs,
@@ -249,6 +296,13 @@ func resolveGitLinks(ctx context.Context, d Deps, repo *gitread.Repo, key string
 
 	unlock = lock()
 	defer unlock()
+	fillLinks(key, repo.Main, asks, e, branches, links)
+	return nil
+}
+
+// fillLinks writes the link of each ask that e (or branches, the repo's
+// local branches) shows the repo has. The caller holds the cache's lock.
+func fillLinks(key, main string, asks []linkAsk, e *gitLinksEntry, branches map[string]string, links map[string]gitLink) {
 	for _, a := range asks {
 		switch a.kind {
 		case "path":
@@ -269,12 +323,11 @@ func resolveGitLinks(ctx context.Context, d Deps, repo *gitread.Repo, key string
 				links[a.raw] = gitLink{Href: releaseURL(key, a.value), Title: "Release " + a.value}
 			}
 		case "branch":
-			if _, ok := branches[a.value]; ok && a.value != repo.Main {
+			if _, ok := branches[a.value]; ok && a.value != main {
 				links[a.raw] = gitLink{Href: branchURL(key, a.value), Title: "Branch " + a.value}
 			}
 		}
 	}
-	return nil
 }
 
 func dedupe(s []string) []string {

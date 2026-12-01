@@ -87,7 +87,7 @@ func (c *Core) UpdateProfile(ctx context.Context, by string, displayName *string
 			return nil
 		}
 		f := fields{}
-		name := checked(f, "display_name", norm.NFC.String(strings.TrimSpace(*displayName)), MaxDisplayName, "", "Keep the name to 80 characters.")
+		name := checkedLine(f, "display_name", norm.NFC.String(strings.TrimSpace(*displayName)), MaxDisplayName, "", "Keep the name to 80 characters.")
 		if hasNewline(name) {
 			f.add("display_name", controlMsg)
 		}

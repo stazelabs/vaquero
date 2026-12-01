@@ -1,6 +1,7 @@
 package handlers_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stazelabs/vaquero/internal/api"
@@ -37,6 +38,14 @@ func TestMCPRuns(t *testing.T) {
 	decode(t, call("update_run", map[string]any{"project": "VAQ", "name": "run-m", "remove": []string{"VAQ-2"}, "branch": "run-m"}), &run)
 	if len(run.Tickets) != 1 || run.Branch != "run-m" {
 		t.Fatalf("%+v", run)
+	}
+	for _, b := range []string{"main", "refs/heads/main"} {
+		if res, text := mcpCall(t, cs, "create_run", map[string]any{"project": "VAQ", "name": "run-z", "branch": b}); !res.IsError || !strings.Contains(text, "A run needs its own branch, not main.") {
+			t.Fatalf("create_run on %s: %v %s", b, res.IsError, text)
+		}
+		if res, text := mcpCall(t, cs, "update_run", map[string]any{"project": "VAQ", "name": "run-m", "branch": b}); !res.IsError || !strings.Contains(text, "A run needs its own branch, not main.") {
+			t.Fatalf("update_run on %s: %v %s", b, res.IsError, text)
+		}
 	}
 	if res, text := mcpCall(t, cs, "get_run", map[string]any{"project": "VAQ", "name": "nope"}); !res.IsError {
 		t.Fatalf("unknown run: %s", text)

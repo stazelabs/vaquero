@@ -18,7 +18,7 @@ type MilestoneInput struct{ Name, Description, DueOn string }
 // milestoneInput validates in against the project's other milestones.
 func milestoneInput(ctx context.Context, q *gen.Queries, projectID, exceptID string, in MilestoneInput) (MilestoneInput, error) {
 	f := fields{}
-	in.Name = text(f, "name", in.Name, 80, "Enter a name.", "Keep the name under 80 characters.")
+	in.Name = lineText(f, "name", in.Name, 80, "Enter a name.", "Keep the name under 80 characters.")
 	in.Description = text(f, "description", in.Description, 20000, "", "Keep the description under 20,000 characters.")
 	in.DueOn = strings.TrimSpace(in.DueOn)
 	if in.DueOn != "" {

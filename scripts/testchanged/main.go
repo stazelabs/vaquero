@@ -52,8 +52,9 @@ var alsoRead = map[string][]string{
 	"internal/web/middleware/": {"internal/help"},
 }
 
-// wholeTree are the packages whose tests walk every Go file in the module.
-var wholeTree = []string{"internal/archive", "internal/db", "internal/gitread", "internal/timefmt"}
+// wholeTree are the packages whose tests walk every Go file in the module
+// (scripts/testchanged's own guard walks every test file).
+var wholeTree = []string{"internal/archive", "internal/db", "internal/gitread", "internal/timefmt", "scripts/testchanged"}
 
 // e2eInputs are the paths whose change runs the browser tests.
 var e2eInputs = []string{"internal/web/templates/", "internal/web/static/css/", "internal/web/static/js/app.js", "internal/web/static/vendor/", "internal/e2e/"}

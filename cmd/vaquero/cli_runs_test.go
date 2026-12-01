@@ -33,6 +33,11 @@ func TestCLIRuns(t *testing.T) {
 	if out := mustCLI(t, "run", "edit", "VAQ", "run-w", "--add", "vaq-2", "--branch", "run-x"); strings.TrimSpace(out) != "Changed run-w." {
 		t.Fatalf("%q", out)
 	}
+	for _, args := range [][]string{{"run", "new", "VAQ", "run-z", "--branch", "main"}, {"run", "edit", "VAQ", "run-w", "--branch", "refs/heads/main"}} {
+		if code, _, errOut := cli(t, args...); code == 0 || !strings.Contains(errOut, "A run needs its own branch, not main.") {
+			t.Errorf("%v: exit %d, %q", args, code, errOut)
+		}
+	}
 	show := mustCLI(t, "run", "show", "VAQ", "RUN-W")
 	for _, want := range []string{"run-w", "Working", "Branch: run-x", "VAQ-1", "VAQ-2", "One", "In progress"} {
 		if !strings.Contains(show, want) {
@@ -116,5 +121,13 @@ func TestCLIRunDelete(t *testing.T) {
 	}
 	if code, _, _ := cli(t, "run", "show", "VAQ", "run-z"); code != 1 {
 		t.Fatalf("exit %d", code)
+	}
+}
+
+// VAQ-327: the CLI shows core's refusal of a format character.
+func TestCLIRefusesFormatCharacters(t *testing.T) {
+	cliEnv(t)
+	if code, _, errOut := cli(t, "ticket", "new", "VAQ", "x\u202ey"); code == 0 || !strings.Contains(errOut, "Remove the hidden control characters.") {
+		t.Errorf("exit %d, %q", code, errOut)
 	}
 }

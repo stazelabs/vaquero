@@ -21,6 +21,32 @@ func hasControl(s string) bool {
 	})
 }
 
+// hasFormat reports a Unicode format character (category Cf: the bidi
+// overrides and isolates, zero-width spaces and marks, the byte order
+// mark) that a one-line label must not carry, since it can reorder or hide
+// the text around it. The zero-width joiner and the variation selectors
+// stay: emoji need them. It also covers hasControl.
+func hasFormat(s string) bool {
+	return hasControl(s) || strings.ContainsFunc(s, func(r rune) bool {
+		return unicode.Is(unicode.Cf, r) && r != '\u200d' && (r < 0xfe00 || r > 0xfe0f)
+	})
+}
+
+// lineText is text for a one-line label: it also refuses format
+// characters.
+func lineText(f fields, field, s string, max int, emptyMsg, longMsg string) string {
+	return checkedLine(f, field, strings.TrimSpace(s), max, emptyMsg, longMsg)
+}
+
+// checkedLine is checked for a one-line label already trimmed.
+func checkedLine(f fields, field, s string, max int, emptyMsg, longMsg string) string {
+	if hasFormat(s) {
+		f.add(field, controlMsg)
+		return s
+	}
+	return checked(f, field, s, max, emptyMsg, longMsg)
+}
+
 // text trims s and records emptyMsg (when non-empty and s is blank),
 // longMsg (when s is over max characters) or controlMsg against field.
 func text(f fields, field, s string, max int, emptyMsg, longMsg string) string {
