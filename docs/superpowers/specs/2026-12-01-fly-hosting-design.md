@@ -4,7 +4,7 @@ Piece 2 of remote access (2026-11-30-remote-access-design.md): the same hosted-m
 
 ## Image
 
-The manual release workflow builds `ghcr.io/stazelabs/vaquero:{version}` and `:latest` for linux/amd64 and linux/arm64. The image is `FROM gcr.io/distroless/static-debian12:nonroot` pinned by digest (the index, so one digest serves both platforms), holds only the release binary at `/vaquero` (unpacked from the release's own archive, so the bytes are the ones the archive ships; CGO off), runs as `nonroot`, with `ENTRYPOINT ["/vaquero"]` and `CMD ["serve"]`. The workflow gets `packages: write` for its release job only, logs in to ghcr.io with the job's token, and builds with buildx; its actions are pinned by commit SHA and it gains no trigger. The Homebrew formula is unchanged.
+The manual release workflow builds `ghcr.io/stazelabs/vaquero:{version}` and `:latest` for linux/amd64 and linux/arm64. The image is `FROM gcr.io/distroless/static-debian12` pinned by digest (the index, so one digest serves both platforms), holds only the release binary at `/vaquero` (unpacked from the release's own archive, so the bytes are the ones the archive ships; CGO off), runs as root (`USER 0`: a fly volume mounts root-owned, so a non-root user could not write `/data`, and the machine is its own VM), with `ENTRYPOINT ["/vaquero"]` and `CMD ["serve"]`. The workflow gets `packages: write` for its release job only, logs in to ghcr.io with the job's token, and builds with buildx; its actions are pinned by commit SHA and it gains no trigger. The Homebrew formula is unchanged.
 
 The image step runs after the formula step, so a failed image push never blocks the formula: the job still fails, and the release record names the step that failed. A re-run of the release fails in goreleaser on the existing release, so a release whose image failed gets its image from the next release; a separate manual image workflow for an existing tag (like the formula workflow) is a follow-up if that proves too slow. A new ghcr package starts private; the owner makes it public once, in the package's settings, so `fly deploy --image` can pull it without credentials.
 
@@ -26,7 +26,7 @@ SQLite has a single writer. `fly.toml` mounts a volume at `/data`; the docs say 
 
 Known limit: behind a tunnel on the same machine (ngrok), the tunnel agent is a loopback peer, so a request through it that carries `Host: localhost` is accepted as loopback; this predates VAQ-309 and tunnels rewrite or route on Host.
 
-Open point for the scratch check: a hosted server with no password refuses to start, so a machine started before the password is set exits at once. The docs say to run the command above as soon as the machine is up, and `fly machine restart` if it had stopped; if the scratch check shows this is unreliable, the fix is a product change (a way to set the first password without a running server), filed then.
+A hosted server with no password no longer exits (VAQ-296 ruling): it starts waiting. It logs "Hosted mode needs a password: run `vaquero password` first." at startup and every 5 minutes, answers `/healthz` 200 and `PUT /api/v1/me/password` (local token only, as ever), and answers everything else, a valid token and `/mcp` included, with 503 and that sentence as plain text: no page, no sign-in page, no session cookie. When the password route answers 204 the server switches to the normal hosted router without a restart; a request in flight finishes on the handler it began on. So the first run is `fly deploy`, then `fly ssh console --pty -C "/vaquero password"` (the command reaches the running server through the route). The normal router is unchanged, and `TestEveryWebRouteNeedsSignIn` still walks it.
 
 ## Backups and upgrades
 
@@ -38,4 +38,4 @@ The help article "Hosting on fly.io" (launch, settings, password, custom domain,
 
 ## Check (the acceptance criterion's scratch app)
 
-After the merge and a release with the image, the owner runs the article's steps on a scratch fly app on their own account; nothing in the repo or a run touches their fly credentials. It verifies sign-in, a restart and an upgrade with the data kept, and the two open points above: the volume's ownership for the `nonroot` user (a fresh fly volume mounts root-owned; if Vaquero can't write `/data`, the image's user becomes root, a one-line change in the Dockerfile and its test, since the machine is already isolated) and the first password.
+After the merge and a release with the image, the owner runs the article's steps on a scratch fly app on their own account; nothing in the repo or a run touches their fly credentials. It verifies sign-in, a restart and an upgrade with the data kept, and the first password and the rollback recipe, which no test reaches.

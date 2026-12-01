@@ -66,6 +66,8 @@ type Env struct {
 	clock *atomic.Pointer[time.Time]
 	// Password is the owner's password in a NewHosted env ("" otherwise).
 	Password string
+	// Waiting is the hosted-without-a-password handler in a NewWaiting env.
+	Waiting *web.Waiting
 }
 
 // SetClock moves the fixed clock (Deps.Now, Core.Now, the sign-in
@@ -81,6 +83,9 @@ func (s *handlerSwitch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (e *Env) serve() {
 	var h http.Handler = web.NewRouter(e.Deps)
+	if e.Waiting != nil {
+		h = e.Waiting
+	}
 	for _, w := range e.wraps {
 		h = w(h)
 	}
@@ -196,6 +201,26 @@ func NewHosted(t testing.TB, publicURL string, opts ...func(*config.Config)) *En
 	e.Deps.SignIn = signin.New(e.DB.R, e.DB.W, e.Deps.Cfg, e.Deps.Now)
 	e.Deps.Limiter = signin.NewLimiter(5, 30, time.Minute, e.Deps.Now)
 	t.Cleanup(e.Deps.SignIn.Close)
+	e.start()
+	return e
+}
+
+// NewWaiting boots hosted mode with no password set (VAQ-296): the handler
+// is web.Waiting, as `vaquero serve` builds it, and Env.Waiting holds it.
+func NewWaiting(t testing.TB, publicURL string) *Env {
+	t.Helper()
+	e := build(t, func(c *config.Config) {
+		env := map[string]string{"VQ_DATA_DIR": c.DataDir, "VQ_MODE": "hosted", "VQ_PUBLIC_URL": publicURL}
+		hosted, err := config.FromEnv(func(k string) string { return env[k] })
+		if err != nil {
+			t.Fatalf("webtest: hosted config: %v", err)
+		}
+		*c = hosted
+	})
+	e.Deps.SignIn = signin.New(e.DB.R, e.DB.W, e.Deps.Cfg, e.Deps.Now)
+	e.Deps.Limiter = signin.NewLimiter(5, 30, time.Minute, e.Deps.Now)
+	t.Cleanup(e.Deps.SignIn.Close)
+	e.Waiting = web.NewWaiting(e.Deps)
 	e.start()
 	return e
 }

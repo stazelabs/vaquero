@@ -16,7 +16,7 @@ Copy `deploy/fly/fly.toml` from the Vaquero repository, then change `app`, `prim
     fly volumes create vaquero_data --size 1
     fly deploy --image ghcr.io/stazelabs/vaquero:VERSION
 
-`VERSION` is a release number without the `v`, like `0.4.0`; `latest` follows the newest release, but name a version to know what you run. If the image won't pull, its package on GitHub is private: make it public in the package's settings.
+`VERSION` is a release number without the `v`, like `0.4.0`; `latest` follows the newest release, but name a version to know what you run. The image is published on GitHub's container registry. A new package starts private, so after the first release that has an image, the person who runs the releases makes it public once: on GitHub, open the package `vaquero` under the stazelabs organization, then Package settings, Change visibility, Public. Until then `fly deploy` can't pull it.
 
 ## Settings
 
@@ -34,11 +34,11 @@ The machine may stop when nobody is using it and starts again on the next reques
 
 ## The first password
 
-A hosted server with no password refuses to start. As soon as the machine is up (start it with `fly machine restart` if it stopped), set the password on it:
+Until a password is set, the server runs but answers only its health check; every other request gets "Hosted mode needs a password: run `vaquero password` first." After `fly deploy`, set the password on the machine:
 
     fly ssh console --pty -C "/vaquero password"
 
-It asks twice, without showing what you type. The command line on the machine finds the server there with the token in `/data/token`. Then open your address and sign in. Make API tokens on the Admin page for agents and the command line, as in [remote access](/help/remote-access#agents-and-the-command-line).
+It asks twice, without showing what you type. The command line on the machine finds the running server and uses the token in `/data/token`; the server then starts serving without a restart. Then open your address and sign in. Make API tokens on the Admin page for agents and the command line, as in [remote access](/help/remote-access#agents-and-the-command-line).
 
 Requests from the internet that name `localhost` as their address are refused, as any other unknown address is: only the machine itself is `localhost`.
 

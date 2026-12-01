@@ -17,15 +17,15 @@ func read(t *testing.T, path string) string {
 }
 
 // The container image (VAQ-296): a base pinned by digest, the release binary
-// only, run as nonroot, serving by default.
+// only, run as root on purpose (a fly volume mounts root-owned), serving by default.
 func TestDockerfile(t *testing.T) {
 	d := read(t, "Dockerfile")
-	if !regexp.MustCompile(`(?m)^FROM gcr\.io/distroless/static-debian12:nonroot@sha256:[0-9a-f]{64}$`).MatchString(d) {
-		t.Error("the base must be distroless static-debian12:nonroot pinned by sha256 digest")
+	if !regexp.MustCompile(`(?m)^FROM gcr\.io/distroless/static-debian12@sha256:[0-9a-f]{64}$`).MatchString(d) {
+		t.Error("the base must be distroless static-debian12 pinned by sha256 digest")
 	}
 	for _, want := range []string{
 		"COPY --chmod=0755 ${TARGETPLATFORM}/vaquero /vaquero",
-		"USER nonroot:nonroot",
+		"USER 0\n",
 		`ENTRYPOINT ["/vaquero"]`,
 		`CMD ["serve"]`,
 	} {
@@ -33,8 +33,8 @@ func TestDockerfile(t *testing.T) {
 			t.Errorf("Dockerfile lacks %q", want)
 		}
 	}
-	if strings.Count(d, "FROM ") != 1 || strings.Contains(d, "USER root") || strings.Contains(d, "USER 0") {
-		t.Error("one stage, never root")
+	if strings.Count(d, "FROM ") != 1 || strings.Contains(d, "nonroot") {
+		t.Error("one stage, and the image no longer claims nonroot")
 	}
 }
 

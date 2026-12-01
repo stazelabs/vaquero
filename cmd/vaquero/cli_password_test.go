@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -357,40 +358,45 @@ func hostedConfig(t *testing.T, dir string) config.Config {
 	return cfg
 }
 
-func TestHostedBootNeedsPassword(t *testing.T) {
+// VAQ-296: a hosted server with no password waits, answering /healthz and the
+// password route only, and goes on without a restart once it is set.
+func TestHostedBootWaitsForPassword(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "data")
 	cfg := hostedConfig(t, dir)
-	err := serve(context.Background(), cfg, slog.New(slog.DiscardHandler))
 	const want = "Hosted mode needs a password: run `vaquero password` first."
-	if err == nil || err.Error() != want {
-		t.Fatalf("got %v", err)
-	}
-	// The same through the command: serve exits non-zero.
-	t.Setenv("VQ_DATA_DIR", dir)
-	t.Setenv("VQ_ADDR", cfg.Addr)
-	t.Setenv("VQ_MODE", "hosted")
-	t.Setenv("VQ_PUBLIC_URL", cfg.PublicURL.String())
-	var o, e bytes.Buffer
-	if code := run([]string{"serve"}, &o, &e); code == 0 || !strings.Contains(e.String(), want) {
-		t.Fatalf("exit %d: %q", code, e.String())
-	}
-
-	// With a password set it boots, and the sign-in page answers.
-	cliStdin(t, "correct horse battery\n")
-	if code, _, errOut := cli(t, "password"); code != 0 {
-		t.Fatalf("password: exit %d: %q", code, errOut)
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- serve(ctx, cfg, slog.New(slog.DiscardHandler)) }()
 	waitHealthy(t, cfg.Addr)
-	res, err := http.Get("http://" + cfg.Addr + "/signin")
-	if err != nil {
-		t.Fatal(err)
+	get := func(path string) (int, string) {
+		res, err := http.Get("http://" + cfg.Addr + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(b)
 	}
-	res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		t.Errorf("/signin: %d", res.StatusCode)
+	for _, path := range []string{"/signin", "/", "/api/v1/me", "/mcp"} {
+		if code, body := get(path); code != http.StatusServiceUnavailable || body != want {
+			t.Errorf("%s while waiting: %d %q", path, code, body)
+		}
+	}
+	if code, _ := get("/healthz"); code != http.StatusOK {
+		t.Errorf("/healthz while waiting: %d", code)
+	}
+
+	// The command line reaches the running server through the route.
+	t.Setenv("VQ_DATA_DIR", dir)
+	t.Setenv("VQ_ADDR", cfg.Addr)
+	t.Setenv("VQ_MODE", "hosted")
+	t.Setenv("VQ_PUBLIC_URL", cfg.PublicURL.String())
+	cliStdin(t, "correct horse battery\n")
+	if code, _, errOut := cli(t, "password"); code != 0 {
+		t.Fatalf("password: exit %d: %q", code, errOut)
+	}
+	if code, _ := get("/signin"); code != http.StatusOK {
+		t.Errorf("/signin after the password: %d", code)
 	}
 	cancel()
 	select {

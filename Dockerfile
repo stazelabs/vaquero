@@ -5,10 +5,12 @@
 # file, so the image carries the very bytes of the archive, CGO off.
 #
 # The base is pinned by digest (the index of gcr.io/distroless/static-debian12,
-# tag nonroot, which holds both platforms); bump it by hand and say why.
-FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+# tag latest, which holds both platforms); bump it by hand and say why.
+FROM gcr.io/distroless/static-debian12@sha256:d75cdd72874d4790092fcb1b058493ecf6bb5bf2b2b897045b00ff01d91843f2
 ARG TARGETPLATFORM
 COPY --chmod=0755 ${TARGETPLATFORM}/vaquero /vaquero
-USER nonroot:nonroot
+# Root, on purpose: a fly volume mounts root-owned, so a non-root user could
+# not write /data, and the machine is its own VM with nothing else in it.
+USER 0
 ENTRYPOINT ["/vaquero"]
 CMD ["serve"]
