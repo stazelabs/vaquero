@@ -480,24 +480,35 @@ func TestWorkPromptSafety(t *testing.T) {
 	}
 	// No push but the run's own branch for CI (VAQ-319), no tag, stash or
 	// reset command anywhere, and no exclamation point.
-	const ciPush = "`git push {remote} refs/heads/{branch}:refs/heads/{branch}`"
+	const ciPush = "`git push --no-follow-tags {remote} refs/heads/{branch}:refs/heads/{branch}`"
 	if strings.Count(out, ciPush) != 1 {
 		t.Errorf("the work prompt names %s %d times", ciPush, strings.Count(out, ciPush))
 	}
 	if ask, push := strings.Index(out, "subject merge, the project"), strings.Index(out, ciPush); push < 0 || push > ask {
 		t.Errorf("the CI push isn't before the merge approval: %d %d", push, ask)
 	}
-	// VAQ-322: never main, never a full ref, and a Hard stops item naming
-	// pushing still asks first.
+	// VAQ-322: never main, never a full ref, never a tag along with it, and
+	// a Hard stops item naming pushing still asks first: in step 8, beside
+	// the push, and in the rules at the top.
+	s8, s9 := strings.Index(out, "## 8. Ask to merge"), strings.Index(out, "## 9. Merge")
+	if s8 < 0 || s9 < s8 {
+		t.Fatalf("steps 8 and 9 not found: %d %d", s8, s9)
+	}
+	step8 := out[s8:s9]
+	if !strings.Contains(step8, ciPush) {
+		t.Errorf("step 8 lacks %s", ciPush)
+	}
 	for _, want := range []string{
-		"always that explicit refspec, never with a force flag",
+		"always that explicit refspec and `--no-follow-tags` (so no tag goes with it, whatever `push.followTags` says), never with a force flag",
 		"When {branch} is the project's main branch or starts with `refs/`, push nothing: stop and ask the owner.",
 		"When the Hard stops section names pushing, ask the owner before the push and wait for the yes.",
-		"a Hard stops item naming pushing still asks the owner before it.",
 	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("the work prompt lacks %q", want)
+		if !strings.Contains(step8, want) {
+			t.Errorf("the work prompt's step 8 lacks %q", want)
 		}
+	}
+	if top := out[:max(strings.Index(out, "## The workflow settings"), 0)]; !strings.Contains(top, "a Hard stops item naming pushing still asks the owner before it.") {
+		t.Error("the work prompt's rules don't say a Hard stops item naming pushing still asks first")
 	}
 	if strings.Contains(out, "is the owner's yes to that push") {
 		t.Error("a CI item still stands for the owner's yes to the push")
