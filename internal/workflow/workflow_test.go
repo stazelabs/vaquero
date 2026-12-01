@@ -309,6 +309,10 @@ func TestWorkPromptSafety(t *testing.T) {
 		// VAQ-318: the full gate before the merge, a quicker per-task check its notes may name.
 		"The Gate section's one command is the full gate", "pass it before asking to merge (step 8)",
 		"unless its notes name a quicker per-task check",
+		// VAQ-319: CI on the pushed run branch before the merge approval.
+		"The one push it makes is the run's own branch", "`gh workflow run FILE --ref {branch}`",
+		"`gh run watch ID --exit-status`", "Ask for the merge only once that CI run passed", "naming the CI run's url",
+		"never any other branch", "`gh run view ID --log-failed`",
 		// AC-R12: the settings replace the hard-coded gate, branch, commit and merge wording.
 		"`git merge --ff-only {branch}`", "the Gate section", "the Branches section", "the run-name rule",
 		"the Commits section's subject", "the Hard stops section",
@@ -473,9 +477,17 @@ func TestWorkPromptSafety(t *testing.T) {
 	if merge, run := strings.Index(out, "git merge --no-ff --no-edit"), strings.LastIndex(out, "`get_run`"); run < merge {
 		t.Errorf("get_run isn't read after the merge: %d %d", merge, run)
 	}
-	// No push, tag, stash or reset command anywhere, and no exclamation point.
+	// No push but the run's own branch for CI (VAQ-319), no tag, stash or
+	// reset command anywhere, and no exclamation point.
+	const ciPush = "`git push {remote} {branch}`"
+	if strings.Count(out, ciPush) != 1 {
+		t.Errorf("the work prompt names %s %d times", ciPush, strings.Count(out, ciPush))
+	}
+	if ask, push := strings.Index(out, "subject merge, the project"), strings.Index(out, ciPush); push < 0 || push > ask {
+		t.Errorf("the CI push isn't before the merge approval: %d %d", push, ask)
+	}
 	for _, bad := range []string{"git push", "git tag", "git stash", "git reset", "--force", "!"} {
-		if strings.Contains(out, bad) {
+		if strings.Contains(strings.ReplaceAll(out, ciPush, ""), bad) {
 			t.Errorf("the work prompt says %q", bad)
 		}
 	}
@@ -681,10 +693,11 @@ func TestPromptsReadSettings(t *testing.T) {
 // ParseSettings reads it.
 func TestPromptsStateTheFormats(t *testing.T) {
 	formats := map[string][]string{
-		"Gate":       {"The Gate section is exactly one fenced code block holding one line, the command"},
-		"Branches":   {"The Branches section is two list items, `- Ticket: PATTERN` and `- Epic: PATTERN`", "Ticket holds `{number}`", "Epic holds `{run}` or `{number}`"},
-		"Commits":    {"The Commits section has a `- Subject: TEMPLATE` item holding `({ticket})` and `{summary}`"},
-		"Merge":      {"The Merge section is exactly one word, `merge` or `fast-forward`", "squash and rebase included", "it must be merge or fast-forward"},
+		"Gate":     {"The Gate section is exactly one fenced code block holding one line, the command"},
+		"Branches": {"The Branches section is two list items, `- Ticket: PATTERN` and `- Epic: PATTERN`", "Ticket holds `{number}`", "Epic holds `{run}` or `{number}`"},
+		"Commits":  {"The Commits section has a `- Subject: TEMPLATE` item holding `({ticket})` and `{summary}`"},
+		"Merge": {"The Merge section is exactly one word, `merge` or `fast-forward`", "squash and rebase included", "it must be merge or fast-forward",
+			"one list item, `- CI: FILE`"},
 		"Hard stops": {"The Hard stops section is a bullet list of actions, or the single word none"},
 		"Audits": {"The Audits section is a table whose header is `| Audit | Merged runs | Days |`", "one row for each of qa, hygiene, continuity and docs",
 			"each of Merged runs and Days is a whole number from 0 to 1000", "0 turns that part off"},
@@ -1205,8 +1218,16 @@ func TestParseSettings(t *testing.T) {
 
 	// none for Hard stops is an empty list; fast-forward is a merge.
 	s, problems = ParseSettings(section(t, section(t, validSettings, "Hard stops", "none"), "Merge", "`fast-forward`"))
-	if len(problems) != 0 || s.HardStops == nil || len(s.HardStops) != 0 || s.Merge != "fast-forward" {
+	if len(problems) != 0 || s.HardStops == nil || len(s.HardStops) != 0 || s.Merge != "fast-forward" || s.MergeCI != "" {
 		t.Fatalf("none: %+v %+v", s, problems)
+	}
+	// VAQ-319: the Merge section may name the CI workflow run before the
+	// merge approval, with the style before or after it.
+	for _, body := range []string{"merge\n\n- CI: `ci.yml`", "- CI: gate.yaml\n\n`merge`"} {
+		s, problems = ParseSettings(section(t, validSettings, "Merge", body))
+		if want := map[bool]string{true: "ci.yml", false: "gate.yaml"}[strings.HasPrefix(body, "merge")]; len(problems) != 0 || s.Merge != "merge" || s.MergeCI != want {
+			t.Errorf("%q: %+v %+v", body, s, problems)
+		}
 	}
 
 	for _, c := range []struct {
@@ -1234,6 +1255,11 @@ func TestParseSettings(t *testing.T) {
 		{"rebase", "Merge", "rebase", "rebase isn't allowed: Vaquero records a run's merge only when its approved head reaches main; use merge or fast-forward"},
 		{"other merge", "Merge", "octopus", "use merge or fast-forward, not octopus"},
 		{"two words", "Merge", "merge always", "use merge or fast-forward, not merge always"},
+		{"ci alone", "Merge", "- CI: `ci.yml`", "there is no merge style; write merge or fast-forward"},
+		{"ci not a file", "Merge", "merge\n\n- CI: `make ci`", "the CI workflow is make ci; name a workflow file such as ci.yml (letters, digits, ., _ and -, ending .yml or .yaml)"},
+		{"ci path", "Merge", "merge\n\n- CI: `../ci.yml`", "the CI workflow is ../ci.yml; name a workflow file such as ci.yml (letters, digits, ., _ and -, ending .yml or .yaml)"},
+		{"ci twice", "Merge", "merge\n\n- CI: ci.yml\n- CI: gate.yml", "CI is listed twice"},
+		{"other merge item", "Merge", "merge\n\n- Squash: yes", "Squash isn't an item here; the one item is CI"},
 		{"no stops", "Hard stops", "Ask first.", "list the hard stops, or write none"},
 		{"unknown kind", "Audits", "| Audit | Merged runs | Days |\n|---|---|---|\n| qa | 3 | 7 |\n| hygiene | 5 | 14 |\n| continuity | 5 | 14 |\n| docs | 5 | 14 |\n| perf | 1 | 1 |", "perf isn't an audit kind; use qa, hygiene, continuity and docs"},
 		{"missing kind", "Audits", "| Audit | Merged runs | Days |\n|---|---|---|\n| qa | 3 | 7 |\n| hygiene | 5 | 14 |\n| continuity | 5 | 14 |", "there is no row for docs"},
@@ -1361,7 +1387,7 @@ func TestVaqueroWorkflowSettings(t *testing.T) {
 	if len(problems) != 0 {
 		t.Fatalf("%+v", problems)
 	}
-	if s.Gate != "make gen && make fmt && make vet && make lint && VQ_GIT_REQUIRE=1 make test" || s.Merge != "merge" ||
+	if s.Gate != "make gen && make fmt && make vet && make lint && VQ_GIT_REQUIRE=1 make test" || s.Merge != "merge" || s.MergeCI != "ci.yml" ||
 		s.TicketBranch != "{key}-{number}-{slug}" || s.EpicBranch != "{run}" || s.CommitSubject != "{Area}: {summary} ({ticket})" ||
 		len(s.HardStops) < 4 || s.Audits["qa"] != (Cadence{3, 7}) || s.Audits["docs"] != (Cadence{5, 14}) {
 		t.Errorf("%+v", s)

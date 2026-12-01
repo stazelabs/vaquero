@@ -23,9 +23,11 @@ This is the full gate: run it once per run (or sweep), after the last change and
 
 merge
 
+- CI: `ci.yml`
+
 ## Hard stops
 
-- Pushing a branch, creating a tag or cutting a release.
+- Pushing main or any branch but a run's own, creating a tag or cutting a release. A run's own branch is pushed for its CI run before the merge approval (the Merge section's CI item), as part of the run.
 - Pointing a dev build, test or server at port 7878 or at the owner's data directory.
 - Adding a push, pull_request or pull_request_target trigger to a GitHub workflow.
 - Editing, regenerating or deleting a released version's upgrade fixture in testdata/upgrade.
