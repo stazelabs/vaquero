@@ -14,7 +14,9 @@ func TestLabelsRefuseFormatCharacters(t *testing.T) {
 	c, _, f := newFixture(t)
 	by, pid := f.Owner.ID, f.Project.ID
 	bad := []string{"a\u202eb", "a\u202ab", "a\u2066b", "a\u2069b", "a\u200bb", "a\u200fb", "a\ufeffb"}
-	family := "👨\u200d👩\ufe0f" // a joiner and a variation selector stay
+	// A joiner, a variation selector and the tag characters of England's flag
+	// stay.
+	family := "👨\u200d👩\ufe0f 🏴\U000e0067\U000e0062\U000e0065\U000e006e\U000e0067\U000e007f"
 
 	surfaces := map[string]struct {
 		field string
@@ -84,6 +86,9 @@ func TestLabelsRefuseFormatCharacters(t *testing.T) {
 		if err := sf.do(family); err != nil {
 			t.Errorf("%s refused emoji joiners: %v", name, err)
 		}
+	}
+	if !core.HasFormat("a\u202eb") || core.HasFormat("🏴\U000e0067\U000e007f") {
+		t.Error("HasFormat is core's own rule")
 	}
 	if core.HasControl("a\u202eb") {
 		t.Error("the exported check is about control characters only")

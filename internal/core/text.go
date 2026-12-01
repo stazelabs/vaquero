@@ -21,14 +21,21 @@ func hasControl(s string) bool {
 	})
 }
 
+// HasFormat is hasFormat, the rule core applies to every one-line label
+// (titles, tag names), for a client that checks them before sending
+// (vaquero import linear), so the two can't drift apart.
+func HasFormat(s string) bool { return hasFormat(s) }
+
 // hasFormat reports a Unicode format character (category Cf: the bidi
 // overrides and isolates, zero-width spaces and marks, the byte order
 // mark) that a one-line label must not carry, since it can reorder or hide
-// the text around it. The zero-width joiner and the variation selectors
-// stay: emoji need them. It also covers hasControl.
+// the text around it. The zero-width joiner, the variation selectors and
+// the tag characters U+E0020 to U+E007F stay: emoji need them (the
+// subdivision flags, like England's, are tag sequences), and none of them can
+// reorder text. It also covers hasControl.
 func hasFormat(s string) bool {
 	return hasControl(s) || strings.ContainsFunc(s, func(r rune) bool {
-		return unicode.Is(unicode.Cf, r) && r != '\u200d' && (r < 0xfe00 || r > 0xfe0f)
+		return unicode.Is(unicode.Cf, r) && r != '\u200d' && (r < 0xfe00 || r > 0xfe0f) && (r < 0xe0020 || r > 0xe007f)
 	})
 }
 

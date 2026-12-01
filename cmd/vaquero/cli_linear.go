@@ -334,7 +334,7 @@ func readLinear(path string) (linearFile, error) {
 			bad(line, "%s has no title", ref)
 		case n > 200:
 			bad(line, "%s's title is longer than 200 characters", ref)
-		case core.HasControl(is.title):
+		case core.HasFormat(is.title):
 			bad(line, "%s's title has hidden control characters", ref)
 		}
 		switch {
@@ -358,6 +358,8 @@ func readLinear(path string) (linearFile, error) {
 			case l == "":
 			case len([]rune(l)) > 40:
 				bad(line, "the label %s is longer than 40 characters, the most a tag has", l)
+			case core.HasFormat(l):
+				bad(line, "the label %s has hidden control characters", l)
 			default:
 				is.labels = append(is.labels, l)
 			}
