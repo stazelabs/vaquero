@@ -304,6 +304,8 @@ func TestWorkPromptSafety(t *testing.T) {
 		"never stash, reset or check out", "`claim_ticket`", "`heartbeat`", "`unclaim_ticket`", "`set_doing`",
 		"`get_plan`", "`list_decisions`", "`withdraw_decision`", "`create_ticket`", "tagged `review`",
 		"never merges, tags or pushes without", "design", "CLAUDE.md", "AGENTS.md",
+		// VAQ-286: a new worktree has no ignored files; the Gate notes say what it needs.
+		"none of the main checkout's ignored files", "what the Gate section's notes say a new worktree needs",
 		// AC-R12: the settings replace the hard-coded gate, branch, commit and merge wording.
 		"`git merge --ff-only {branch}`", "the Gate section", "the Branches section", "the run-name rule",
 		"the Commits section's subject", "the Hard stops section",
@@ -1369,7 +1371,8 @@ func TestVaqueroWorkflowSettings(t *testing.T) {
 			t.Errorf("notes lack %q: %q", want, s.GateNotes)
 		}
 	}
-	if !strings.Contains(s.GateNotes, "VQ_E2E_REQUIRE_CHROME=1 make e2e") || !strings.Contains(s.GateNotes, "make ci") {
+	if !strings.Contains(s.GateNotes, "VQ_E2E_REQUIRE_CHROME=1 make e2e") || !strings.Contains(s.GateNotes, "make ci") ||
+		!strings.Contains(s.GateNotes, "In a new worktree, `make gen` installs the npm packages itself") {
 		t.Errorf("notes: %q", s.GateNotes)
 	}
 	angle := regexp.MustCompile(`<[^<>\n]+>`)
