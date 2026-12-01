@@ -516,3 +516,40 @@ func TestLocalModeHasNoSignIn(t *testing.T) {
 		t.Fatal("local mode shows signed-in browsers")
 	}
 }
+
+// VAQ-304: an HTML page for a signed-in browser is no-store, so Back after
+// Sign out shows nothing cached; static files keep their own caching and local
+// mode adds nothing.
+func TestSignedInPagesAreNoStore(t *testing.T) {
+	e := hosted(t)
+	c := e.Client()
+	e.SignIn(c)
+	for _, p := range []string{"/", "/profile", "/inbox"} {
+		if r := c.Get(p); r.Status != 200 || r.Header.Get("Cache-Control") != "no-store" {
+			t.Fatalf("GET %s: %d, Cache-Control %q", p, r.Status, r.Header.Get("Cache-Control"))
+		}
+	}
+	if r := c.Get("/static/logo.svg"); r.Header.Get("Cache-Control") == "no-store" || r.Header.Get("Cache-Control") == "" {
+		t.Fatalf("static: Cache-Control %q", r.Header.Get("Cache-Control"))
+	}
+	if r := webtest.New(t).Client().Get("/"); r.Header.Get("Cache-Control") != "" {
+		t.Fatalf("local mode: Cache-Control %q", r.Header.Get("Cache-Control"))
+	}
+}
+
+// VAQ-305: static files and /healthz never touch the session, signed in or
+// not: no cookie, no Vary, one Cache-Control.
+func TestStaticAndHealthzSkipTheSession(t *testing.T) {
+	e := hosted(t)
+	c := e.Client()
+	e.SignIn(c)
+	for _, p := range []string{"/static/logo.svg", "/healthz"} {
+		r := c.Get(p)
+		if r.Status != 200 || r.Header.Get("Set-Cookie") != "" || r.Header.Get("Vary") != "" || len(r.Header.Values("Cache-Control")) > 1 {
+			t.Fatalf("GET %s: %d %v", p, r.Status, r.Header)
+		}
+	}
+	if r := c.Get("/"); r.Header.Get("Vary") != "Cookie" {
+		t.Fatalf("a page still carries Vary: Cookie: %v", r.Header)
+	}
+}

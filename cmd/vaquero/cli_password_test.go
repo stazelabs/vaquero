@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stazelabs/vaquero/internal/client"
 	"github.com/stazelabs/vaquero/internal/config"
 	"github.com/stazelabs/vaquero/internal/core"
 	appdb "github.com/stazelabs/vaquero/internal/db"
@@ -138,6 +140,92 @@ func TestPasswordRunningServer(t *testing.T) {
 	set, ok, err := passwordIs(e, "correct horse battery")
 	if err != nil || !set || !ok {
 		t.Fatalf("set %v ok %v err %v", set, ok, err)
+	}
+}
+
+// A running server older than this vaquero has no password route: the
+// command says to restart it, sends no password and starts nothing
+// (VAQ-314).
+func TestPasswordOlderRunningServer(t *testing.T) {
+	dir, addr := localEnv(t)
+	asRelease(t, "0.1.13")
+	var puts int
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Vaquero-Version", "0.1.12")
+		if r.Method == "PUT" {
+			puts++
+		}
+		http.Error(w, "There's nothing at "+r.URL.Path+".", http.StatusNotFound)
+	}))
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Listener = ln
+	srv.Start()
+	defer srv.Close()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, TokenFile), []byte("vq_x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hold := holdLock(t, dir)
+	defer hold()
+	cliStdin(t, "correct horse battery\n")
+	code, _, errOut := cli(t, "password")
+	want := "The running server is 0.1.12, older than this vaquero. Restart it (brew services restart vaquero, or vaquero stop) and run vaquero password again."
+	if code != 1 || strings.TrimSpace(errOut) != want {
+		t.Fatalf("exit %d: %q", code, errOut)
+	}
+	if puts != 0 {
+		t.Fatalf("%d PUTs sent", puts)
+	}
+}
+
+// The saved current server and VAQUERO_SERVER don't redirect the command:
+// only --server on its own command line does (VAQ-303).
+func TestPasswordIgnoresTheSavedCurrentServer(t *testing.T) {
+	dir, _ := localEnv(t)
+	if err := os.MkdirAll(filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "vaquero"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := client.Config{Current: "tunnel", Profiles: []client.Profile{{Name: "tunnel", URL: "http://127.0.0.1:1", Token: "vq_x"}}}
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VAQUERO_SERVER", "tunnel")
+	cliStdin(t, "correct horse battery\n")
+	code, out, errOut := cli(t, "password")
+	if code != 0 || !strings.Contains(out, "Password set.") {
+		t.Fatalf("exit %d: %q %q", code, out, errOut)
+	}
+	if set, ok, _ := passwordState(t, dir, "correct horse battery"); !set || !ok {
+		t.Fatal("not set on this machine")
+	}
+	// An explicit --server still goes there.
+	cliStdin(t, "correct horse battery\n")
+	if code, _, errOut := cli(t, "password", "--server", "tunnel"); code == 0 || !strings.Contains(errOut, "127.0.0.1:1") {
+		t.Fatalf("exit %d: %q", code, errOut)
+	}
+}
+
+// While a restore or import holds the lock, the command says so instead
+// of "can't reach" (VAQ-311), before asking for a password.
+func TestPasswordWhileMaintenanceHoldsTheLock(t *testing.T) {
+	dir, _ := localEnv(t)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	release, _, err := lockfile.AcquireRole(dir, lockfile.RoleMaintenance)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	cliStdin(t, "correct horse battery\n")
+	code, _, errOut := cli(t, "password")
+	if code != 1 || strings.TrimSpace(errOut) != "A backup restore or import is running; run vaquero password when it finishes." {
+		t.Fatalf("exit %d: %q", code, errOut)
 	}
 }
 

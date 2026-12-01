@@ -28,7 +28,7 @@ func init() {
 // backup restore: the data directory's lock, migrations, the owner) and
 // sets it in core as the owner; with one running it sends
 // PUT /api/v1/me/password with the local token. A saved remote server
-// (--server) is sent the same request with its own token and refuses it:
+// (--server on this command line) is sent the same request with its own token and refuses it:
 // only the owner, from the machine Vaquero runs on, sets the password.
 // The prompts are "New password: " and "Again: " on stderr with echo off;
 // when stdin isn't a terminal, one line of it is the password.
@@ -37,13 +37,27 @@ func cmdPassword(ctx context.Context, stdout, stderr io.Writer, args []string) i
 	if _, err := c.parse(args, 0, 0); err != nil {
 		return c.finish(err)
 	}
-	p, local, err := client.Resolve(c.server, os.Getenv)
+	// This machine's own server, unless --server names another on this
+	// command line: VAQUERO_SERVER and the saved current one are ignored
+	// (VAQ-303), since the password is set from the machine Vaquero runs on.
+	which := c.server
+	if which == "" {
+		which = "local"
+	}
+	p, local, err := client.Resolve(which, os.Getenv)
 	if err != nil {
 		return c.finish(err)
 	}
 	agent := c.agent
 	if agent == "" {
 		agent = os.Getenv("VAQUERO_AGENT")
+	}
+	if local {
+		// Before asking twice: a restore or import holds the lock and no
+		// server answers (VAQ-311).
+		if err := maintenanceRunning(p.DataDir); err != nil {
+			return c.finish(err)
+		}
 	}
 	pw, err := askPassword(stderr)
 	if err != nil {
@@ -63,11 +77,33 @@ func cmdPassword(ctx context.Context, stdout, stderr io.Writer, args []string) i
 		}
 	}
 	c.client = &client.Client{BaseURL: p.URL, Token: p.Token, Agent: agent, Version: version.Version}
+	if err := c.refuseOlderServer(ctx); err != nil {
+		return c.finish(err)
+	}
 	if err := c.call(ctx, "PUT", "/api/v1/me/password", map[string]string{"password": pw}, nil); err != nil {
 		return c.finish(err)
 	}
 	c.passwordSet()
 	return exitOK
+}
+
+// refuseOlderServer stops the request when the running server is an older
+// release than this vaquero (after brew upgrade, say): it has no password
+// route and would answer 404. Other commands restart such a server; this
+// one never starts or restarts one, so it says what to do (VAQ-314). A dev
+// build on either side, or a server that gives no version, is let through.
+func (c *cmd) refuseOlderServer(ctx context.Context) error {
+	own := version.Version
+	if client.IsDev(own) {
+		return nil
+	}
+	// Any answer carries the version, a refusal of the token included.
+	_ = c.client.Do(ctx, "GET", "/api/v1/me", nil, nil)
+	running := c.client.ServerVersion()
+	if running == "" || client.IsDev(running) || !client.Older(running, own) {
+		return nil
+	}
+	return message("The running server is " + running + ", older than this vaquero. Restart it (brew services restart vaquero, or vaquero stop) and run vaquero password again.")
 }
 
 // passwordSet says the password was set.
@@ -86,6 +122,9 @@ func setPasswordStopped(ctx context.Context, dataDir, dbPath, agent, pw string) 
 	}
 	release, _, err := lockfile.AcquireRole(dataDir, lockfile.RoleMaintenance)
 	if errors.Is(err, lockfile.ErrLocked) {
+		if err := maintenanceRunning(dataDir); err != nil {
+			return false, err
+		}
 		return false, nil
 	}
 	if err != nil {
@@ -112,6 +151,16 @@ func setPasswordStopped(ctx context.Context, dataDir, dbPath, agent, pw string) 
 		return false, message(inv.Fields["password"])
 	}
 	return err == nil, err
+}
+
+// maintenanceRunning is the refusal when a backup restore or import holds
+// the data directory's lock: no server answers then, and the password can
+// wait for it to finish. Any other holder, or none, is nil.
+func maintenanceRunning(dataDir string) error {
+	if _, role, running, _ := lockfile.HolderRole(dataDir); running && role == lockfile.RoleMaintenance {
+		return message("A backup restore or import is running; run vaquero password when it finishes.")
+	}
+	return nil
 }
 
 // askPassword reads the new password: on a terminal prompted twice with

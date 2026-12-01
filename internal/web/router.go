@@ -44,8 +44,8 @@ func NewRouter(d handlers.Deps) http.Handler {
 	// there. The gate stands in front of the 404 and 405 pages too.
 	if hosted {
 		r.Use(
-			notAPI(d.SignIn.LoadAndSave),
-			notAPI(handlers.SignInState(d)),
+			notAPI(skipSession(d.SignIn.LoadAndSave)),
+			notAPI(skipSession(handlers.SignInState(d))),
 			notAPI(middleware.RequireSignIn(handlers.IsSignedIn, middleware.SignInPublic)),
 		)
 	}
@@ -257,6 +257,22 @@ func hsts(d handlers.Deps) func(*http.Request) bool {
 		return d.SignIn.Secure
 	}
 	return func(*http.Request) bool { return false }
+}
+
+// skipSession applies mw to every request but the static files and
+// /healthz (VAQ-305): they hold no data, so they never load, write or set a
+// session and never read the sign-in. The gate still judges them.
+func skipSession(mw func(http.Handler) http.Handler) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		wrapped := mw(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if p := r.URL.Path; r.URL.RawPath == "" && (p == "/healthz" || strings.HasPrefix(p, "/static/")) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			wrapped.ServeHTTP(w, r)
+		})
+	}
 }
 
 // notAPI applies mw to every request but /api/v1's and /mcp's, judged on

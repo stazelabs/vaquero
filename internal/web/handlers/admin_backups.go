@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -71,11 +72,25 @@ func backupKindLabel(k appdb.Kind) string {
 	return "From an older release"
 }
 
+// snapshotWriteTime is how long a manual snapshot may run before its answer
+// is due (VAQ-301), in place of the server's 60 s WriteTimeout, under which a
+// very large database finished its snapshot but lost the answer. The write
+// deadline moves, as for an upload (middleware.UploadDeadline); the read
+// deadline is untouched, since the request's body is small.
+const snapshotWriteTime = 10 * time.Minute
+
+// snapshotNext is appdb.SnapshotNext; a test slows it.
+var snapshotNext = appdb.SnapshotNext
+
 // AdminBackupSnapshot is POST /admin/backups/snapshot: a manual snapshot
-// while the server runs, then pruning, as for every kind.
+// while the server runs, then pruning, as for every kind. Its write deadline
+// is snapshotWriteTime.
 func AdminBackupSnapshot(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		info, err := appdb.SnapshotNext(r.Context(), d.RDB, d.BackupDir, appdb.KindManual, d.Now())
+		// A writer that can't take a deadline (a test recorder) has none
+		// to extend.
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(snapshotWriteTime))
+		info, err := snapshotNext(r.Context(), d.RDB, d.BackupDir, appdb.KindManual, d.Now())
 		switch {
 		case errors.Is(err, appdb.ErrLowSpace):
 			redirectWithFlash(w, r, flash.Error, "Not enough free disk space to save a snapshot.", backupsPath)
