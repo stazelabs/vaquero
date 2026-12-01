@@ -62,8 +62,9 @@
 // TestWorkflowTextsNameOnlyWhatExists and TestAuditPacksNameOnlyWhatExists
 // hold that the prompts and packs name only commands that exist.
 //
-// In hosted mode serve also checks a password is set (no password, no boot)
-// and builds the sign-in Manager and Limiter. password (cli_password.go,
+// In hosted mode serve builds the sign-in Manager and Limiter; with no
+// password set it starts waiting (answering only /healthz and the password
+// route, 503 to the rest) until one is set, without a restart (VAQ-296). password (cli_password.go,
 // noecho_*.go) sets the owner's password: in-process under the
 // data-directory lock when the server is stopped (through core, with its
 // event), else PUT /api/v1/me/password with the local token. It never starts

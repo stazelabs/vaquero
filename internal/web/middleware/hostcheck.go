@@ -71,11 +71,19 @@ func (l *refusalLog) end() {
 // Host, and never gets the loopback cookie side. The public host itself is
 // accepted from any peer. An empty public (local mode, which binds loopback
 // only) checks the Host alone.
+//
+// In hosted mode GET and HEAD /healthz pass whatever the Host: a host's own
+// health check (fly's) arrives with the machine's private address as Host,
+// and the answer reveals nothing (VAQ-296).
 func HostCheck(allowed []string, public string, logger *slog.Logger) func(http.Handler) http.Handler {
 	refusals := &refusalLog{logger: logger, window: hostRefusalWindow}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			h := hostOnly(r.Host)
+			if public != "" && r.URL.Path == "/healthz" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+				next.ServeHTTP(w, r)
+				return
+			}
 			if !slices.Contains(allowed, h) || (public != "" && h != public && !loopbackPeer(r)) {
 				// The refusal comes before the request log, so it says so
 				// itself. Only the Host is named (cut, since the client

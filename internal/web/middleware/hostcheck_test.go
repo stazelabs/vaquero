@@ -170,3 +170,32 @@ func TestHostCheckHostedLoopbackNamesNeedALoopbackPeer(t *testing.T) {
 		}
 	}
 }
+
+// VAQ-296: a hosted server answers GET and HEAD /healthz to any Host (fly's
+// check names the machine's private address); every other path and method
+// still needs a known Host, and local mode checks /healthz like the rest.
+func TestHostCheckHealthzAnyHostWhenHosted(t *testing.T) {
+	hosted := HostCheck([]string{"localhost", "vq.example.com"}, "vq.example.com", slog.New(slog.DiscardHandler))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	local := HostCheck([]string{"localhost"}, "", slog.New(slog.DiscardHandler))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	for _, c := range []struct {
+		h            http.Handler
+		method, path string
+		want         int
+	}{
+		{hosted, "GET", "/healthz", 200},
+		{hosted, "HEAD", "/healthz", 200},
+		{hosted, "POST", "/healthz", 403},
+		{hosted, "GET", "/healthz/x", 403},
+		{hosted, "GET", "/", 403},
+		{hosted, "GET", "/api/v1/me", 403},
+		{local, "GET", "/healthz", 403},
+	} {
+		r := httptest.NewRequest(c.method, c.path, nil)
+		r.Host, r.RemoteAddr = "172.19.3.2:8080", "172.19.3.1:5555"
+		rec := httptest.NewRecorder()
+		c.h.ServeHTTP(rec, r)
+		if rec.Code != c.want {
+			t.Errorf("%s %s: %d, want %d", c.method, c.path, rec.Code, c.want)
+		}
+	}
+}

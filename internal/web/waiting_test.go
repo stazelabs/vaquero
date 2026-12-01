@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -125,5 +126,47 @@ func TestWaitingSwitchWithRequestsInFlight(t *testing.T) {
 	}
 	for code := range bad {
 		t.Errorf("a request in flight got %d", code)
+	}
+}
+
+// VAQ-296: the waiting handler carries the normal router's headers, answers
+// HEAD /healthz, takes /healthz from any Host (fly's check) and nothing else
+// from one, and the password event records its origin.
+func TestWaitingHealthHeadersAndOrigin(t *testing.T) {
+	e := webtest.NewWaiting(t, "https://vq.example.com")
+	tok := e.Token(t)
+	if err := os.WriteFile(filepath.Join(e.Deps.Cfg.DataDir, "token"), []byte(tok+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := e.Client()
+	if r := c.Send("HEAD", "/healthz", nil, nil); r.Status != 200 {
+		t.Errorf("HEAD /healthz: %d", r.Status)
+	}
+	if r := c.Get("/signin"); r.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("a 503 lacks the security headers: %v", r.Header)
+	}
+	privateHost := func(method, path string) int {
+		req := httptest.NewRequest(method, path, nil)
+		req.Host, req.RemoteAddr = "172.19.3.2:8080", "172.19.3.1:5555"
+		rec := httptest.NewRecorder()
+		e.Waiting.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	if got := privateHost("GET", "/healthz"); got != 200 {
+		t.Errorf("/healthz with a private Host: %d", got)
+	}
+	if got := privateHost("GET", "/signin"); got != 403 {
+		t.Errorf("another path with a private Host: %d", got)
+	}
+	c.Header = http.Header{"Vaquero-Client": {"vaquero-cli/9.9.9"}}
+	if r := c.API("PUT", "/api/v1/me/password", tok, map[string]string{"password": webtest.HostedPassword}); r.Status != 204 {
+		t.Fatalf("set: %d %q", r.Status, r.Body)
+	}
+	var meta string
+	if err := e.DB.R.QueryRow(`SELECT meta FROM events WHERE kind = 'owner.password_set'`).Scan(&meta); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(meta, `"surface":"cli"`) || !strings.Contains(meta, "vaquero-cli/9.9.9") {
+		t.Errorf("the password event's origin: %s", meta)
 	}
 }

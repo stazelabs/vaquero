@@ -2,9 +2,11 @@ package web
 
 import (
 	"net/http"
+	"sync"
 	"sync/atomic"
 
 	"github.com/go-chi/chi/v5"
+	chimw "github.com/go-chi/chi/v5/middleware"
 
 	"github.com/stazelabs/vaquero/internal/web/handlers"
 	"github.com/stazelabs/vaquero/internal/web/middleware"
@@ -22,8 +24,9 @@ const NeedPassword = "Hosted mode needs a password: run `vaquero password` first
 // route answers 204 it switches, without a restart, to NewRouter's normal
 // hosted router; a request in flight finishes on the handler it began on.
 type Waiting struct {
-	d   handlers.Deps
-	cur atomic.Pointer[http.Handler]
+	d    handlers.Deps
+	cur  atomic.Pointer[http.Handler]
+	once sync.Once
 	// Ready is closed when the switch has happened.
 	Ready chan struct{}
 }
@@ -57,6 +60,12 @@ func (w *Waiting) waitingRouter() http.Handler {
 		middleware.Recover(d.Logger),
 		middleware.HostCheck(d.Cfg.AllowedHosts(), d.Cfg.PublicHost(), d.Logger),
 		middleware.Logger(d.Logger),
+		middleware.SecurityHeaders(hsts(d)),
+		// The same limit and provenance as the normal router, so the
+		// password event records its surface and client.
+		middleware.BodyLimit(middleware.MaxBody, nil),
+		middleware.Origin,
+		chimw.GetHead,
 	)
 	r.NotFound(unavailable)
 	r.MethodNotAllowed(unavailable)
@@ -71,16 +80,14 @@ func (w *Waiting) waitingRouter() http.Handler {
 	return r
 }
 
-// switchOver makes the normal router current, once.
+// switchOver makes the normal router current, once: two password requests
+// that both answer 204 build one router and close Ready once.
 func (w *Waiting) switchOver() {
-	h := NewRouter(w.d)
-	if w.cur.Swap(&h) != nil {
-		select {
-		case <-w.Ready:
-		default:
-			close(w.Ready)
-		}
-	}
+	w.once.Do(func() {
+		h := NewRouter(w.d)
+		w.cur.Store(&h)
+		close(w.Ready)
+	})
 }
 
 type statusWriter struct {
