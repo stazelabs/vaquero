@@ -26,7 +26,8 @@
 // help.go, profile.go, attachments.go (uploads, downloads, previews),
 // admin.go, admin_backups.go and admin_mcp.go (the /admin pages),
 // about.go, signin.go (hosted mode's sign-in, sign-out and the gate's
-// state), linktargets.go, misc.go, linker.go (the Markdown linker's resolved names),
+// state), phone.go (hosted mode's Open on phone: the dialog's body and
+// the code's PNG, VAQ-300), linktargets.go, misc.go, linker.go (the Markdown linker's resolved names),
 // gitlinks.go (the git-name lookup), gitviews.go (the branch, release and
 // commit views), tiermap.go (the tier map form).
 //

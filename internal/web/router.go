@@ -86,6 +86,9 @@ func NewRouter(d handlers.Deps) http.Handler {
 		r.Post("/signin", handlers.SignInPost(d))
 		r.Post("/signout", handlers.SignOutPost(d))
 		r.Post("/profile/signout-all", handlers.SignOutAllPost(d))
+		// Open on phone (VAQ-300): the page's public address as a code.
+		r.Get("/phone", handlers.PhoneCode(d))
+		r.Get("/qr.png", handlers.PhoneQR(d))
 	}
 	r.Handle("/static/*", http.StripPrefix("/static/", staticHandler()))
 	// The API: bearer tokens, JSON answers and errors, no cookies. MCP is

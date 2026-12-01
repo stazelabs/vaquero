@@ -168,7 +168,8 @@ templ menuButton() {
 }
 
 // topBar is the main column's 38 px bar: the menu button below md, then
-// bar, or the page's name when there is none.
+// bar, or the page's name when there is none, then in hosted mode Open on
+// phone (VAQ-300).
 templ topBar(title string, bar templ.Component) {
 	<div data-top-bar class="flex h-bar shrink-0 items-center gap-2 border-b border-line px-4 md:px-6">
 		@menuButton()
@@ -177,5 +178,6 @@ templ topBar(title string, bar templ.Component) {
 		} else {
 			<p class="min-w-0 truncate text-sm font-semibold text-ink">{ pageName(title) }</p>
 		}
+		@phoneButton(bar == nil)
 	</div>
 }
