@@ -536,3 +536,20 @@ func TestSignedInPagesAreNoStore(t *testing.T) {
 		t.Fatalf("local mode: Cache-Control %q", r.Header.Get("Cache-Control"))
 	}
 }
+
+// VAQ-305: static files and /healthz never touch the session, signed in or
+// not: no cookie, no Vary, one Cache-Control.
+func TestStaticAndHealthzSkipTheSession(t *testing.T) {
+	e := hosted(t)
+	c := e.Client()
+	e.SignIn(c)
+	for _, p := range []string{"/static/logo.svg", "/healthz"} {
+		r := c.Get(p)
+		if r.Status != 200 || r.Header.Get("Set-Cookie") != "" || r.Header.Get("Vary") != "" || len(r.Header.Values("Cache-Control")) > 1 {
+			t.Fatalf("GET %s: %d %v", p, r.Status, r.Header)
+		}
+	}
+	if r := c.Get("/"); r.Header.Get("Vary") != "Cookie" {
+		t.Fatalf("a page still carries Vary: Cookie: %v", r.Header)
+	}
+}
