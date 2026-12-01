@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -62,11 +63,20 @@ func (l *refusalLog) end() {
 // The refusals are logged, hostRefusalBurst a window at most: a scanner can
 // send thousands, so the rest of a window are counted and logged as one
 // line when it ends.
-func HostCheck(allowed []string, logger *slog.Logger) func(http.Handler) http.Handler {
+//
+// A hosted server may listen on every interface (a container, VAQ-309), so
+// with public set (the public host, hosted mode) the loopback names are
+// accepted only from a loopback TCP peer: a client on the internet or a
+// private network that sends "Host: localhost" is refused like any unknown
+// Host, and never gets the loopback cookie side. The public host itself is
+// accepted from any peer. An empty public (local mode, which binds loopback
+// only) checks the Host alone.
+func HostCheck(allowed []string, public string, logger *slog.Logger) func(http.Handler) http.Handler {
 	refusals := &refusalLog{logger: logger, window: hostRefusalWindow}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if !slices.Contains(allowed, hostOnly(r.Host)) {
+			h := hostOnly(r.Host)
+			if !slices.Contains(allowed, h) || (public != "" && h != public && !loopbackPeer(r)) {
 				// The refusal comes before the request log, so it says so
 				// itself. Only the Host is named (cut, since the client
 				// chose it): a refusal is usually a rebinding attempt or a
@@ -97,4 +107,15 @@ func cut(s string, n int) string {
 		return string(r[:n])
 	}
 	return s
+}
+
+// loopbackPeer is whether the TCP peer is a loopback address (never read
+// from a header).
+func loopbackPeer(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	a, err := netip.ParseAddr(strings.TrimSpace(host))
+	return err == nil && a.Unmap().IsLoopback()
 }

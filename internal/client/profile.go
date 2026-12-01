@@ -118,7 +118,7 @@ func Resolve(name string, getenv func(string) string) (p Profile, local bool, er
 	if err != nil {
 		return p, true, err
 	}
-	p = Profile{Name: "local", URL: "http://" + sc.Addr, DataDir: sc.DataDir}
+	p = Profile{Name: "local", URL: "http://" + config.DialAddr(sc.Addr), DataDir: sc.DataDir}
 	p.Token = LocalToken(sc.DataDir)
 	return p, true, nil
 }

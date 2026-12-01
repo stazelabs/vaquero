@@ -373,6 +373,28 @@ func checkAddr(mode Mode, addr string) error {
 	return errors.New("VQ_ADDR must be a loopback address the server answers to (localhost, 127.0.0.1 or ::1) in local mode; sharing on a network needs hosted mode")
 }
 
+// DialAddr is the address a client on this machine dials to reach a server
+// bound to addr: addr itself, except that an unspecified host (0.0.0.0, ::
+// or none, a hosted server on a container's network, VAQ-309) becomes the
+// loopback address of the same family on the same port, since a client can't
+// send "Host: 0.0.0.0" and the Host check would refuse it.
+func DialAddr(addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return addr
+	}
+	switch ip := net.ParseIP(host); {
+	case host == "":
+		return net.JoinHostPort("127.0.0.1", port)
+	case ip != nil && ip.IsUnspecified():
+		if ip.To4() != nil {
+			return net.JoinHostPort("127.0.0.1", port)
+		}
+		return net.JoinHostPort("::1", port)
+	}
+	return addr
+}
+
 // AllowedHostIP reports whether ip is one of the two loopback addresses the
 // Host check answers to, 127.0.0.1 and ::1. Other loopback addresses, such
 // as 127.0.0.2, would boot and then be refused on every request.
