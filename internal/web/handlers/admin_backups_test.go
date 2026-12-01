@@ -2,6 +2,7 @@ package handlers_test
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -16,6 +17,8 @@ import (
 	appdb "github.com/stazelabs/vaquero/internal/db"
 	"github.com/stazelabs/vaquero/internal/units"
 	"github.com/stazelabs/vaquero/internal/version"
+	"github.com/stazelabs/vaquero/internal/web"
+	"github.com/stazelabs/vaquero/internal/web/handlers"
 	"github.com/stazelabs/vaquero/internal/web/webtest"
 )
 
@@ -302,5 +305,24 @@ func TestStorageSection(t *testing.T) {
 	i := strings.Index(page, `id="storage"`)
 	if i < 0 || strings.Contains(page[i:i+strings.Index(page[i:], "</section>")], "<form") {
 		t.Fatal("no storage section, or it has a form")
+	}
+}
+
+// VAQ-301: a snapshot slower than the server's write timeout still answers.
+func TestSnapshotOutlivesWriteTimeout(t *testing.T) {
+	handlers.SlowSnapshot(t, 500*time.Millisecond)
+	e := webtest.New(t)
+	srv := httptest.NewUnstartedServer(web.NewRouter(e.Deps))
+	srv.Config.WriteTimeout = 200 * time.Millisecond
+	srv.Start()
+	t.Cleanup(srv.Close)
+	hc := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := hc.Post(srv.URL+"/admin/backups/snapshot", "application/x-www-form-urlencoded", nil)
+	if err != nil {
+		t.Fatalf("the answer was lost: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("%d", res.StatusCode)
 	}
 }

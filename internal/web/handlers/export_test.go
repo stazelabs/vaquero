@@ -1,7 +1,10 @@
 package handlers
 
 import (
+	appdb "github.com/stazelabs/vaquero/internal/db"
+
 	"context"
+	"database/sql"
 	"io"
 	"net/http"
 	"sync"
@@ -101,3 +104,15 @@ func SetStreamSignInCheck(t testing.TB, d time.Duration) {
 
 // LoopbackPeer is loopbackPeer, for a test.
 func LoopbackPeer(addr string) bool { return loopbackPeer(&http.Request{RemoteAddr: addr}) }
+
+// SlowSnapshot makes a manual snapshot take d longer, for a test; tests that
+// call it must not run in parallel.
+func SlowSnapshot(t testing.TB, d time.Duration) {
+	t.Helper()
+	saved := snapshotNext
+	snapshotNext = func(ctx context.Context, src *sql.DB, dir string, kind appdb.Kind, now time.Time) (appdb.BackupInfo, error) {
+		time.Sleep(d)
+		return saved(ctx, src, dir, kind, now)
+	}
+	t.Cleanup(func() { snapshotNext = saved })
+}
