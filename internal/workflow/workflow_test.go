@@ -294,7 +294,7 @@ func TestWorkRenders(t *testing.T) {
 // and the work prompt marks each met with evidence before review, never
 // waiving.
 func TestPromptsWritePlainCriteria(t *testing.T) {
-	for _, name := range []string{"work", "triage", "plan", "audit"} {
+	for _, name := range []string{"work", "triage", "plan", "audit", "intake"} {
 		p, ok := Get(name)
 		if !ok {
 			t.Fatalf("no %s prompt", name)
@@ -305,7 +305,7 @@ func TestPromptsWritePlainCriteria(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"triage", "plan"} {
+	for _, name := range []string{"triage", "plan", "intake"} {
 		p, _ := Get(name)
 		if !strings.Contains(p.Body, "AC-1, AC-2") || !strings.Contains(p.Body, "plain items") {
 			t.Errorf("%s doesn't say plain items are numbered AC-1, AC-2", name)
@@ -1009,7 +1009,11 @@ var intakeCommands = []string{"project show", "tickets", "ticket show", "commits
 // never names a git command that writes, and it needs no workflow
 // settings.
 func TestIntakeChangesNothing(t *testing.T) {
-	out := intakeExisting(intakeText(t))
+	full := intakeText(t)
+	out := intakeExisting(full)
+	if !strings.Contains(full, "## 7. A new project") || strings.Contains(out, "## 7.") || strings.Contains(out, "## 8.") || !strings.Contains(out, "## 9. Report") {
+		t.Fatal("intakeExisting doesn't drop just the new project's steps")
+	}
 	tools := 0
 	for _, m := range regexp.MustCompile("`([a-z]+(?:_[a-z]+)+)`").FindAllStringSubmatch(out, -1) {
 		tools++
@@ -1090,6 +1094,53 @@ func TestIntakeSteps(t *testing.T) {
 	}
 	if strings.Contains(out, "!") {
 		t.Error("an exclamation point")
+	}
+}
+
+// VAQ-348: a new project's intake drafts the brief from the owner's first
+// sentence, lists every guess as assumed, offers a first handful of
+// tickets in "Where next?" and files only what the answer names, in a
+// backlog status; it sets up a repository only when the answer says to,
+// never pushes, and leaves the repository setting to the owner.
+func TestIntakeNewProject(t *testing.T) {
+	out := intakeText(t)
+	if s := stepOf(out, "## 2. Which kind of project"); !strings.Contains(s, "no tickets, no brief, and no repository or an empty one") || !strings.Contains(s, "go to step 7") {
+		t.Errorf("step 2: %q", s)
+	}
+	brief, where := stepOf(out, "## 7. A new project: the brief"), stepOf(out, "## 8. A new project: where next, then carry it out")
+	for _, want := range []string{
+		"first sentence of direction", "ask in the terminal", "There is an interview only when the owner asks for one",
+		"**Constraints**", "**First architectural choices**", "a line of reasoning", "`save_brief`", "no revision",
+		"basis assumed", "List every guess",
+	} {
+		if !strings.Contains(brief, want) {
+			t.Errorf("step 7 lacks %q", want)
+		}
+	}
+	for _, want := range []string{
+		"three to seven", "Don't file them yet", "the question \"Where next?\"", "no `tickets`", "number the drafted tickets",
+		"three or four options", "answer in words", "`vaquero wait ID --agent NAME` as a background command", "the `wait` tool",
+		"relay their words with `answer_decision`", "never answer it yourself", "exits 5", "file nothing, set up nothing",
+		"carry out exactly what the answer says and nothing else", "`create_ticket`", "plain items", "AC-1, AC-2",
+		"first backlog status from `list_statuses`", "Never claim, plan or start them",
+		"only when the answer says to set one up, and only what it says", "never guess", "Never add a remote, never push",
+		"vaquero project edit VAQ --repo PATH", "`vaquero workflow settings > .vaquero/workflow.md`", "Never guess a value",
+		"`vaquero workflow settings --check .vaquero/workflow.md`", "`vaquero ticket new VAQ TITLE --body - --status STATUS --agent NAME`",
+		"it never starts the work",
+	} {
+		if !strings.Contains(where, want) {
+			t.Errorf("step 8 lacks %q", want)
+		}
+	}
+	// The ask comes before the wait, the wait before any filing.
+	if a, w, c := strings.Index(where, "Ask one"), strings.Index(where, "Wait for the answer"), strings.Index(where, "`create_ticket`"); a < 0 || a > w || w > c {
+		t.Errorf("step 8 out of order: ask %d, wait %d, file %d", a, w, c)
+	}
+	// Filing and repository work live in step 8 alone.
+	for _, w := range []string{"`create_ticket`", "git init", "`vaquero ticket new"} {
+		if strings.Count(out, w) != strings.Count(where, w) {
+			t.Errorf("%s outside step 8", w)
+		}
 	}
 }
 
