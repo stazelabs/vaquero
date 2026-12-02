@@ -12,7 +12,7 @@ An agent reads it with `get_brief` over [MCP](/help/mcp) or `vaquero brief show 
 
 Open the project and choose Brief, the first tab in the project's bar. With no brief yet, the page says what a brief is, over an empty box; write it in [Markdown](/help/markdown) and choose Save brief. Afterwards the page shows the brief rendered, with Edit brief to change it in place. Cancel, or Escape, closes the box; with changes, it asks first.
 
-Agents write the brief with `save_brief` over [MCP](/help/mcp), `vaquero brief save KEY FILE` on the [command line](/help/cli), or `PUT /api/v1/projects/{key}/brief` through [the API](/help/api). Saving the same text changes nothing and adds no revision.
+Agents write the brief with `save_brief` over [MCP](/help/mcp), `vaquero brief save KEY FILE` on the [command line](/help/cli), or `PUT /api/v1/projects/{key}/brief` through [the API](/help/api). Saving the same text changes nothing and adds no revision. The [intake](/help/agent-workflow#intake) prompt writes a project's first brief from what it reads, and leaves one you already have.
 
 ## Revisions
 

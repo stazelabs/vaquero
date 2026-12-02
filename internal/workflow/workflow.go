@@ -19,8 +19,9 @@
 //	---
 //
 // A bad prompt fails at start, so tests catch it. The names are fixed by
-// ruling R-R1 (plan, work, triage, audit); List gives the shipped ones in
-// that order. A pack template is packs/{kind}.md, printed as written.
+// ruling R-R1 (plan, work, triage, audit), with intake after them
+// (VAQ-347); List gives the shipped ones in that order. Intake alone reads
+// no workflow settings: a project being brought in often has none. A pack template is packs/{kind}.md, printed as written.
 // settings.md is the workflow settings template, and ParseSettings reads a
 // repository's .vaquero/workflow.md (settings.go, VAQ-186).
 //
@@ -34,15 +35,15 @@
 // and may carry one item, CI: FILE (Settings.MergeCI, a workflow file the
 // work prompt runs on the run's branch before the merge approval, VAQ-319).
 // `vaquero workflow settings` prints the template and `--check [FILE]` reads
-// a file as the prompts must. Every prompt reads the file from main with
-// read_file, states each section's readable form and stops when it is
-// missing or unfilled (AC-R11). Vaquero's own packs are
+// a file as the prompts must. Every prompt but intake reads the file from
+// main with read_file, states each section's readable form and stops when
+// it is missing or unfilled (AC-R11). Vaquero's own packs are
 // .vaquero/audits/{kind}.md.
 //
-// Tests: TestWorkPromptSafety, TestVaqueroWorkflowSettings (Vaquero's own
-// settings file), TestVaqueroAuditPacks, TestQAPackRunsOnlyTheScratchBinary
-// and TestQAPackCheckerCatches; internal/help's
-// TestWorkflowPromptsDocumented.
+// Tests: TestWorkPromptSafety, TestIntakeChangesNothing,
+// TestVaqueroWorkflowSettings (Vaquero's own settings file),
+// TestVaqueroAuditPacks, TestQAPackRunsOnlyTheScratchBinary and
+// TestQAPackCheckerCatches; internal/help's TestWorkflowPromptsDocumented.
 package workflow
 
 import (
@@ -109,8 +110,9 @@ const MaxValue = 80
 // none stands for an optional argument that wasn't given.
 const none = "(none given)"
 
-// order is every prompt name ruling R-R1 fixes, in its order.
-var order = []string{"plan", "work", "triage", "audit"}
+// order is every prompt name ruling R-R1 fixes, in its order, then intake
+// (VAQ-347).
+var order = []string{"plan", "work", "triage", "audit", "intake"}
 
 // packKinds are the audit pack templates, in order.
 var packKinds = []string{"qa", "hygiene", "continuity", "docs"}
