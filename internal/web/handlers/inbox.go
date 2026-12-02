@@ -186,7 +186,9 @@ func inboxView(ctx context.Context, d Deps, q url.Values) (templates.InboxView, 
 		if !in(c.ProjectKey) {
 			continue
 		}
-		v.Rulings = append(v.Rulings, templates.InboxRuling{Card: c, Question: firstLine(dec.Question), Ruled: dec.Answer})
+		at, _ := timefmt.Parse(dec.AnsweredAt.String)
+		v.Rulings = append(v.Rulings, templates.InboxRuling{Card: c, Question: firstLine(dec.Question), Ruled: dec.Answer,
+			ProjectKey: c.ProjectKey, Agent: c.AskedBy, Ago: timefmt.Ago(at, now, nil)})
 	}
 	return v, nil
 }

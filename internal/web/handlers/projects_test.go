@@ -443,7 +443,7 @@ func TestProjectsPageCardsShowStats(t *testing.T) {
 		t.Fatalf("no VAQ card:\n%s", r.Body)
 	}
 	contains(t, r.Body, `data-projects-view="cards"`)
-	contains(t, card, "Vaquero", "Herds the chaos.", "data-monogram", "1 ready", "1 in review", "2 open", "Beta launch", "1 of 2 done", "Just now", `href="/p/VAQ/settings"`, "All settings")
+	contains(t, card, "Vaquero", "Herds the chaos.", "data-monogram", "1 ready", "1 in review", "2 open", "Beta launch", "1 of 2 done", "Just now", `href="/p/VAQ/settings"`, `aria-label="Settings for Vaquero"`)
 	other := regexp.MustCompile(`(?s)<li[^>]*data-project-card="OTH".*?</li>`).FindString(r.Body)
 	contains(t, other, "No open milestone", "0 ready")
 }
@@ -476,70 +476,48 @@ func TestProjectsViewCookieRemembersList(t *testing.T) {
 	}
 }
 
-// VAQ-102: quick settings post to the settings handlers with ?return=/ and
-// come back to the projects page with a toast; a refused name re-renders
-// the projects page with its panel open and the message. Only "/" is
-// honoured as a return address.
-func TestQuickSettingsSavesAndReturns(t *testing.T) {
+// VAQ-365: every card and row has a gear to its project's settings and
+// no settings form of its own; the settings forms post without a return
+// address and come back to settings (a ?return= is ignored), and the
+// icon choices route is gone. The settings page offers a stored image
+// the project switched away from.
+func TestProjectsSettingsGear(t *testing.T) {
 	e := webtest.New(t)
 	p := project(t, e)
+	if _, err := e.Deps.Core.CreateProject(bg, e.Deps.Actor.ID, core.ProjectInput{Key: "OTH", Name: "Other"}); err != nil {
+		t.Fatal(err)
+	}
 	c := e.Client()
-	contains(t, c.Get("/").Body, `action="/p/VAQ?return=/"`)
-	contains(t, c.Get("/p/VAQ/icon/choices").Body, `action="/p/VAQ/icon?return=/"`)
-	r := c.Post("/p/VAQ?return=/", url.Values{"name": {"Vaquero tracker"}, "description": {"Herds the chaos."}})
-	if r.Status != 303 || r.Location != "/" {
-		t.Fatalf("%d %q", r.Status, r.Location)
-	}
-	contains(t, c.Follow(r).Body, "Project saved.", "Vaquero tracker", "Herds the chaos.")
-	got, _ := e.Deps.R.GetProject(bg, p.ID)
-	if got.Name != "Vaquero tracker" || got.Description != "Herds the chaos." {
-		t.Fatalf("%+v", got)
-	}
-
-	r = c.Post("/p/VAQ?return=/", url.Values{"name": {"  "}, "description": {"Typed"}})
-	if r.Status != 422 {
-		t.Fatal(r.Status)
-	}
-	panel := regexp.MustCompile(`(?s)<details[^>]*data-quick-settings="VAQ"[^>]*>`).FindString(r.Body)
-	if !strings.Contains(panel, " open") {
-		t.Fatalf("the refused panel is not open: %q", panel)
-	}
-	contains(t, r.Body, "Enter a name.", ">Typed</textarea>", `data-projects-view="cards"`)
-
-	r = c.Multipart("POST", "/p/VAQ/icon?return=/", "", url.Values{"icon": {"glyph:rocket"}}, "", "", nil)
-	if r.Status != 303 || r.Location != "/" {
-		t.Fatalf("icon: %d %q", r.Status, r.Location)
-	}
-	contains(t, c.Follow(r).Body, "Icon saved.", `data-glyph="rocket"`)
-
-	// Any other return address goes to settings as before.
-	for _, ret := range []string{"//evil.example", "https://evil.example/", "/p/OTH"} {
-		r = c.Post("/p/VAQ?return="+url.QueryEscape(ret), url.Values{"name": {"Vaquero"}, "description": {""}})
-		if r.Status != 303 || r.Location != "/p/VAQ/settings" {
-			t.Fatalf("return %q: %d %q", ret, r.Status, r.Location)
+	for _, view := range []struct{ query, item string }{{"cards", "data-project-card"}, {"list", "data-project-row"}} {
+		body := c.Get("/?view=" + view.query).Body
+		for key, name := range map[string]string{"VAQ": "Vaquero", "OTH": "Other"} {
+			item := regexp.MustCompile(`(?s)<li[^>]*` + view.item + `="` + key + `".*?</li>`).FindString(body)
+			gear := regexp.MustCompile(`<a [^>]*data-project-settings="` + key + `"[^>]*>`).FindString(item)
+			if gear == "" {
+				t.Fatalf("%s %s: no gear:\n%s", view.query, key, item)
+			}
+			contains(t, gear, `href="/p/`+key+`/settings"`, `aria-label="Settings for `+name+`"`)
 		}
+		lacks(t, body, "return=/", "data-project-details-form", "data-project-icon-form")
 	}
-}
+	set := c.Get("/p/VAQ/settings").Body
+	contains(t, set, `data-project-details-form`, `data-project-icon-form`, `action="/p/VAQ"`, `action="/p/VAQ/icon"`)
+	lacks(t, set, "return=/", `value="image"`)
 
-// Final review: the quick settings icon grid (about 40 glyphs a project)
-// loads when its part opens, from /p/{key}/icon/choices; a refused name
-// re-renders it inline in the open panel. A stored image the project has
-// switched away from is offered again.
-func TestQuickSettingsIconLoadsOnDemand(t *testing.T) {
-	e := webtest.New(t)
-	p := project(t, e)
-	c := e.Client()
-	home := c.Get("/").Body
-	contains(t, home, `data-quick-icon`, `hx-get="/p/VAQ/icon/choices"`, `hx-trigger="toggle once"`)
-	lacks(t, home, `value="glyph:rocket"`)
-	r := c.Get("/p/VAQ/icon/choices")
-	if r.Status != 200 || strings.Contains(r.Body, "<html") {
-		t.Fatalf("%d %.80q", r.Status, r.Body)
+	if r := c.Get("/p/VAQ/icon/choices"); r.Status != 404 {
+		t.Fatalf("icon choices: %d", r.Status)
 	}
-	contains(t, r.Body, `action="/p/VAQ/icon?return=/"`, `value="glyph:rocket"`, `value="monogram"`, `id="q-icon-VAQ"`)
-	lacks(t, r.Body, `value="image"`)
-	if r := c.Get("/p/vaq/icon/choices"); r.Status != 301 {
-		t.Fatalf("lower case: %d", r.Status)
+	r := c.Post("/p/VAQ?return=/", url.Values{"name": {"Vaquero"}, "description": {""}})
+	if r.Status != 303 || r.Location != "/p/VAQ/settings" {
+		t.Fatalf("details: %d %q", r.Status, r.Location)
+	}
+	r = c.Post("/p/VAQ?return=/", url.Values{"name": {" "}})
+	if r.Status != 422 || !strings.Contains(r.Body, "data-settings-nav") {
+		t.Fatalf("refused details: %d, not the settings page", r.Status)
+	}
+	r = c.Multipart("POST", "/p/VAQ/icon?return=/", "", url.Values{"icon": {"glyph:rocket"}}, "", "", nil)
+	if r.Status != 303 || r.Location != "/p/VAQ/settings" {
+		t.Fatalf("icon: %d %q", r.Status, r.Location)
 	}
 
 	// An uploaded image, then back to the monogram: the image is offered.
@@ -549,14 +527,7 @@ func TestQuickSettingsIconLoadsOnDemand(t *testing.T) {
 	if _, err := e.Deps.Core.SetProjectIcon(bg, e.Deps.Actor.ID, p.ID, "monogram", "", nil); err != nil {
 		t.Fatal(err)
 	}
-	contains(t, c.Get("/p/VAQ/icon/choices").Body, `value="image"`)
-
-	// A refused name shows the grid inline in the open panel.
-	r = c.Post("/p/VAQ?return=/", url.Values{"name": {""}})
-	if r.Status != 422 {
-		t.Fatal(r.Status)
-	}
-	contains(t, r.Body, `value="glyph:rocket"`, `value="image"`)
+	contains(t, c.Get("/p/VAQ/settings").Body, `value="image"`)
 }
 
 // VAQ-201: the workflow section says the gate is the owner's, as the

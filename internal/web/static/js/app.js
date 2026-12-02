@@ -313,14 +313,23 @@ window.vqDragging = false;
           dropSeq += 1;
           drops[dropSeq] = { item: ev.item, from: ev.from, index: ev.oldIndex };
           var board = document.getElementById("board");
+          var before = key(ev.item.previousElementSibling);
+          var after = key(ev.item.nextElementSibling);
+          // At the foot of a capped column the card would land past the
+          // cut and vanish; it takes the last place shown instead, just
+          // above the card that held it (VAQ-367).
+          if (ev.to.hasAttribute("data-capped") && !after && before) {
+            after = before;
+            before = "";
+          }
           window.htmx.ajax("POST", "/t/" + key(ev.item) + "/move", {
             target: "#board",
             swap: "outerHTML",
             headers: { "Vaquero-Drop": String(dropSeq) },
             values: {
               status: ev.to.dataset.status,
-              before: key(ev.item.previousElementSibling),
-              after: key(ev.item.nextElementSibling),
+              before: before,
+              after: after,
               filter: board ? board.dataset.filter : "",
             },
           });
@@ -667,12 +676,10 @@ window.vqDragging = false;
   }
 })();
 
-// A board refresh replaces #board: rails that were open stay open, so does
-// the milestones disclosure (below lg), and the columns keep their sideways
-// scroll.
+// A board refresh replaces #board: rails that were open stay open, and the
+// columns keep their sideways scroll.
 (function () {
   var openRails = null;
-  var openMilestones = false;
   var scroll = 0;
   document.body.addEventListener("htmx:beforeSwap", function (ev) {
     var target = ev.detail && ev.detail.target;
@@ -682,7 +689,6 @@ window.vqDragging = false;
     openRails = Array.prototype.map.call(target.querySelectorAll("details[data-rail][open]"), function (d) {
       return d.dataset.rail;
     });
-    openMilestones = !!target.querySelector("details[data-milestones][open]");
     var cols = target.querySelector("[data-board-scroll]");
     scroll = cols ? cols.scrollLeft : 0;
   });
@@ -697,10 +703,6 @@ window.vqDragging = false;
         d.open = true;
       }
     });
-    var ms = board.querySelector("details[data-milestones]");
-    if (ms && openMilestones) {
-      ms.open = true;
-    }
     var cols = board.querySelector("[data-board-scroll]");
     if (cols) {
       cols.scrollLeft = scroll;
@@ -1472,6 +1474,16 @@ document.addEventListener("change", function (ev) {
       // Storage refused (a private window): the groups just aren't remembered.
     }
   }
+  // A board column's link names its status's group in the address
+  // (#status-ID, VAQ-367): that group opens, and stays open across live
+  // refreshes until its header is clicked, whatever this browser remembers,
+  // and what it remembers is left as it was.
+  var named = "";
+  try {
+    named = decodeURIComponent(window.location.hash.slice(1));
+  } catch (e) {
+    named = "";
+  }
   function apply() {
     var el = list();
     if (!el) {
@@ -1480,7 +1492,9 @@ document.addEventListener("change", function (ev) {
     var state = load(el);
     el.querySelectorAll("details[data-list-group]").forEach(function (d) {
       var id = d.dataset.listGroup;
-      if (!d.hasAttribute("data-force-open") && Object.prototype.hasOwnProperty.call(state, id)) {
+      if (named && d.id === named) {
+        d.open = true;
+      } else if (!d.hasAttribute("data-force-open") && Object.prototype.hasOwnProperty.call(state, id)) {
         d.open = !!state[id];
       }
     });
@@ -1492,6 +1506,9 @@ document.addEventListener("change", function (ev) {
       return;
     }
     var d = s.parentElement;
+    if (named && d.id === named) {
+      named = ""; // the person takes it from here
+    }
     var state = load(el);
     state[d.dataset.listGroup] = !d.open; // the click is about to toggle it
     save(el, state);
@@ -1515,6 +1532,12 @@ document.addEventListener("change", function (ev) {
   // Applied straight after the swap, before the new groups' toggle events.
   document.body.addEventListener("htmx:afterSwap", apply);
   apply();
+  if (named) {
+    var target = document.getElementById(named);
+    if (target && target.matches("details[data-list-group]")) {
+      target.scrollIntoView({ block: "start" });
+    }
+  }
 })();
 
 // Rails below md: an open rail's cards overlay the columns (see the rail

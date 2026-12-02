@@ -22,14 +22,14 @@ Each form returns to its own page, and a refusal shows there with its message. A
 
 ## The projects page
 
-The projects page shows each active project as a card, or as a row in a list: switch with Cards and List at the top, and the page remembers your choice. Each shows the project's icon, name and key, the start of its description, and:
+The projects page shows each active project as a card, or as a row in a list: switch with Cards and List at the top, and the page remembers your choice. A row is two lines at any width: the icon, key, name and description, then the rest underneath; what doesn't fit is cut. Each shows the project's icon, name and key, the start of its description, and:
 
 - **Counts**: tickets ready to start (by the same rule as the board's ready cards, and with the [agent workflow](/help/agent-workflow) on, its readiness too), in review, and open (everything not done or cancelled).
 - **Milestone**: the open milestone due soonest (else the first open one), with how many of its tickets are done, or "No open milestone".
 - **Last change**: when anything in the project last changed.
 - **Links**: the projects it depends on, the projects that depend on it ("used by") and the ones it relates to, when it has any. See [Project links](#project-links).
 
-The "⋯" button opens quick settings in place: the project's name and description, and its icon. Saving brings you back to the projects page. "All settings →" opens the project's [settings](#project-settings); the quick forms are the General page's own. Archived projects are listed under Archived at the end.
+The gear in a card's or row's top right corner opens the project's [settings](#project-settings). Archived projects are listed under Archived at the end.
 
 ## Project icons
 
@@ -124,7 +124,7 @@ Links only describe how projects fit together: they don't hold up any work. To s
 
 ## Milestones
 
-A milestone is a named goal with a description and an optional due date. The board's side panel shows each open milestone's progress, and clicking one shows only its tickets. Close a milestone when it ships. Milestones are added and changed in project settings, or with `vaquero milestone` and [the API](/help/api).
+A milestone is a named goal with a description and an optional due date. The board's Milestone menu shows each open milestone's progress, and choosing one shows only its tickets. Close a milestone when it ships. Milestones are added and changed in project settings, or with `vaquero milestone` and [the API](/help/api).
 
 ## Moving a ticket to another project
 

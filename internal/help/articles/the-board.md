@@ -1,7 +1,7 @@
 ---
 title: The board
 section: using
-summary: Focus, the board's columns and rails, the ready mark, filter menus, dragging, live updates, the milestone panel and the list.
+summary: Focus, the board's columns and rails, the ready mark, filter menus and milestones, dragging, live updates and the list.
 order: 2
 ---
 ## Focus
@@ -22,7 +22,7 @@ A ticket in an unmerged [run](/help/runs) shows the run's name with its glyph on
 
 ## Columns and rails
 
-The board shows a project's tickets by status. Todo, in progress and in review statuses are full columns. Backlog and cancelled statuses are narrow rails at the edges: click one to open it. On a narrow screen an open rail lies over the columns instead of pushing them aside; close it with its close button, by clicking the rail again, or with esc. Done columns show the last seven days; the "older" link at the bottom opens the list view on done tickets, the older ones included.
+The board shows a project's tickets by status. Todo, in progress and in review statuses are full columns. Backlog and cancelled statuses are narrow rails at the edges: click one to open it. On a narrow screen an open rail lies over the columns instead of pushing them aside; close it with its close button, by clicking the rail again, or with esc. Each column's header counts its tickets; a done column's counts "N this week", since done columns show the last seven days. A column, or an open rail, shows at most 20 tickets: a longer one ends with "20 of 34 · See all in the list". A done column with older tickets ends with "See older in the list" (or the one link, when both apply). Either link opens [the list view](#the-list-view) with the board's filters at that status's section, unfolded. A done column shows the newest 20 of its week. A card dropped at the foot of a long column takes the last place shown; the card that was there moves past the cut, into the list.
 
 ## Ready tickets
 
@@ -30,7 +30,7 @@ A card marked **Ready**, with an accent edge, is a ticket someone could start no
 
 ## Filters
 
-The filter row under the project name narrows Focus, the board and the list. Mine (assigned to you) and Agents (assigned to agents) are chips. Priority, Milestone and Tags are menus: open one and pick a choice, or pick it again to clear it. The Tags menu lists every tag in the project and has a search box that narrows the list as you type. Each filter in force shows as a chip with a ×, which removes it. On the board you can also click a milestone in the side panel to show only its tickets, or "No milestone" for tickets without one. On a narrower screen the panel is a Milestones disclosure above the board, with the same links. Filters live in the address, so you can bookmark or share a filtered board. Clear filters puts everything back. A saved address whose tag no ticket in the project carries any more (the tag was renamed, merged or deleted) says "No tag bug in this project." instead of showing an empty board, with a link that clears just the tag filter.
+The filter row under the project name narrows Focus, the board and the list. Mine (assigned to you) and Agents (assigned to agents) are chips. Priority, Milestone and Tags are menus: open one and pick a choice, or pick it again to clear it. The Tags menu lists every tag in the project and has a search box that narrows the list as you type. Each filter in force shows as a chip with a ×, which removes it. The Milestone menu lists each open milestone with its due date, how far along it is ("3 of 8 done") and a bar, then "No milestone · 5 open" (on Focus and the list, plain "No milestone"); pick one to show only its tickets, and the menu's button names it, "Milestone: Beta". The board then opens with one line above its columns naming the milestone, its due date and progress, with a × that clears the milestone filter alone; filtered to "No milestone", the line counts the open tickets without one. Filters live in the address, so you can bookmark or share a filtered board. Clear filters puts everything back. A saved address whose tag no ticket in the project carries any more (the tag was renamed, merged or deleted) says "No tag bug in this project." instead of showing an empty board, with a link that clears just the tag filter.
 
 ## Moving cards
 
@@ -42,7 +42,7 @@ Focus, the board, the list view, [Live](/help/live) and the Activity page's firs
 
 ## The list view
 
-List shows every status, done and cancelled included, with every ticket that matches the filters. Use it to find older work. Each status is a section you can fold by clicking its name; this browser remembers which are open, for each project. Done and cancelled statuses start folded, and show 50 tickets at a time: "Show 50 more" adds the next 50, and the list keeps showing them when it updates itself. Besides the board's filters it has a Status menu (Backlog, Todo, In progress, In review, Done, Cancelled), which shows only the statuses in that category, unfolded; `?category=done` in the address does the same, and `?status=ID` (a status's id, which the ticket page's "All in Todo →" link uses) shows that one status unfolded, with a "Status: Todo" chip that clears it; an id that isn't the project's shows nothing, and a category it doesn't know shows every status. The board and Focus have no category or status filter, since their columns already are the categories, and ignore them in the address.
+List shows every status, done and cancelled included, with every ticket that matches the filters. Use it to find older work. Each status is a section you can fold by clicking its name; this browser remembers which are open, for each project. A board column's link (`#status-ID` in the address) unfolds its section and scrolls to it, without changing what this browser remembers. Done and cancelled statuses start folded, and show 50 tickets at a time: "Show 50 more" adds the next 50, and the list keeps showing them when it updates itself. Besides the board's filters it has a Status menu (Backlog, Todo, In progress, In review, Done, Cancelled), which shows only the statuses in that category, unfolded; `?category=done` in the address does the same, and `?status=ID` (a status's id, which the ticket page's "All in Todo →" link uses) shows that one status unfolded, with a "Status: Todo" chip that clears it; an id that isn't the project's shows nothing, and a category it doesn't know shows every status. The board and Focus have no category or status filter, since their columns already are the categories, and ignore them in the address.
 
 ## Grouping and sorting the list
 

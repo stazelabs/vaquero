@@ -30,11 +30,11 @@ After Decide, On hold lists every answer you held, the oldest first, in projects
 
 - **Review** lists every ticket in an in-review status of a project with the [agent workflow](/help/agent-workflow) on, the longest waiting first, with who moved it there. A project with the workflow off isn't listed.
 - **Check** lists the claims that lapsed in the last 24 hours on tickets that aren't done or cancelled: the ticket is already back in the queue, so there is nothing to do but look. Dismiss hides one in this browser only.
-- **Rulings agents made** lists the rulings agents recorded in the last 7 days, each folded to its question and the call. Open one to see its card, where Overrule offers the options again; choosing one replaces the agent's call with yours.
+- **Rulings agents made** lists the rulings agents recorded in the last 7 days, each folded to two lines: its question, then the project, the call, the agent and when. Open one to see its card, where Overrule offers the options again; choosing one replaces the agent's call with yours.
 
 ## Answered today
 
-At the foot, Answered today (with its count) opens what you answered since midnight UTC, each with "Answered directly by you" or, when an agent relayed it, "Relayed by" the agent with your words.
+Below Check and above the rulings, Answered today (with its count) opens what you answered since midnight UTC, each with "Answered directly by you" or, when an agent relayed it, "Relayed by" the agent with your words.
 
 ## Filters and keys
 

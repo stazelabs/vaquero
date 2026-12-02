@@ -117,8 +117,9 @@ templ BoardPage(v BoardView) {
 	}
 }
 
-// BoardSection is the board's swappable part: rails, columns and the
-// milestone panel (beside the board from lg, a disclosure above it below). data-filter carries the filter for drops and refreshes.
+// BoardSection is the board's swappable part: the milestone strip when
+// the board is filtered to one (VAQ-372), then rails and columns.
+// data-filter carries the filter for drops and refreshes.
 templ BoardSection(b board.Board) {
 	<div
 		id="board"
@@ -129,7 +130,7 @@ templ BoardSection(b board.Board) {
 		data-live
 		class="mt-6"
 	>
-		@milestoneDisclosure(b)
+		@milestoneStrip(b)
 		<div data-board-row class="flex items-start gap-3">
 			for _, r := range railsIn(b, "backlog") {
 				@rail(b, r)
@@ -142,23 +143,24 @@ templ BoardSection(b board.Board) {
 			for _, r := range railsIn(b, "cancelled") {
 				@rail(b, r)
 			}
-			@milestonePanel(b)
 		</div>
 	</div>
 }
 
 // rail is a backlog or cancelled status at the board's edge, a closed
-// strip until opened. From md it opens in place; below md the strip stays
+// strip until opened. The strip is a fixed w-10 with its label turned
+// vertical inside it and centred (VAQ-366), so its width never rests on
+// how a browser sizes a sideways summary. From md it opens in place; below md the strip stays
 // and its cards overlay the columns (railPanelClass), with a close control
 // and Escape to close (app.js).
 templ rail(b board.Board, c board.Column) {
-	<details data-rail={ c.Status.ID } class="group relative shrink-0 rounded-md bg-paper-alt md:open:w-64">
-		<summary class="cursor-pointer list-none px-2 py-3 text-xs font-semibold uppercase tracking-wider text-muted [writing-mode:vertical-rl] md:group-open:[writing-mode:horizontal-tb] hover:text-accent group-open:max-md:text-accent">
-			<span class="inline-flex items-center gap-1.5">
+	<details data-rail={ c.Status.ID } class="group relative w-10 shrink-0 rounded-md bg-paper-alt md:open:w-64">
+		<summary class="flex cursor-pointer list-none justify-center py-2 text-xs font-semibold uppercase tracking-wider text-muted hover:text-accent group-open:max-md:text-accent md:group-open:block md:group-open:px-2 md:group-open:py-3 [&::-webkit-details-marker]:hidden">
+			<span data-rail-label class="inline-flex items-center gap-1.5 [writing-mode:vertical-rl] md:group-open:[writing-mode:horizontal-tb]">
 				<span class={ categoryTint(c.Status.Category) }>
 					@Icon(CategoryIcon(c.Status.Category))
 				</span>
-				{ c.Status.Name } · { itoa(int64(len(c.Cards))) }
+				{ c.Status.Name } · { itoa(int64(c.Total)) }
 			</span>
 		</summary>
 		<div data-rail-panel={ c.Status.ID } class={ railPanelClass(c.Status.Category) }>
@@ -167,13 +169,14 @@ templ rail(b board.Board, c board.Column) {
 					<span class={ categoryTint(c.Status.Category) }>
 						@Icon(CategoryIcon(c.Status.Category))
 					</span>
-					{ c.Status.Name } · { itoa(int64(len(c.Cards))) }
+					{ c.Status.Name } · { itoa(int64(c.Total)) }
 				</span>
 				<button type="button" data-rail-close aria-label={ "Close " + c.Status.Name } class="rounded-md p-1 text-muted hover:bg-paper hover:text-accent">
 					@Icon("close")
 				</button>
 			</div>
 			@cards(b, c)
+			@columnMore(b, c)
 		</div>
 	</details>
 }
@@ -187,23 +190,40 @@ templ column(b board.Board, c board.Column) {
 				</span>
 				{ c.Status.Name }
 			</span>
-			<span>
+			<span data-column-count>
 				if c.Status.Category == "done" {
-					this week
+					{ itoa(int64(c.Total)) } this week
 				} else {
-					{ itoa(int64(len(c.Cards))) }
+					{ itoa(int64(c.Total)) }
 				}
 			</span>
 		</h2>
 		@cards(b, c)
-		if c.Older > 0 {
-			<a href={ templ.SafeURL(olderHref(b, c)) } class="mt-1 block text-center text-xs text-muted hover:text-accent">{ itoa(int64(c.Older)) } older</a>
-		}
+		@columnMore(b, c)
 	</section>
 }
 
+// columnMore is the link under a column or an opened rail to its section of
+// the list (VAQ-367): "20 of 34 · See all in the list" when the column is
+// capped, else, for a done column with older cards, "See older in the
+// list".
+templ columnMore(b board.Board, c board.Column) {
+	if c.Capped() {
+		<p data-column-more class="mt-1 px-1 text-center text-xs text-muted">
+			{ itoa(int64(len(c.Cards))) } of { itoa(int64(c.Total)) } ·
+			<a href={ templ.SafeURL(listSectionHref(b, c)) } class="hover:text-accent">See all in the list</a>
+		</p>
+	} else if c.Older > 0 {
+		<p data-column-more class="mt-1 px-1 text-center text-xs text-muted">
+			<a href={ templ.SafeURL(listSectionHref(b, c)) } class="hover:text-accent">See older in the list</a>
+		</p>
+	}
+}
+
+// cards is a column's card list; a capped one is marked data-capped, so a
+// drop at its foot takes the last place shown (app.js, VAQ-367).
 templ cards(b board.Board, c board.Column) {
-	<ol data-board-column data-status={ c.Status.ID } class="min-h-12 space-y-1.5">
+	<ol data-board-column data-status={ c.Status.ID } data-capped?={ c.Capped() } class="min-h-12 space-y-1.5">
 		for _, k := range c.Cards {
 			@card(k)
 		}
@@ -411,67 +431,37 @@ templ rowLinkWith(k board.Card, reason string, full, claim, status bool) {
 		</a>
 }
 
-templ milestonePanel(b board.Board) {
-	<aside class="w-48 shrink-0 space-y-4 border-l border-line pl-3 text-xs max-lg:hidden" aria-label="Milestones">
-		<h2 class={ h2IconClass }>
+// milestoneStrip is one line above the columns while the board is
+// filtered to a milestone (VAQ-372): its name, due day and "3 of 8 done",
+// its bar, and a clear link removing only that filter; for No milestone,
+// "No milestone · N open". A milestone the project lacks draws nothing
+// (the filter row's chip says "Unknown").
+templ milestoneStrip(b board.Board) {
+	if b.Filter.Milestone == "none" {
+		<div data-milestone-strip class={ milestoneStripClass }>
 			@Icon("milestone")
-			Milestones
-		</h2>
-		@milestoneLinks(b)
-	</aside>
-}
-
-// milestoneDisclosure is the milestone panel below lg: a closed
-// disclosure above the board, naming the milestone the board is filtered
-// to. app.js keeps it open across board refreshes.
-templ milestoneDisclosure(b board.Board) {
-	<details data-milestones class="group mb-3 rounded-md border border-line text-xs lg:hidden">
-		<summary class="flex cursor-pointer list-none items-center gap-1.5 px-3 py-2 font-semibold uppercase tracking-wider text-muted hover:text-accent">
-			@Icon("milestone")
-			Milestones
-			if name := milestoneFilterName(b); name != "" {
-				<span class="truncate font-normal normal-case tracking-normal text-ink">· { name }</span>
-			}
-			<span class="ml-auto transition-transform group-open:rotate-180">
-				@Icon("expand")
-			</span>
-		</summary>
-		<div class="space-y-4 border-t border-line px-3 py-3">
-			@milestoneLinks(b)
+			<span class="min-w-0 truncate"><span class="font-medium text-ink">No milestone</span> · { itoa(b.NoMilestone) } open</span>
+			@milestoneClear(b)
 		</div>
-	</details>
+	} else if m, ok := filteredMilestone(b); ok {
+		<div data-milestone-strip class={ milestoneStripClass }>
+			@Icon("milestone")
+			<span class="min-w-0 truncate">
+				<span class="font-medium text-ink">{ m.Name }</span>
+				if m.Due != "" {
+					· { m.Due }
+				}
+				· { itoa(m.Done) } of { itoa(m.Total) } done
+			</span>
+			<progress value={ itoa(m.Done) } max={ itoa(maxOne(m.Total)) } class="progress-vq block h-1.5 w-24 shrink-0 max-sm:w-12">{ itoa(m.Done) } of { itoa(m.Total) }</progress>
+			@milestoneClear(b)
+		</div>
+	}
 }
 
-// milestoneLinks are the milestone filter links, shared by the panel and
-// the disclosure.
-templ milestoneLinks(b board.Board) {
-	if len(b.Milestones) == 0 {
-		<p class="text-muted">No open milestones.</p>
-	}
-	for _, m := range b.Milestones {
-		<a
-			href={ templ.SafeURL(milestoneHref(b, m.ID)) }
-			class="block hover:text-accent"
-			if b.Filter.Milestone == m.ID {
-				aria-current="true"
-			}
-		>
-			<span class="font-medium text-ink">{ m.Name }</span>
-			if m.Due != "" {
-				<span class="text-muted">· { m.Due }</span>
-			}
-			<progress value={ itoa(m.Done) } max={ itoa(maxOne(m.Total)) } class="progress-vq mt-1 block h-1.5 w-full">{ itoa(m.Done) } of { itoa(m.Total) }</progress>
-			<span class="text-muted">{ itoa(m.Done) } of { itoa(m.Total) } done</span>
-		</a>
-	}
-	<a
-		href={ templ.SafeURL(milestoneHref(b, "none")) }
-		class="block text-muted hover:text-accent"
-		if b.Filter.Milestone == "none" {
-			aria-current="true"
-		}
-	>
-		No milestone · { itoa(b.NoMilestone) } open
+templ milestoneClear(b board.Board) {
+	<a href={ templ.SafeURL(FilterHref("/p/"+b.Project.Key+"/board", b.Filter.With("milestone", ""))) } aria-label="Clear the milestone filter" title="Clear the milestone filter" class="ml-auto shrink-0 rounded-sm p-0.5 hover:bg-paper-alt hover:text-accent">
+		@IconClass("close", "h-3.5 w-3.5")
 	</a>
 }
 
@@ -527,6 +517,9 @@ templ listSection(v ListView) {
 			for _, g := range v.Groups {
 				if len(g.Group.Cards) > 0 {
 					<details
+						if a := listGroupAnchor(v, g); a != "" {
+							id={ a }
+						}
 						data-list-group={ g.Group.ID }
 						data-paged?={ g.Paged }
 						data-force-open?={ g.Forced }

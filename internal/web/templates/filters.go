@@ -14,11 +14,16 @@ import (
 // Status menu with Categories, the list's), then a removable chip per
 // active filter.
 type FilterBar struct {
-	Base       string // the page's address, without a query
-	Filter     board.Filter
-	Tags       []string     // every tag in the project, sorted
-	Milestones []MenuOption // the open milestones
-	Categories bool
+	Base   string // the page's address, without a query
+	Filter board.Filter
+	Tags   []string // every tag in the project, sorted
+	// Milestones are the Milestone menu's: the open ones, and the filter's
+	// even when closed, each with its due day and progress (VAQ-372).
+	// NoMilestone counts the open tickets without one, for "No milestone ·
+	// N open"; -1 where the page didn't read it (Focus, the list).
+	Milestones  []board.MilestoneProgress
+	NoMilestone int64
+	Categories  bool
 	// AssigneeName names the assignee filter's actor (it is set only from
 	// an address); "" shows the filter as "Assignee".
 	AssigneeName string
@@ -58,10 +63,15 @@ type ProjectChoice struct{ ID, Key string }
 // MenuOption is one choice in a filter menu: the filter value and its words.
 type MenuOption struct{ Value, Label string }
 
-// MenuItem is one link in a filter menu.
+// MenuItem is one link in a filter menu. Meta is a muted second line and
+// Bar a thin progress bar of Done of Total under it: the Milestone menu's
+// items (VAQ-372).
 type MenuItem struct {
 	Label, Href string
 	On          bool
+	Meta        string
+	Bar         bool
+	Done, Total int64
 }
 
 // Href is the page's address with f: the view's always with a query.
@@ -131,12 +141,57 @@ func (b FilterBar) priorityItems() []MenuItem {
 	return append(out, b.item(PriorityLabel(0), "priority", "0", b.Filter.Priority == 0))
 }
 
+// milestoneItems are the Milestone menu's: each milestone with its due
+// day, "3 of 8 done" and a bar, then "No milestone · N open".
 func (b FilterBar) milestoneItems() []MenuItem {
 	var out []MenuItem
 	for _, m := range b.Milestones {
-		out = append(out, b.item(m.Label, "milestone", m.Value, b.Filter.Milestone == m.Value))
+		i := b.item(m.Name, "milestone", m.ID, b.Filter.Milestone == m.ID)
+		i.Meta = milestoneMeta(m)
+		i.Bar, i.Done, i.Total = true, m.Done, m.Total
+		out = append(out, i)
 	}
-	return append(out, b.item("No milestone", "milestone", "none", b.Filter.Milestone == "none"))
+	none := "No milestone"
+	if b.NoMilestone >= 0 {
+		none += " · " + strconv.FormatInt(b.NoMilestone, 10) + " open"
+	}
+	return append(out, b.item(none, "milestone", "none", b.Filter.Milestone == "none"))
+}
+
+// milestoneMeta is a milestone's due day, if it has one, and its progress:
+// "Dec 15, 2026 · 3 of 8 done".
+func milestoneMeta(m board.MilestoneProgress) string {
+	done := strconv.FormatInt(m.Done, 10) + " of " + strconv.FormatInt(m.Total, 10) + " done"
+	if m.Due == "" {
+		return done
+	}
+	return m.Due + " · " + done
+}
+
+// milestoneName names the milestone filter: "No milestone", the
+// milestone's name, "Unknown" for an id the menu lacks, or "" unfiltered.
+func (b FilterBar) milestoneName() string {
+	switch b.Filter.Milestone {
+	case "":
+		return ""
+	case "none":
+		return "No milestone"
+	}
+	for _, m := range b.Milestones {
+		if m.ID == b.Filter.Milestone {
+			return m.Name
+		}
+	}
+	return "Unknown"
+}
+
+// milestoneLabel is the Milestone menu's button: "Milestone", or
+// "Milestone: Beta" when one is chosen, as Group and Sort name theirs.
+func (b FilterBar) milestoneLabel() string {
+	if n := b.milestoneName(); n != "" {
+		return "Milestone: " + n
+	}
+	return "Milestone"
 }
 
 // tagItems lists the project's tags, keeping the active one even when no
@@ -175,16 +230,7 @@ func (b FilterBar) active() []Chip {
 		add("Priority: "+PriorityLabel(f.Priority), "priority")
 	}
 	if f.Milestone != "" {
-		name := "No milestone"
-		if f.Milestone != "none" {
-			name = "Unknown"
-			for _, m := range b.Milestones {
-				if m.Value == f.Milestone {
-					name = m.Label
-				}
-			}
-		}
-		add("Milestone: "+name, "milestone")
+		add("Milestone: "+b.milestoneName(), "milestone")
 	}
 	if f.Tag != "" {
 		label := f.Tag

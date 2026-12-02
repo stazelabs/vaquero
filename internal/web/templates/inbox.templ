@@ -84,26 +84,6 @@ templ InboxSection(v InboxView) {
 				</ul>
 			</section>
 		}
-		if len(v.Rulings) > 0 {
-			<section data-inbox-group="rulings" data-count={ countText(len(v.Rulings)) } aria-labelledby="inbox-rulings">
-				@groupHead("inbox-rulings", "Rulings agents made", len(v.Rulings))
-				<ul class="mt-2 border-t border-line">
-					for _, r := range v.Rulings {
-						<li class="border-b border-line">
-							<details data-ruling={ r.Card.ID } data-keep={ "ruling-" + r.Card.ID }>
-								<summary class="flex h-row min-w-0 cursor-pointer items-center gap-2 px-1.5 text-sm hover:bg-paper-alt">
-									<span class={ rowTitle }>{ r.Question }</span>
-									<span class={ rowMeta }><span class="truncate">{ r.Ruled }</span></span>
-								</summary>
-								<div class="pb-3">
-									@DecisionCard(r.Card)
-								</div>
-							</details>
-						</li>
-					}
-				</ul>
-			</section>
-		}
 		if len(v.Answered) > 0 {
 			<section data-inbox-group="answered" aria-label="Answered today">
 				<details data-keep="answered">
@@ -117,6 +97,26 @@ templ InboxSection(v InboxView) {
 						}
 					</ul>
 				</details>
+			</section>
+		}
+		if len(v.Rulings) > 0 {
+			<section data-inbox-group="rulings" data-count={ countText(len(v.Rulings)) } aria-labelledby="inbox-rulings">
+				@groupHead("inbox-rulings", "Rulings agents made", len(v.Rulings))
+				<ul class="mt-2 border-t border-line">
+					for _, r := range v.Rulings {
+						<li class="border-b border-line">
+							<details data-ruling={ r.Card.ID } data-keep={ "ruling-" + r.Card.ID }>
+								<summary class="block min-w-0 cursor-pointer px-1.5 py-1.5 text-sm hover:bg-paper-alt">
+									<span data-ruling-question class="block min-w-0 truncate text-ink">{ r.Question }</span>
+									<span data-ruling-meta class="block min-w-0 truncate text-xs text-muted">{ r.ProjectKey } · { r.Ruled } · { r.Agent } · { r.Ago }</span>
+								</summary>
+								<div class="pb-3">
+									@DecisionCard(r.Card)
+								</div>
+							</details>
+						</li>
+					}
+				</ul>
 			</section>
 		}
 	</div>

@@ -1,6 +1,8 @@
 // Package board builds the board and list views of a project: its tickets
 // grouped into status columns, narrowed by a Filter, with each card's
-// readiness and the milestone panel's progress.
+// readiness and the milestones' progress (the Milestone menu and the
+// strip naming the milestone the board is filtered to). A board column
+// shows at most ColumnCap cards (VAQ-367).
 //
 // It also builds the other read models the pages draw: LoadFocus
 // (focus.go: Next, Waiting with its reason, In flight by run then by
@@ -34,6 +36,7 @@ import (
 	"context"
 	"database/sql"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/stazelabs/vaquero/internal/core"
@@ -44,6 +47,10 @@ import (
 
 // DoneWindow is how far back the board's done columns reach.
 const DoneWindow = 7 * 24 * time.Hour
+
+// ColumnCap is how many cards a board column, or an opened rail, shows
+// (VAQ-367); the rest are in the list, which the column links to.
+const ColumnCap = 20
 
 // Card is one ticket on the board or in the list.
 type Card struct {
@@ -90,14 +97,22 @@ type Card struct {
 // waived (Done) of how many (Total), removed ones left out.
 type CriteriaCount struct{ Done, Total int64 }
 
-// Column is one status and its cards, top to bottom.
+// Column is one status and its cards, top to bottom. On the board Cards
+// holds at most ColumnCap of the Total matching cards (a done column's
+// Total counts only those within DoneWindow); in the list Total is unset.
 type Column struct {
 	Status gen.Status
 	Cards  []Card
+	Total  int // the board: matching cards before the cap
 	Older  int // done columns on the board: cards hidden as older than DoneWindow
 }
 
-// MilestoneProgress is one open milestone in the panel.
+// Capped reports whether the board shows fewer of the column's cards
+// than match.
+func (c Column) Capped() bool { return c.Total > len(c.Cards) }
+
+// MilestoneProgress is a milestone and how far along it is: one item of
+// the Milestone menu, and the board's strip when it is filtered to it.
 type MilestoneProgress struct {
 	ID, Name, Due string
 	Done, Total   int64
@@ -107,10 +122,10 @@ type MilestoneProgress struct {
 type Board struct {
 	Project     gen.Project
 	Filter      Filter
-	Active      []Column // todo, in progress, in review and done statuses, in order
-	Rails       []Column // backlog and cancelled statuses, in order
-	Milestones  []MilestoneProgress
-	NoMilestone int64 // open tickets without a milestone
+	Active      []Column            // todo, in progress, in review and done statuses, in order
+	Rails       []Column            // backlog and cancelled statuses, in order
+	Milestones  []MilestoneProgress // the open ones, and the filter's even when closed
+	NoMilestone int64               // open tickets without a milestone
 	// Tags is every tag on the project's tickets, sorted, whatever the
 	// filter: the filter bar's tag menu.
 	Tags []string
@@ -126,6 +141,9 @@ func Load(ctx context.Context, q *gen.Queries, files readiness.Files, p gen.Proj
 	cols, tags, err := columns(ctx, q, files, p, owner, f, now)
 	if err != nil {
 		return Board{}, err
+	}
+	for i := range cols {
+		capColumn(&cols[i])
 	}
 	if err := criteriaCounts(ctx, q, cols); err != nil {
 		return Board{}, err
@@ -143,7 +161,7 @@ func Load(ctx context.Context, q *gen.Queries, files readiness.Files, p gen.Proj
 		return b, err
 	}
 	for _, m := range progress {
-		if m.ClosedAt.Valid {
+		if m.ClosedAt.Valid && m.ID != f.Milestone {
 			continue
 		}
 		mp := MilestoneProgress{ID: m.ID, Name: m.Name, Done: m.Done, Total: m.Total}
@@ -280,6 +298,36 @@ func columns(ctx context.Context, q *gen.Queries, files readiness.Files, p gen.P
 		}
 	}
 	return cols, names, nil
+}
+
+// capColumn keeps at most ColumnCap of c's cards, counting them all in
+// Total. A column keeps its top ones; a done column keeps its newest (by
+// status change), still in board order, since a ticket that turns done
+// goes to the column's end.
+func capColumn(c *Column) {
+	c.Total = len(c.Cards)
+	if c.Total <= ColumnCap {
+		return
+	}
+	if c.Status.Category != "done" {
+		c.Cards = c.Cards[:ColumnCap]
+		return
+	}
+	order := make([]int, len(c.Cards))
+	for i := range order {
+		order[i] = i
+	}
+	// Stamps are fixed-width UTC (timefmt.Layout), so they sort as strings.
+	slices.SortStableFunc(order, func(a, b int) int {
+		return strings.Compare(c.Cards[b].StatusChangedAt, c.Cards[a].StatusChangedAt)
+	})
+	keep := order[:ColumnCap]
+	slices.Sort(keep)
+	cards := make([]Card, 0, ColumnCap)
+	for _, i := range keep {
+		cards = append(cards, c.Cards[i])
+	}
+	c.Cards = cards
 }
 
 // criteriaCounts gives every card in cols its criteria count, in one

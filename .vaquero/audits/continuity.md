@@ -67,7 +67,7 @@ Read each surface's template and its handler. The peer groups, confirmed in `int
 |---|---|
 | Project views (`projectHeader` tabs) | Focus (`/p/{key}/`), Board (`/p/{key}/board`), List (`/p/{key}/list`): the filter bar, chips and menus, the help link beside the title (`helpLink`), the live parts (`data-live`), empty and no-tag notices, card markup (`cardItem`) |
 | Top-level pages (`Shell`) | Projects (`/`), Activity (`/activity`), Search (`/search`), Help (`/help`, `/help/{slug}`), Profile (`/profile`), Licences (`/about/licenses`) |
-| Forms | New project (`/projects/new`), ticket new and edit (`/p/{key}/new`, `/t/{ticket}/edit`), the profile form, the quick settings on the projects page: field components, labels, error display, the action button's wording and place |
+| Forms | New project (`/projects/new`), ticket new and edit (`/p/{key}/new`, `/t/{ticket}/edit`), the profile form, the project's General settings (name, description, icon): field components, labels, error display, the action button's wording and place |
 | Project settings sections (`/p/{key}/settings`) | Name and description, statuses, milestones, tags, icon, project links, agent workflow, repository, key change, archive, delete: section headings, add forms, row actions, confirmations |
 | Ticket page sections (`/t/{ticket}`) | Description, sub-tickets, links, references, attachments, plan, readiness, comments, history: section headings (`h2Class` with glyph), empty states, row delete actions and their confirmations |
 | Admin pages (`AdminShell`) | Home (`/admin`), Backups (`/admin/backups`), API tokens (`/admin/tokens`), MCP activity (`/admin/mcp`) |

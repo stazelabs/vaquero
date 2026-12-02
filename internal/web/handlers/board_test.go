@@ -65,7 +65,11 @@ func TestFilterChipsInURL(t *testing.T) {
 	}
 }
 
-func TestMilestonePanel(t *testing.T) {
+// The Milestone menu's items carry each milestone's due day, "2 of 3
+// done" and a bar, "No milestone · N open" last; chosen, its button names
+// it and a strip above the columns does too, with a clear that keeps the
+// other filters (VAQ-372). The board has no milestone panel.
+func TestMilestoneMenuAndStrip(t *testing.T) {
 	e := webtest.New(t)
 	p := project(t, e)
 	m, err := e.Deps.Core.CreateMilestone(bg, e.Deps.Actor.ID, p.ID, core.MilestoneInput{Name: "Beta", DueOn: "2026-12-15"})
@@ -73,13 +77,49 @@ func TestMilestonePanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := statusID(t, e, "Done")
-	ticket(t, e, p, core.TicketInput{Title: "a", MilestoneID: m.ID, StatusID: done})
+	ticket(t, e, p, core.TicketInput{Title: "a", MilestoneID: m.ID, StatusID: done, Tags: []string{"ui"}})
 	ticket(t, e, p, core.TicketInput{Title: "b", MilestoneID: m.ID, StatusID: done})
 	ticket(t, e, p, core.TicketInput{Title: "c", MilestoneID: m.ID})
 	ticket(t, e, p, core.TicketInput{Title: "loose"})
-	page := e.Client().Get("/p/VAQ/board").Body
-	contains(t, page, "Beta", "Dec 15, 2026", "2 of 3 done", `<progress`, `href="/p/VAQ/board?milestone=`+m.ID+`"`,
-		"No milestone", "1 open", `href="/p/VAQ/board?milestone=none"`)
+	c := e.Client()
+	page := c.Get("/p/VAQ/board").Body
+	menu := between(t, page, `<details data-menu="milestone"`, "</details>")
+	lacks(t, between(t, page, `<details data-menu="milestone"`, "</summary>"), "Milestone:")
+	contains(t, menu, `<li data-menu-item="Beta">`, "Dec 15, 2026 · 2 of 3 done", `<progress value="2" max="3"`,
+		`href="/p/VAQ/board?milestone=`+m.ID+`"`, `<li data-menu-item="No milestone · 1 open">`, `href="/p/VAQ/board?milestone=none"`)
+	if strings.Index(menu, "Beta") > strings.Index(menu, "No milestone") {
+		t.Error("No milestone isn't last")
+	}
+	lacks(t, page, `aria-label="Milestones"`, "data-milestones", "data-milestone-strip")
+
+	page = c.Get("/p/VAQ/board?tag=ui&milestone=" + m.ID).Body
+	contains(t, between(t, page, `<details data-menu="milestone"`, "</summary>"), "Milestone: Beta")
+	strip := between(t, page, "<div data-milestone-strip", "</div>")
+	contains(t, strip, `<span class="font-medium text-ink">Beta</span>`, "· Dec 15, 2026", "· 2 of 3 done", `<progress value="2" max="3"`,
+		`href="/p/VAQ/board?tag=ui" aria-label="Clear the milestone filter"`)
+	page = c.Get("/p/VAQ/board?milestone=none").Body
+	contains(t, between(t, page, `<details data-menu="milestone"`, "</summary>"), "Milestone: No milestone")
+	contains(t, between(t, page, "<div data-milestone-strip", "</div>"), "No milestone</span> · 1 open", `href="/p/VAQ/board" aria-label="Clear the milestone filter"`)
+
+	// The list shares the menu, without the board's count.
+	list := c.Get("/p/VAQ/list?milestone=" + m.ID).Body
+	menu = between(t, list, `<details data-menu="milestone"`, "</details>")
+	contains(t, menu, "Milestone: Beta", "Dec 15, 2026 · 2 of 3 done", `<li data-menu-item="No milestone">`)
+	lacks(t, list, "data-milestone-strip")
+}
+
+// between is the part of s from the first start to the next end after it.
+func between(t *testing.T, s, start, end string) string {
+	t.Helper()
+	i := strings.Index(s, start)
+	if i < 0 {
+		t.Fatalf("no %s", start)
+	}
+	j := strings.Index(s[i:], end)
+	if j < 0 {
+		t.Fatalf("no %s after %s", end, start)
+	}
+	return s[i : i+j]
 }
 
 func TestMoveEndpoint(t *testing.T) {
@@ -144,7 +184,7 @@ func TestListViewShowsEverything(t *testing.T) {
 	e.Deps.Core.Now = now
 	c := e.Client()
 	boardPage := c.Get("/p/VAQ/board").Body
-	contains(t, boardPage, "1 older", `href="/p/VAQ/list"`)
+	contains(t, boardPage, "See older in the list", `href="/p/VAQ/list#status-`+statusID(t, e, "Done")+`"`)
 	lacks(t, boardPage, "long done")
 	list := c.Get("/p/VAQ/list").Body
 	contains(t, list, "in backlog", "cancelled one", "long done", `href="/p/VAQ"`)
@@ -153,8 +193,9 @@ func TestListViewShowsEverything(t *testing.T) {
 	contains(t, c.Get("/p/VAQ/list?tag=nothing").Body, "No tag nothing in this project.")
 }
 
-// "N older" leads to the list's done tickets, and the list has a chip per
-// status category (VAQ-39).
+// "See older in the list" leads to the list's done section, keeping the
+// board's filter (VAQ-367), and the list has a chip per status category
+// (VAQ-39).
 func TestOlderLinksToDoneList(t *testing.T) {
 	e := webtest.New(t)
 	p := project(t, e)
@@ -164,7 +205,7 @@ func TestOlderLinksToDoneList(t *testing.T) {
 	ticket(t, e, p, core.TicketInput{Title: "long done", StatusID: statusID(t, e, "Done"), Tags: []string{"ui"}})
 	e.Deps.Core.Now = now
 	c := e.Client()
-	contains(t, c.Get("/p/VAQ/board?tag=ui").Body, "1 older", `href="/p/VAQ/list?category=done&amp;tag=ui"`)
+	contains(t, c.Get("/p/VAQ/board?tag=ui").Body, "See older in the list", `href="/p/VAQ/list?tag=ui#status-`+statusID(t, e, "Done")+`"`)
 	list := c.Get("/p/VAQ/list?category=done").Body
 	contains(t, list, "long done", `href="/p/VAQ/list"`, "Clear filters")
 	lacks(t, list, "in backlog")

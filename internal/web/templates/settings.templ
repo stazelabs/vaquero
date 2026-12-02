@@ -79,72 +79,40 @@ templ SettingsLayout(label string, items []SettingsItem, current string) {
 	</div>
 }
 
-// ProjectDetailsProps are the name and description form's values. Return
-// "/" posts back to the projects page (quick settings); Compact is the
-// panel's form, with ids per project and a link to all settings.
+// ProjectDetailsProps are the name and description form's values.
 type ProjectDetailsProps struct {
 	Key, Name, Description string
 	Errors                 map[string]string
-	Return                 string
-	Compact                bool
-}
-
-func (p ProjectDetailsProps) action() string {
-	if p.Return == "/" {
-		return "/p/" + p.Key + "?return=/"
-	}
-	return "/p/" + p.Key
-}
-
-// id is a field's id: per project in the panel, where every project's form
-// is on one page.
-func (p ProjectDetailsProps) id(settings, quick string) string {
-	if p.Compact {
-		return quick + p.Key
-	}
-	return settings
 }
 
 // ProjectDetailsForm is a project's name and description, on the general
-// settings page and in quick settings.
+// settings page.
 templ ProjectDetailsForm(p ProjectDetailsProps) {
-	<form method="post" action={ templ.SafeURL(p.action()) } data-project-details-form class="max-w-lg space-y-3">
-		@TextInput(InputProps{Name: "name", ID: p.id("f-name", "q-name-"), Label: "Name", Value: p.Name, Required: true, Error: p.Errors["name"]})
-		@TextArea(InputProps{Name: "description", ID: p.id("f-description", "q-desc-"), Label: "Description", Value: p.Description, Rows: detailsRows(p), Error: p.Errors["description"]})
+	<form method="post" action={ templ.SafeURL("/p/" + p.Key) } data-project-details-form class="max-w-lg space-y-3">
+		@TextInput(InputProps{Name: "name", ID: "f-name", Label: "Name", Value: p.Name, Required: true, Error: p.Errors["name"]})
+		@TextArea(InputProps{Name: "description", ID: "f-description", Label: "Description", Value: p.Description, Rows: 4, Error: p.Errors["description"]})
 		<div class="flex flex-wrap items-center justify-between gap-3">
 			<button type="submit" class={ btnPrimary }>Save project</button>
-			if p.Compact {
-				<a href={ templ.SafeURL("/p/" + p.Key + "/settings") } class={ btnLink }>All settings →</a>
-			}
 		</div>
 	</form>
 }
 
-func detailsRows(p ProjectDetailsProps) int {
-	if p.Compact {
-		return 3
-	}
-	return 4
-}
-
-// ProjectIconProps are the icon form's values. Return and Compact are as
-// for ProjectDetailsProps; HasImage offers the stored image again.
+// ProjectIconProps are the icon form's values; HasImage offers the stored
+// image again.
 type ProjectIconProps struct {
 	Icon     ProjectIconView
 	HasImage bool
-	Return   string
-	Compact  bool
 }
 
 // ProjectIconForm is a project's icon: the monogram, a glyph from the
 // curated set, the stored image when there is one, or a new image (a
-// chosen file wins). On the settings page it is followed by Remove image
-// (behind the confirm dialog) when an image is stored.
+// chosen file wins). It is followed by Remove image (behind the confirm
+// dialog) when an image is stored.
 templ ProjectIconForm(p ProjectIconProps) {
-	<form method="post" action={ templ.SafeURL(iconAction(p)) } enctype="multipart/form-data" data-project-icon-form class="max-w-2xl space-y-3">
+	<form method="post" action={ templ.SafeURL("/p/" + p.Icon.Key + "/icon") } enctype="multipart/form-data" data-project-icon-form class="max-w-2xl space-y-3">
 		<fieldset>
 			<legend class="sr-only">Icon</legend>
-			<div class={ iconGridClass(p.Compact) }>
+			<div class="grid grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))] gap-2">
 				@iconChoice("monogram", "Monogram "+core.Monogram(p.Icon.Name, p.Icon.Key), p.Icon.Kind == core.IconKindMonogram) {
 					@ProjectIcon(ProjectIconView{ID: p.Icon.ID, Key: p.Icon.Key, Name: p.Icon.Name, Kind: core.IconKindMonogram}, "md")
 				}
@@ -161,38 +129,17 @@ templ ProjectIconForm(p ProjectIconProps) {
 			</div>
 		</fieldset>
 		<div>
-			<label for={ iconFileID(p) } class="block text-sm text-ink">Upload image</label>
-			<input id={ iconFileID(p) } type="file" name="file" accept="image/png,image/jpeg,image/webp" class="mt-1 block w-full min-w-0 text-sm text-ink file:mr-3 file:rounded-md file:border file:border-line file:bg-paper file:px-3 file:py-1.5 file:text-sm file:text-ink"/>
+			<label for="f-icon-file" class="block text-sm text-ink">Upload image</label>
+			<input id="f-icon-file" type="file" name="file" accept="image/png,image/jpeg,image/webp" class="mt-1 block w-full min-w-0 text-sm text-ink file:mr-3 file:rounded-md file:border file:border-line file:bg-paper file:px-3 file:py-1.5 file:text-sm file:text-ink"/>
 			<p class="mt-1 text-xs text-muted">PNG, JPEG or WebP, up to 256 KB. Shown square, cropped to fit. A chosen file replaces the choice above.</p>
 		</div>
 		<button type="submit" class={ btnSecondary }>Save icon</button>
 	</form>
-	if p.HasImage && !p.Compact {
+	if p.HasImage {
 		<form method="post" action={ templ.SafeURL("/p/" + p.Icon.Key + "/icon/delete") } class="mt-3" data-confirm={ "Remove the uploaded icon image of " + p.Icon.Key + "?" + removeImageNote(p.Icon.Kind) }>
 			<button type="submit" class={ btnDanger }>Remove image</button>
 		</form>
 	}
-}
-
-func iconAction(p ProjectIconProps) string {
-	if p.Return == "/" {
-		return "/p/" + p.Icon.Key + "/icon?return=/"
-	}
-	return "/p/" + p.Icon.Key + "/icon"
-}
-
-func iconFileID(p ProjectIconProps) string {
-	if p.Compact {
-		return "q-icon-" + p.Icon.Key
-	}
-	return "f-icon-file"
-}
-
-func iconGridClass(compact bool) string {
-	if compact {
-		return "grid grid-cols-[repeat(auto-fill,minmax(2.5rem,1fr))] gap-1.5"
-	}
-	return "grid grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))] gap-2"
 }
 
 // ProjectSettingsPage is one section of a project's settings (v.Section),

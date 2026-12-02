@@ -232,31 +232,6 @@ func TestAdminSharesTheLayout(t *testing.T) {
 	}
 }
 
-// AA-R13: quick settings is the settings page's two forms.
-func TestQuickSettingsComponents(t *testing.T) {
-	e := webtest.New(t)
-	project(t, e)
-	c := e.Client()
-	home := c.Get("/").Body
-	contains(t, home, `data-project-details-form`, `action="/p/VAQ?return=/"`)
-	lacks(t, home, `data-project-icon-form`)
-	icon := c.Get("/p/VAQ/icon/choices").Body
-	contains(t, icon, `data-project-icon-form`, `action="/p/VAQ/icon?return=/"`, `value="glyph:rocket"`)
-	// The settings page draws the same two forms, posting without a return.
-	set := c.Get("/p/VAQ/settings").Body
-	contains(t, set, `data-project-details-form`, `data-project-icon-form`, `action="/p/VAQ"`, `action="/p/VAQ/icon"`)
-	// A refused name re-renders the projects page with the panel open.
-	r := c.Post("/p/VAQ?return=/", url.Values{"name": {" "}, "description": {"Typed"}})
-	if r.Status != 422 {
-		t.Fatal(r.Status)
-	}
-	panel := regexp.MustCompile(`(?s)<details[^>]*data-quick-settings="VAQ"[^>]*>`).FindString(r.Body)
-	if !strings.Contains(panel, " open") {
-		t.Fatalf("panel not open: %q", panel)
-	}
-	contains(t, r.Body, "Enter a name.", ">Typed</textarea>", `data-project-icon-form`)
-}
-
 // AA-R12: no template or handler links to a settings anchor.
 func TestNoSettingsAnchors(t *testing.T) {
 	re := regexp.MustCompile(`/settings#`)

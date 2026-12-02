@@ -55,7 +55,8 @@ func TestBoardCriteriaOneQuery(t *testing.T) {
 			}
 		}
 	}
-	if seen != 50 {
-		t.Fatalf("%d cards with criteria, want 50", seen)
+	// Todo shows ColumnCap cards (VAQ-367), Plain among them.
+	if seen != board.ColumnCap-1 {
+		t.Fatalf("%d cards with criteria, want %d", seen, board.ColumnCap-1)
 	}
 }

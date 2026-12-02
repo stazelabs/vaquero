@@ -10,7 +10,7 @@ templ filterBar(b FilterBar) {
 		@toggleChip(b.toggle("Agents", "agents", b.Filter.Agents))
 		@filterMenu("priority", "Priority", b.priorityItems(), false)
 		if !b.Spanning {
-			@filterMenu("milestone", "Milestone", b.milestoneItems(), false)
+			@filterMenuAs("milestone", b.milestoneLabel(), b.Filter.Milestone != "", b.milestoneItems(), false)
 		}
 		@filterMenu("tags", "Tags", b.tagItems(), true)
 		if b.Categories {
@@ -89,7 +89,13 @@ templ filterMenuAs(name, label string, on bool, items []MenuItem, search bool) {
 								aria-current="true"
 							}
 							class={ menuItemClass(i.On) }
-						>{ i.Label }</a>
+						>
+							if i.Meta != "" || i.Bar {
+								@menuItemDetail(i)
+							} else {
+								{ i.Label }
+							}
+						</a>
 					</li>
 				}
 			</ul>
@@ -102,4 +108,16 @@ templ filterMenuAs(name, label string, on bool, items []MenuItem, search bool) {
 			}
 		</div>
 	</details>
+}
+
+// menuItemDetail is a Milestone menu item's content (VAQ-372): the name,
+// a muted line with its due day and "3 of 8 done", and a thin bar.
+templ menuItemDetail(i MenuItem) {
+	<span class="block">{ i.Label }</span>
+	if i.Meta != "" {
+		<span class="block text-xs font-normal text-muted">{ i.Meta }</span>
+	}
+	if i.Bar {
+		<progress value={ itoa(i.Done) } max={ itoa(maxOne(i.Total)) } class="progress-vq mt-1 block h-1.5 w-full">{ itoa(i.Done) } of { itoa(i.Total) }</progress>
+	}
 }

@@ -52,33 +52,39 @@ func FilterHref(base string, f board.Filter) string {
 	return base
 }
 
-// olderHref is the list view of a done column's category, with the board's filter.
-func olderHref(b board.Board, c board.Column) string {
-	return FilterHref("/p/"+b.Project.Key+"/list", b.Filter.With("category", c.Status.Category))
+// listSectionHref is a board column's section of the list (VAQ-367): the
+// list grouped by status, with the board's filter, at the status's group
+// (listGroupAnchor), which app.js opens.
+func listSectionHref(b board.Board, c board.Column) string {
+	return FilterHref("/p/"+b.Project.Key+"/list", b.Filter.ForBoard()) + "#" + statusAnchor(c.Status.ID)
 }
 
-// milestoneHref toggles the milestone filter to id.
-func milestoneHref(b board.Board, id string) string {
-	if b.Filter.Milestone == id {
-		id = ""
+func statusAnchor(id string) string { return "status-" + id }
+
+// listGroupAnchor is a list group's id, for a board column's link: a
+// status's group, when the list is grouped by status in one project; ""
+// for other groups.
+func listGroupAnchor(v ListView, g ListGroup) string {
+	if v.Spanning || v.Filter.By != "" {
+		return ""
 	}
-	return FilterHref("/p/"+b.Project.Key+"/board", b.Filter.With("milestone", id))
+	return statusAnchor(g.Group.ID)
 }
 
 func maxOne(n int64) int64 { return max(n, 1) }
 
-// milestoneFilterName names the milestone the board is filtered to ("No
-// milestone" for none), or "" when it isn't filtered by one.
-func milestoneFilterName(b board.Board) string {
-	if b.Filter.Milestone == "none" {
-		return "No milestone"
-	}
+// milestoneStripClass is the milestone strip's line above the columns.
+const milestoneStripClass = "mb-3 flex min-w-0 items-center gap-2 text-xs text-muted"
+
+// filteredMilestone is the milestone the board is filtered to, if the
+// project has it.
+func filteredMilestone(b board.Board) (board.MilestoneProgress, bool) {
 	for _, m := range b.Milestones {
 		if m.ID == b.Filter.Milestone {
-			return m.Name
+			return m, true
 		}
 	}
-	return ""
+	return board.MilestoneProgress{}, false
 }
 
 func listEmpty(groups []ListGroup) bool {
