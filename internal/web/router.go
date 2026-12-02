@@ -198,7 +198,6 @@ func NewRouter(d handlers.Deps) http.Handler {
 			r.Get("/settings", handlers.ProjectSettings(d))
 			r.Get("/settings/{section}", handlers.ProjectSettings(d))
 			r.Get("/icon", handlers.ProjectIconServe(d))
-			r.Get("/icon/choices", handlers.ProjectIconChoices(d))
 			r.Post("/icon", handlers.ProjectIconSave(d))
 			r.Post("/icon/delete", handlers.ProjectIconRemove(d))
 			r.Post("/key", handlers.ProjectKeyChange(d))

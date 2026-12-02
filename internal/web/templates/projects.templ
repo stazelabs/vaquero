@@ -149,13 +149,11 @@ const (
 )
 
 // ProjectsView is the projects page: the active projects with their stats,
-// shown as View (ViewCards or ViewList), then the archived ones. Edit is a
-// refused quick settings form, shown open on its project.
+// shown as View (ViewCards or ViewList), then the archived ones.
 type ProjectsView struct {
 	View     string
 	Projects []ProjectCard
 	Archived []gen.ListProjectsRow
-	Edit     QuickEdit
 }
 
 // ProjectCard is one active project with its stats; LastChange is its
@@ -166,23 +164,8 @@ type ProjectCard struct {
 	LastChange string
 }
 
-// QuickEdit is a quick settings form as typed, when it was refused.
-type QuickEdit struct {
-	Key, Name, Description string
-	Errors                 map[string]string
-}
-
-// quickForm is c's quick settings form: what was typed when it was
-// refused, else the project's own values.
-func (v ProjectsView) quickForm(c ProjectCard) QuickEdit {
-	if v.Edit.Key == c.Row.Key {
-		return v.Edit
-	}
-	return QuickEdit{Key: c.Row.Key, Name: c.Row.Name, Description: c.Row.Description}
-}
-
 // ProjectListPage is the front page: every active project as a card or a
-// row with its stats and quick settings, then the archived ones.
+// row with its stats and a link to its settings, then the archived ones.
 templ ProjectListPage(v ProjectsView) {
 	@Shell("Projects") {
 		<div class="flex flex-wrap items-center justify-between gap-4">
@@ -207,13 +190,13 @@ templ ProjectListPage(v ProjectsView) {
 			if v.View == ViewList {
 				<ul data-projects-view="list" class="mt-6 divide-y divide-line border-y border-line">
 					for _, c := range v.Projects {
-						@projectRow(c, v.quickForm(c), v.Edit.Key == c.Row.Key)
+						@projectRow(c)
 					}
 				</ul>
 			} else {
 				<ul data-projects-view="cards" class="mt-6 grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
 					for _, c := range v.Projects {
-						@projectCard(c, v.quickForm(c), v.Edit.Key == c.Row.Key)
+						@projectCard(c)
 					}
 				</ul>
 			}
@@ -249,9 +232,9 @@ templ projectsViewTab(href, icon, label string, current bool) {
 
 // projectCard is one project as a card: icon, name and key, the
 // description's first two lines, the counts, the open milestone and the
-// last change, with quick settings behind "⋯". The description keeps two
-// lines' room, so closed cards in a row line up; an open card grows alone.
-templ projectCard(c ProjectCard, f QuickEdit, open bool) {
+// last change, with a gear to its settings in the top right corner. The
+// description keeps two lines' room, so cards in a row line up.
+templ projectCard(c ProjectCard) {
 	<li data-project-card={ c.Row.Key } class="relative flex min-w-0 flex-col rounded-sm border border-line bg-paper-alt p-4">
 		<div class="flex min-w-0 items-center gap-3 pr-8">
 			@ProjectIcon(IconOfRow(c.Row), "md")
@@ -269,7 +252,7 @@ templ projectCard(c ProjectCard, f QuickEdit, open bool) {
 			@projectLastChange(c.LastChange, "mt-2")
 			@projectLinks(c.Row.Key, c.Stats.Links, "mt-2 flex-wrap")
 		</div>
-		@quickSettings(c, f, open)
+		@projectSettingsLink(c.Row)
 	</li>
 }
 
@@ -277,7 +260,7 @@ templ projectCard(c ProjectCard, f QuickEdit, open bool) {
 // (VAQ-364): the icon, then the key, name and description; under them,
 // from the same left edge, the counts, milestone, last change and links.
 // Neither line wraps: what doesn't fit is cut.
-templ projectRow(c ProjectCard, f QuickEdit, open bool) {
+templ projectRow(c ProjectCard) {
 	<li data-project-row={ c.Row.Key } class="relative flex min-w-0 items-start gap-3 py-3 pr-10">
 		<span class="shrink-0 pt-0.5">
 			@ProjectIcon(IconOfRow(c.Row), "sm")
@@ -296,8 +279,8 @@ templ projectRow(c ProjectCard, f QuickEdit, open bool) {
 				@projectLastChange(c.LastChange, "shrink-0")
 				@projectLinks(c.Row.Key, c.Stats.Links, "shrink")
 			</div>
-			@quickSettings(c, f, open)
 		</div>
+		@projectSettingsLink(c.Row)
 	</li>
 }
 
@@ -386,44 +369,12 @@ templ projectLinks(key string, links []board.ProjectLink, class string) {
 	}
 }
 
-// quickSettings is a project's "⋯" panel: the settings page's name and
-// description form and icon form (AA-R13), each posting to the settings handlers with ?return=/ so they
-// come back here. The summary sits in the item's top right corner; the
-// panel opens in place below the item's content. The icon form (about 40
-// glyphs) loads from /p/{key}/icon/choices the first time its part opens,
-// except in a panel shown open after a refusal, which has it inline.
-templ quickSettings(c ProjectCard, f QuickEdit, open bool) {
-	<details data-quick-settings={ c.Row.Key } class="group w-full" open?={ open }>
-		<summary class="absolute right-2 top-2 flex size-8 cursor-pointer list-none items-center justify-center rounded-md text-muted hover:bg-paper hover:text-ink group-open:bg-paper group-open:text-ink [&::-webkit-details-marker]:hidden" aria-label={ "Quick settings for " + c.Row.Name } title="Quick settings">
-			@Icon("more")
-		</summary>
-		<div class="mt-3 space-y-5 border-t border-line pt-3">
-			@ProjectDetailsForm(ProjectDetailsProps{Key: c.Row.Key, Name: f.Name, Description: f.Description, Errors: f.Errors, Return: "/", Compact: true})
-			<details
-				data-quick-icon
-				class="group/icon"
-				open?={ open }
-				if !open {
-					hx-get={ "/p/" + c.Row.Key + "/icon/choices" }
-					hx-trigger="toggle once"
-					hx-target="find [data-quick-icon-choices]"
-				}
-			>
-				<summary class="inline-flex cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-ink hover:text-accent [&::-webkit-details-marker]:hidden">
-					@ProjectIcon(IconOfRow(c.Row), "sm")
-					Icon
-					@IconClass("expand", "h-4 w-4 shrink-0 text-muted transition-transform group-open/icon:rotate-180")
-				</summary>
-				<div data-quick-icon-choices class="mt-2">
-					if open {
-						@ProjectIconForm(ProjectIconProps{Icon: IconOfRow(c.Row), HasImage: c.Row.HasImage, Return: "/", Compact: true})
-					} else {
-						<p class="text-sm text-muted">Loading the icons…</p>
-					}
-				</div>
-			</details>
-		</div>
-	</details>
+// projectSettingsLink is the gear in a card's or row's top right corner,
+// to the project's settings (VAQ-365).
+templ projectSettingsLink(p gen.ListProjectsRow) {
+	<a href={ templ.SafeURL("/p/" + p.Key + "/settings") } data-project-settings={ p.Key } class="absolute right-2 top-2 flex size-8 items-center justify-center rounded-md text-muted hover:bg-paper hover:text-ink" aria-label={ "Settings for " + p.Name } title="Settings">
+		@Icon("settings")
+	</a>
 }
 
 // projectItem is an archived project's row.

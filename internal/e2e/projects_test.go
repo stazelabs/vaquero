@@ -5,7 +5,6 @@ package e2e
 import (
 	"context"
 	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/stazelabs/vaquero/internal/core"
@@ -79,11 +78,25 @@ func projectRowsTwoLines(t *testing.T, p *page, w int64) {
 	}
 }
 
+// gearInCorner fails unless item's gear is shown in its top right
+// corner, inside the screen, and opens the settings.
+func gearInCorner(t *testing.T, p *page, item, gear string, w int64) {
+	t.Helper()
+	sel := item + " " + gear
+	if !eval[bool](p, visible(sel)) {
+		t.Fatalf("no gear in %s", item)
+	}
+	g, box := p.rect(sel), p.rect(item)
+	if g.Right > box.Right || g.Right < box.Right-16 || g.Top < box.Top || g.Top > box.Top+16 || g.Right > float64(w) {
+		t.Errorf("the gear %+v isn't in %s's top right corner %+v at %d px", g, item, box, w)
+	}
+}
+
 // VAQ-102: the projects page's cards and list at phone and desktop
 // widths, light and dark. Neither scrolls sideways, the card cuts its
-// description at two lines, the row is two lines (VAQ-364), quick
-// settings open in place and save back to the page, and the view switch
-// is remembered.
+// description at two lines, the row is two lines (VAQ-364), each has a
+// gear to its settings in its top right corner (VAQ-365), and the view
+// switch is remembered.
 func TestE2EProjectsCardsAndList(t *testing.T) {
 	for _, w := range []int64{320, 1280} {
 		for _, scheme := range []string{"light", "dark"} {
@@ -113,26 +126,8 @@ func TestE2EProjectsCardsAndList(t *testing.T) {
 				}
 				p.scheme(scheme)
 
-				// Quick settings open in place, inside the screen.
-				panel := `details[data-quick-settings="PRJ"]`
-				p.openDetails(panel)
-				form := panel + ` form[action="/p/PRJ?return=/"]`
-				if !eval[bool](p, visible(form)) {
-					t.Fatal("quick settings show no form")
-				}
-				noSideScroll(t, p, w)
-				if r := p.rect(form); r.Right > float64(w) || r.Left < 0 {
-					t.Fatalf("the quick settings form runs %.0f..%.0f px at %d px", r.Left, r.Right, w)
-				}
-				p.clear(form + ` input[name="name"]`)
-				p.typeInto(form+` input[name="name"]`, "Renamed")
-				p.reloaded(func() { p.click(form + ` button[type="submit"]`) }, `location.pathname === "/" && !!document.querySelector('[data-project-card="PRJ"]')`)
-				if toast := eval[string](p, `(document.getElementById("vq-toast")||{}).textContent || ""`); !strings.Contains(toast, "Project saved.") {
-					t.Fatalf("toast %q", toast)
-				}
-				if name := eval[string](p, `document.querySelector('[data-project-card="PRJ"]').textContent`); !strings.Contains(name, "Renamed") {
-					t.Fatalf("the card doesn't show the new name: %q", strings.Join(strings.Fields(name), " "))
-				}
+				// The gear sits in the card's top right corner (VAQ-365).
+				gearInCorner(t, p, card, `a[data-project-settings="PRJ"]`, w)
 
 				// Switch to the list; it is remembered.
 				p.reloaded(func() { p.click(`a[href="/?view=list"]`) }, `!!document.querySelector('[data-project-row="PRJ"]')`)
@@ -146,10 +141,12 @@ func TestE2EProjectsCardsAndList(t *testing.T) {
 					t.Fatalf("the row runs to %.0f px at %d px", r.Right, w)
 				}
 				projectRowsTwoLines(t, p, w)
+				gearInCorner(t, p, row, `a[data-project-settings="PRJ"]`, w)
 				d := `document.querySelector('[data-project-row="PRJ"] [data-description]')`
 				if !eval[bool](p, d+`.scrollWidth > `+d+`.clientWidth`) {
 					t.Fatal("the row's long description isn't cut")
 				}
+				p.reloaded(func() { p.click(row + ` a[data-project-settings]`) }, `location.pathname === "/p/PRJ/settings"`)
 				p.goTo("/?view=cards")
 			})
 		}
@@ -176,42 +173,5 @@ func TestE2EIconInHeaderAndBreadcrumb(t *testing.T) {
 		if !eval[bool](p, visible(tc.sel)) {
 			t.Errorf("%s: no visible %s", tc.path, tc.sel)
 		}
-	}
-}
-
-// Final review: the quick settings icon grid loads when its part opens,
-// and choosing a glyph from it saves and returns to the projects page.
-func TestE2EQuickIconLoadsOnDemand(t *testing.T) {
-	for _, w := range []int64{375, 1280} {
-		t.Run(fmt.Sprint(w), func(t *testing.T) {
-			env, _ := projectsFixture(t)
-			p := open(t, env, w, 900)
-			p.goTo("/")
-			panel := `details[data-quick-settings="PRJ"]`
-			icon := panel + ` details[data-quick-icon]`
-			rocket := icon + ` label[title="rocket"]`
-			if eval[bool](p, `!!document.querySelector(`+js(rocket)+`)`) {
-				t.Fatal("the grid is in the page before it is opened")
-			}
-			p.openDetails(panel)
-			p.openDetails(icon)
-			p.until(`!!document.querySelector(` + js(rocket) + `)`)
-			noSideScroll(t, p, w)
-			if r := p.rect(icon + ` form`); r.Right > float64(w) || r.Left < 0 {
-				t.Fatalf("the icon form runs %.0f..%.0f px at %d px", r.Left, r.Right, w)
-			}
-			// Closing and opening again doesn't fetch it twice.
-			n := eval[int](p, `document.querySelectorAll(`+js(rocket)+`).length`)
-			p.toggled(icon, func() { p.click(icon + " > summary") })
-			p.openDetails(icon)
-			if again := eval[int](p, `document.querySelectorAll(`+js(rocket)+`).length`); again != n || n != 1 {
-				t.Fatalf("%d rockets, then %d", n, again)
-			}
-			p.click(rocket)
-			p.reloaded(func() { p.click(icon + ` button[type="submit"]`) }, `location.pathname === "/" && !!document.querySelector('[data-project-card="PRJ"] [data-glyph="rocket"]')`)
-			if toast := eval[string](p, `(document.getElementById("vq-toast")||{}).textContent || ""`); !strings.Contains(toast, "Icon saved.") {
-				t.Fatalf("toast %q", toast)
-			}
-		})
 	}
 }

@@ -29,7 +29,7 @@ The projects page shows each active project as a card, or as a row in a list: sw
 - **Last change**: when anything in the project last changed.
 - **Links**: the projects it depends on, the projects that depend on it ("used by") and the ones it relates to, when it has any. See [Project links](#project-links).
 
-The "⋯" button opens quick settings in place: the project's name and description, and its icon. Saving brings you back to the projects page. "All settings →" opens the project's [settings](#project-settings); the quick forms are the General page's own. Archived projects are listed under Archived at the end.
+The gear in a card's or row's top right corner opens the project's [settings](#project-settings). Archived projects are listed under Archived at the end.
 
 ## Project icons
 

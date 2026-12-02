@@ -88,8 +88,7 @@ func readIconForm(r *http.Request) (iconForm, error) {
 
 // ProjectIconSave is POST /p/{key}/icon, the settings page's icon form: a
 // chosen file makes the icon that image, else the chosen radio applies. It
-// returns to settings (or with ?return=/ the projects page, for quick
-// settings) with a toast either way.
+// returns to settings with a toast either way.
 func ProjectIconSave(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := projectFromURL(w, r, d)
@@ -99,10 +98,10 @@ func ProjectIconSave(d Deps) http.HandlerFunc {
 		f, err := readIconForm(r)
 		switch {
 		case errors.Is(err, errIconTooLarge):
-			redirectWithFlash(w, r, flash.Error, middleware.IconTooLargeMessage, returnPath(r, p, "general"))
+			redirectWithFlash(w, r, flash.Error, middleware.IconTooLargeMessage, templates.SectionHref(p.Key, "general"))
 			return
 		case err != nil:
-			redirectWithFlash(w, r, flash.Error, "That upload couldn't be read.", returnPath(r, p, "general"))
+			redirectWithFlash(w, r, flash.Error, "That upload couldn't be read.", templates.SectionHref(p.Key, "general"))
 			return
 		}
 		kind, glyph, ok := strings.Cut(f.choice, ":")
@@ -185,25 +184,6 @@ func APIProjectIconDelete(d Deps) http.HandlerFunc {
 			return
 		}
 		writeProject(w, r, d, np, http.StatusOK)
-	}
-}
-
-// ProjectIconChoices is GET /p/{key}/icon/choices: the projects page's
-// quick settings icon form alone, fetched when its part first opens.
-func ProjectIconChoices(d Deps) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		p, ok := projectFromURL(w, r, d)
-		if !ok {
-			return
-		}
-		hasImage := true
-		if _, err := d.R.GetProjectIconEtag(r.Context(), p.ID); errors.Is(err, sql.ErrNoRows) {
-			hasImage = false
-		} else if err != nil {
-			serverError(w, r, d, err)
-			return
-		}
-		render(w, r, d, http.StatusOK, templates.ProjectIconForm(templates.ProjectIconProps{Icon: templates.IconOf(p), HasImage: hasImage, Return: "/", Compact: true}))
 	}
 }
 

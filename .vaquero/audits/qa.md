@@ -109,7 +109,7 @@ Flow slices:
 
 | Slice | Flow | Walk |
 |---|---|---|
-| A | Projects | `/` as cards and as list (`?view=cards`, `?view=list`, remembered), a card's quick settings (name, description, icon choices loaded when opened), New project (`/projects/new`) with a bad key and a good one, an archived project's row |
+| A | Projects | `/` as cards and as list (`?view=cards`, `?view=list`, remembered), a card's and a row's gear to the project's settings, New project (`/projects/new`) with a bad key and a good one, an archived project's row |
 | B | Focus | `/p/QA/`: Next, Waiting (with its reasons: blocked, claimed, open sub-tickets), In flight, Finished; the Mine and Agents chips, the Priority, Milestone and Tags menus, a `?tag=` naming no tag ("No tag X in this project."); the first-run steps on an empty project |
 | C | Board | `/p/QA/board`: drag a card between columns and within one (it persists after reload), the backlog and cancelled rails, the milestones panel, filters kept across the Focus, Board and List tabs (probe with `?tag=qa`: priority is a number, `?priority=2`, and a word such as `?priority=high` is ignored, which isn't a lost filter); a change made by `"${QA:?}/bin/vaquero" ticket move QA-1 "In progress"` shows on the open board without a reload |
 | D | List | `/p/QA/list`: groups open and closed (kept across reloads), the Status menu, done and cancelled groups paged by 50 (seed 51 done tickets with `for i in $(seq 51); do "${QA:?}/bin/vaquero" ticket new QA "QA done $i" --status Done >/dev/null; done`) |
