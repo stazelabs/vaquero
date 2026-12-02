@@ -1001,7 +1001,8 @@ var intakeReads = []string{"get_me", "list_projects", "get_brief", "list_tickets
 
 // intakeCommands are the vaquero commands (first two words) it may name.
 var intakeCommands = []string{"project show", "tickets", "ticket show", "commits", "file", "brief show", "brief save", "trail",
-	"stopped", "decisions", "decision show", "decision rule", "decision ask", "workflow pack", "connect"}
+	"stopped", "decisions", "decision show", "decision rule", "decision ask", "workflow pack", "connect",
+	"help", "workflow"} // help and workflow print text and need no server
 
 // VAQ-347: for an existing project, intake changes nothing in the
 // repository, its documents or its tickets and files no tickets. Every
@@ -1011,6 +1012,15 @@ var intakeCommands = []string{"project show", "tickets", "ticket show", "commits
 func TestIntakeChangesNothing(t *testing.T) {
 	full := intakeText(t)
 	out := intakeExisting(full)
+	// The project being read is untrusted: intake never builds or runs
+	// its code, not even to check a command's spelling (review of run AI).
+	if strings.Contains(full, "go run") {
+		t.Error("intake tells the agent to go run something")
+	}
+	// The gate is the owner's: only the answer fills it.
+	if strings.Contains(full, "a command you ran") {
+		t.Error("intake lets the agent choose the gate")
+	}
 	if !strings.Contains(full, "## 7. A new project") || strings.Contains(out, "## 7.") || strings.Contains(out, "## 8.") || !strings.Contains(out, "## 9. Report") {
 		t.Fatal("intakeExisting doesn't drop just the new project's steps")
 	}
