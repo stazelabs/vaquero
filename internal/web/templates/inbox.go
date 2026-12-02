@@ -84,11 +84,15 @@ type InboxLapse struct {
 	Agent, Key, Title, Ago string
 }
 
-// InboxRuling is a ruling an agent made, folded to its question and call.
+// InboxRuling is a ruling an agent made, folded to two lines (VAQ-370):
+// its question, then the project, the call, the agent and how long ago.
 type InboxRuling struct {
 	Card     DecisionCardView
 	Question string
 	Ruled    string
+	// ProjectKey, Agent and Ago are the second line's: the ruling's
+	// project, the agent that made it and when.
+	ProjectKey, Agent, Ago string
 }
 
 // InboxAnswered is a decision answered today, with how.

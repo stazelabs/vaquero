@@ -204,6 +204,10 @@ func TestInboxGroups(t *testing.T) {
 		t.Fatalf("rulings: %s", rulings)
 	}
 	contains(t, rulings, "Overrule", "Tabs or spaces?")
+	// VAQ-370: a ruling folds to two lines, its question, then project
+	// key · call · agent · age.
+	contains(t, rulings, `<span data-ruling-question class="block min-w-0 truncate text-ink">Tabs or spaces?</span>`,
+		`<span data-ruling-meta class="block min-w-0 truncate text-xs text-muted">VAQ · Left · claude · 2 days ago</span>`)
 	if strings.Contains(rulings, "Overruled ruling?") {
 		t.Fatal("an overruled ruling is listed")
 	}

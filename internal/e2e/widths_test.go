@@ -351,6 +351,13 @@ func idleFixture(t *testing.T) *webtest.Env {
 	if _, err := env.Deps.Core.CreateRun(ctx, env.Deps.Actor.ID, f.project.ID, core.RunInput{Name: "import-run", Branch: "feature/import-every-row-from-the-customers-export"}); err != nil {
 		t.Fatal(err)
 	}
+	// A long ruling, folded to two lines in the inbox (VAQ-370).
+	if _, err := env.Deps.Core.RecordRuling(ctx, a.ID, core.DecisionInput{ProjectID: f.project.ID, Kind: core.DecisionRuling,
+		Question: "Should the importer keep the customer's original identifiers alongside ours, or replace them outright when they clash?",
+		Options:  []core.Option{{Label: "Keep both identifiers side by side"}, {Label: "Replace"}}},
+		core.Answer{Option: "Keep both identifiers side by side"}); err != nil {
+		t.Fatal(err)
+	}
 	env.SetClock(webtest.Start.Add(4 * 24 * time.Hour))
 	return env
 }
@@ -366,7 +373,7 @@ func phoneWidth(t *testing.T, env, empty, idle *webtest.Env, width int64) {
 		paths []string
 	}{
 		{empty, []string{"/"}},
-		{idle, []string{"/p/IDL"}},
+		{idle, []string{"/p/IDL", "/inbox"}},
 		{env, []string{
 			"/", "/p/WEB", "/p/WEB?tag=ui&priority=2&mine=1", "/p/WEB/board", "/p/WEB/board?tag=ui&priority=2&mine=1", "/p/WEB/list", "/p/WEB/new", "/p/WEB/settings",
 			"/t/WEB-3", "/t/WEB-7", "/t/WEB-1?edit=description", "/projects/new", "/search?q=beta", "/search?q=check", "/activity",
@@ -379,6 +386,24 @@ func phoneWidth(t *testing.T, env, empty, idle *webtest.Env, width int64) {
 			if w := eval[int64](p, `document.documentElement.scrollWidth`); w > width {
 				t.Errorf("%s is %d px wide at %d px", path, w, width)
 			}
+		}
+	}
+	// A ruling's two lines (VAQ-370) stack inside the row, one line each.
+	ip.goTo("/inbox")
+	type box struct{ Top, Bottom, Left, Right, Line float64 }
+	lines := eval[[]box](ip, `Array.prototype.map.call(document.querySelectorAll("[data-ruling] > summary > span"), function (s) {
+		var r = s.getBoundingClientRect();
+		return {Top: r.top, Bottom: r.bottom, Left: r.left, Right: r.right, Line: parseFloat(getComputedStyle(s).lineHeight)};
+	})`)
+	if len(lines) != 2 {
+		t.Fatalf("the ruling's row has %d lines, want 2", len(lines))
+	}
+	if lines[0].Bottom > lines[1].Top+0.5 {
+		t.Errorf("the ruling's lines overlap at %d px: %+v", width, lines)
+	}
+	for i, l := range lines {
+		if l.Bottom-l.Top > l.Line+0.5 || l.Left < 0 || l.Right > float64(width) {
+			t.Errorf("the ruling's line %d isn't one line inside the screen at %d px: %+v", i+1, width, l)
 		}
 	}
 	// The wide table scrolls inside its own box, not the page (VAQ-203).
