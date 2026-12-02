@@ -148,13 +148,15 @@ templ BoardSection(b board.Board) {
 }
 
 // rail is a backlog or cancelled status at the board's edge, a closed
-// strip until opened. From md it opens in place; below md the strip stays
+// strip until opened. The strip is a fixed w-10 with its label turned
+// vertical inside it and centred (VAQ-366), so its width never rests on
+// how a browser sizes a sideways summary. From md it opens in place; below md the strip stays
 // and its cards overlay the columns (railPanelClass), with a close control
 // and Escape to close (app.js).
 templ rail(b board.Board, c board.Column) {
-	<details data-rail={ c.Status.ID } class="group relative shrink-0 rounded-md bg-paper-alt md:open:w-64">
-		<summary class="cursor-pointer list-none px-2 py-3 text-xs font-semibold uppercase tracking-wider text-muted [writing-mode:vertical-rl] md:group-open:[writing-mode:horizontal-tb] hover:text-accent group-open:max-md:text-accent">
-			<span class="inline-flex items-center gap-1.5">
+	<details data-rail={ c.Status.ID } class="group relative w-10 shrink-0 rounded-md bg-paper-alt md:open:w-64">
+		<summary class="flex cursor-pointer list-none justify-center py-2 text-xs font-semibold uppercase tracking-wider text-muted hover:text-accent group-open:max-md:text-accent md:group-open:block md:group-open:px-2 md:group-open:py-3 [&::-webkit-details-marker]:hidden">
+			<span data-rail-label class="inline-flex items-center gap-1.5 [writing-mode:vertical-rl] md:group-open:[writing-mode:horizontal-tb]">
 				<span class={ categoryTint(c.Status.Category) }>
 					@Icon(CategoryIcon(c.Status.Category))
 				</span>

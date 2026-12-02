@@ -44,9 +44,17 @@ func TestBoardRailOverlaysBelowMd(t *testing.T) {
 	if row := page[strings.LastIndex(page[:i], "<div"):i]; !strings.Contains(row, "md:hidden") || strings.Contains(btn, "md:hidden") {
 		t.Errorf("close control row %q, button %q: md:hidden belongs on the row only", row, btn)
 	}
-	sum := classOf(t, page, "summary", "writing-mode:vertical-rl")
-	if !strings.Contains(sum, " md:group-open:[writing-mode:horizontal-tb] ") || strings.Contains(sum, " group-open:[writing-mode:horizontal-tb] ") {
-		t.Errorf("summary class %q: an open rail turns sideways from md only", sum)
+	label := classOf(t, page, "span", "data-rail-label")
+	if !strings.Contains(label, " [writing-mode:vertical-rl] ") || !strings.Contains(label, " md:group-open:[writing-mode:horizontal-tb] ") ||
+		strings.Contains(label, " group-open:[writing-mode:horizontal-tb] ") {
+		t.Errorf("label class %q: an open rail turns sideways from md only", label)
+	}
+	// VAQ-366: the closed strip has its own width; the label is centred in it.
+	if d := classOf(t, page, "details", `data-rail="s1"`); !strings.Contains(d, " w-10 ") {
+		t.Errorf("rail class %q lacks a fixed strip width", d)
+	}
+	if sum := classOf(t, page, "summary", "justify-center"); !strings.Contains(sum, " flex ") || !strings.Contains(sum, " md:group-open:block ") {
+		t.Errorf("summary class %q: the closed label is centred, the open one as before", sum)
 	}
 	if c := classOf(t, page, "div", `data-board-row`); !strings.Contains(c, " flex ") {
 		t.Errorf("board row class %q", c)

@@ -5,6 +5,7 @@ package e2e
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -210,6 +211,61 @@ func TestWideBoard(t *testing.T) {
 		t.Fatal("Escape closed a rail at 1280 px")
 	}
 }
+
+// A closed rail's label, icon, name and count, lies inside its strip and
+// is centred across it within 1 px (VAQ-366), on load and after the rail
+// is opened and closed again.
+func TestClosedRailLabelInsideItsStrip(t *testing.T) {
+	eachLayout(t, func(t *testing.T, w int64, sc string) {
+		env, f := widthFixture(t)
+		p := openSized(t, env, w, sc)
+		p.goTo("/p/WEB/board")
+		for _, st := range []string{"Backlog", "Cancelled"} {
+			sel := rail(f, st)
+			railLabelInside(t, p, sel, st+" on load")
+			p.openDetails(sel)
+			p.toggled(sel, func() { p.click(sel + " > summary") })
+			p.until(`!` + isOpen(sel))
+			railLabelInside(t, p, sel, st+" opened and closed")
+		}
+	})
+}
+
+// railLabelInside checks the closed rail sel: the box around everything
+// its label draws (the icon and the text, each measured) lies inside the
+// strip, and its centre is the strip's within 1 px.
+func railLabelInside(t *testing.T, p *page, sel, when string) {
+	t.Helper()
+	type boxes struct{ Strip, Label rectangle }
+	b := eval[boxes](p, `(function () {
+		var d = document.querySelector(`+js(sel)+`), l = d.querySelector("[data-rail-label]");
+		var s = d.getBoundingClientRect(), r = l.getBoundingClientRect();
+		var u = {left: r.left, right: r.right, top: r.top, bottom: r.bottom};
+		function add(q) {
+			if (q.width === 0 && q.height === 0) { return; }
+			u.left = Math.min(u.left, q.left); u.right = Math.max(u.right, q.right);
+			u.top = Math.min(u.top, q.top); u.bottom = Math.max(u.bottom, q.bottom);
+		}
+		l.querySelectorAll("svg").forEach(function (g) { add(g.getBoundingClientRect()); });
+		var rg = document.createRange();
+		rg.selectNodeContents(l);
+		add(rg.getBoundingClientRect());
+		return {
+			Strip: {Left: s.left, Right: s.right, Top: s.top, Bottom: s.bottom},
+			Label: {Left: u.left, Right: u.right, Top: u.top, Bottom: u.bottom}
+		};
+	})()`)
+	s, l := b.Strip, b.Label
+	if l.Left < s.Left || l.Right > s.Right || l.Top < s.Top || l.Bottom > s.Bottom {
+		t.Errorf("%s: the label %+v spills past its strip %+v", when, l, s)
+	}
+	if d := math.Abs((l.Left + l.Right - s.Left - s.Right) / 2); d > 1 {
+		t.Errorf("%s: the label is %.1f px off the strip's centre (label %+v, strip %+v)", when, d, l, s)
+	}
+}
+
+// rectangle is a box's edges in CSS pixels.
+type rectangle struct{ Left, Right, Top, Bottom float64 }
 
 // At 1280 px with the milestone panel showing and both rails open, every
 // active and done column keeps its full width; the columns scroll sideways
