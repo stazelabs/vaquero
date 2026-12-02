@@ -57,6 +57,11 @@ func criteriaPage(ctx context.Context, d Deps, p gen.Project, t gen.Ticket, key 
 func criteriaView(key string, cs []api.Criterion, now time.Time) templates.CriteriaView {
 	v := templates.CriteriaView{Key: key}
 	for _, c := range cs {
+		for _, ev := range c.Evidence {
+			if ev.Kind == core.EvidenceTest || ev.Kind == core.EvidenceCommit {
+				v.Git = true
+			}
+		}
 		row := templates.CriterionRow{Number: c.Number, Key: c.Key, State: c.State, Lines: strings.Split(c.Text, "\n")}
 		if c.State == core.CriterionMet || c.State == core.CriterionWaived {
 			v.Done++
@@ -74,7 +79,8 @@ func criteriaView(key string, cs []api.Criterion, now time.Time) templates.Crite
 // part with every piece of evidence checked: what its live refresh reads,
 // and what the page asks for on load when a check needs git. Checking takes
 // a git batch slot; with none free, tests and commits say the repository
-// is busy and the next refresh asks again.
+// is busy and the part asks once more a moment later (VAQ-334); that
+// retry's answer (?retry=1) doesn't ask again, and the next change does.
 func TicketCriteria(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		t, p, ok := ticketFromURL(w, r, d)
@@ -90,7 +96,9 @@ func TicketCriteria(d Deps) http.HandlerFunc {
 			serverError(w, r, d, err)
 			return
 		}
-		renderPart(w, r, d, http.StatusOK, templates.CriteriaSection(criteriaView(ticketKey(p, t.Number), cs, d.Now()), false))
+		v := criteriaView(ticketKey(p, t.Number), cs, d.Now())
+		v.Retry = r.URL.Query().Get("retry") == "" && anyBusy(cs)
+		renderPart(w, r, d, http.StatusOK, templates.CriteriaSection(v, false))
 	}
 }
 
@@ -147,4 +155,16 @@ func criterionDone(key, state string) string {
 		return key + " waived."
 	}
 	return key + " reopened."
+}
+
+// anyBusy is whether some evidence went unchecked for a busy repository.
+func anyBusy(cs []api.Criterion) bool {
+	for _, c := range cs {
+		for _, ev := range c.Evidence {
+			if ev.Check == checkBusy {
+				return true
+			}
+		}
+	}
+	return false
 }

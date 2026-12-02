@@ -18,6 +18,12 @@ type CriteriaView struct {
 	// evidence is a test or a commit, checked against main, which the
 	// page itself never reads (its check reads "Checking…").
 	Load bool
+	// Git is set when some evidence is a test or a commit: each read of
+	// the part runs git, so live re-reads are debounced (VAQ-334).
+	Git bool
+	// Retry asks for the part once more, a moment later: the repository
+	// was busy when it was read. The retry's own answer never retries.
+	Retry bool
 }
 
 // CriterionRow is one criterion: Lines is its text, one line, or a
@@ -58,8 +64,8 @@ templ CriteriaSection(v CriteriaView, oob bool) {
 		}
 		if len(v.Items) > 0 {
 			data-live
-			hx-get={ "/t/" + v.Key + "/criteria" }
-			hx-trigger={ criteriaTrigger(v.Load) }
+			hx-get={ criteriaURL(v) }
+			hx-trigger={ criteriaTrigger(v) }
 			hx-swap="outerHTML"
 			hx-disinherit="*"
 		}
@@ -157,13 +163,39 @@ templ criterionRow(key string, c CriterionRow) {
 // criterionControl is a criterion's small control: Mark met, Reopen, Waive.
 const criterionControl = "cursor-pointer list-none rounded-sm text-xs text-accent hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 [&::-webkit-details-marker]:hidden"
 
-// criteriaTrigger is the live part's hx-trigger: on load too when the
-// page left checks to it.
-func criteriaTrigger(load bool) string {
-	if load {
-		return "load, vq:change"
+// criteriaRetryDelay is how long a part the busy repository left unchecked
+// waits before its one retry; criteriaDebounce is how long a part that
+// reads git waits after the last change before reading again, so a burst
+// of changes costs one read.
+const (
+	criteriaRetryDelay = "3s"
+	criteriaDebounce   = "1s"
+)
+
+// criteriaURL is the live part's address; a retry says so, and its answer
+// doesn't retry again.
+func criteriaURL(v CriteriaView) string {
+	if v.Retry {
+		return "/t/" + v.Key + "/criteria?retry=1"
 	}
-	return "vq:change"
+	return "/t/" + v.Key + "/criteria"
+}
+
+// criteriaTrigger is the live part's hx-trigger: on load too when the
+// page left checks to it, once after a moment when the repository was
+// busy, and on each change, debounced when a read runs git.
+func criteriaTrigger(v CriteriaView) string {
+	change := "vq:change"
+	if v.Git {
+		change += " delay:" + criteriaDebounce
+	}
+	switch {
+	case v.Retry:
+		return "load delay:" + criteriaRetryDelay + ", " + change
+	case v.Load:
+		return "load, " + change
+	}
+	return change
 }
 
 // criterionPath is a criterion's form route.

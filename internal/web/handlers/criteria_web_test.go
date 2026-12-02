@@ -10,6 +10,7 @@ import (
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/db/gen"
 	"github.com/stazelabs/vaquero/internal/gitread/gittest"
+	"github.com/stazelabs/vaquero/internal/web/handlers"
 	"github.com/stazelabs/vaquero/internal/web/webtest"
 )
 
@@ -132,15 +133,52 @@ func TestTicketPageCriteriaChecksLoadLazily(t *testing.T) {
 	if n := len(rec.Calls()); n != 0 {
 		t.Fatalf("the page ran %d git commands", n)
 	}
-	contains(t, part, `hx-trigger="load, vq:change"`, "x_test.go:TestExport", "Checking…", "By hand.")
+	contains(t, part, `hx-trigger="load, vq:change delay:1s"`, "x_test.go:TestExport", "Checking…", "By hand.")
 
 	frag := c.GetHX("/t/VAQ-1/criteria").Body
-	contains(t, frag, "Not on main yet.", `hx-trigger="vq:change"`)
+	contains(t, frag, "Not on main yet.", `hx-trigger="vq:change delay:1s"`)
 	lacks(t, frag, "Checking…")
 	repo.WriteCommit("x_test.go", "package x\n\nfunc TestExport(t *testing.T) {}\n", "test (VAQ-1)")
 	frag = c.GetHX("/t/VAQ-1/criteria").Body
 	lacks(t, frag, "Not on main yet.")
 	contains(t, rowOf(t, frag, "AC-1"), "Checked")
+}
+
+// VAQ-334: a part the busy repository left unchecked asks once more a
+// moment later; the retry's answer doesn't, busy or not. A part with no
+// test or commit reads no git, so its live re-reads aren't debounced.
+func TestTicketCriteriaBusyRetriesOnce(t *testing.T) {
+	e := webtest.New(t)
+	p := project(t, e)
+	repo := gittest.Repo(t)
+	repo.WriteCommit("a.md", "a", "first")
+	path := repo.Dir
+	if _, err := e.Deps.Core.UpdateProject(bg, e.Deps.Actor.ID, p.ID, core.ProjectPatch{RepoPath: &path}); err != nil {
+		t.Fatal(err)
+	}
+	tk := ticket(t, e, p, core.TicketInput{Title: "Export", Body: twoCriteria})
+	ev := []core.Evidence{{Kind: core.EvidenceTest, Target: "x_test.go:TestExport"}}
+	if _, err := e.Deps.Core.SetCriterion(bg, e.Deps.Actor.ID, tk.ID, 1, core.CriterionMet, ev, ""); err != nil {
+		t.Fatal(err)
+	}
+	c := e.Client()
+	e.Deps.GitGate = handlers.NewGitGate(0)
+	e.Rebuild()
+	frag := c.GetHX("/t/VAQ-1/criteria").Body
+	contains(t, frag, "The repository is busy.", `hx-get="/t/VAQ-1/criteria?retry=1"`, `hx-trigger="load delay:3s, vq:change delay:1s"`)
+	frag = c.GetHX("/t/VAQ-1/criteria?retry=1").Body
+	contains(t, frag, "The repository is busy.", `hx-get="/t/VAQ-1/criteria"`, `hx-trigger="vq:change delay:1s"`)
+	lacks(t, frag, "load delay", "retry=1")
+	e.Deps.GitGate = handlers.NewGitGate(handlers.MaxGitBatches)
+	e.Rebuild()
+	frag = c.GetHX("/t/VAQ-1/criteria").Body
+	lacks(t, frag, "The repository is busy.", "load delay", "retry=1")
+
+	other := ticket(t, e, p, core.TicketInput{Title: "Notes only", Body: twoCriteria})
+	if _, err := e.Deps.Core.SetCriterion(bg, e.Deps.Actor.ID, other.ID, 1, core.CriterionMet, nil, "By hand."); err != nil {
+		t.Fatal(err)
+	}
+	contains(t, c.GetHX("/t/VAQ-2/criteria").Body, `hx-trigger="vq:change"`)
 }
 
 // The forms: Mark met (a test, commit, review or note), Reopen, Waive with
