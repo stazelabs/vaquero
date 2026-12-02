@@ -51,9 +51,9 @@ func TestParserPanicShowsTextAsWritten(t *testing.T) {
 	if got := string(Render(src)); got != want {
 		t.Errorf("Render = %q, want %q", got, want)
 	}
-	html, heads := RenderDocHeadings(src)
-	if string(html) != want || heads != nil {
-		t.Errorf("RenderDocHeadings = %q, %v; want %q, no headings", html, heads, want)
+	html, heads, ok := RenderDocHeadings(src)
+	if string(html) != want || heads != nil || ok {
+		t.Errorf("RenderDocHeadings = %q, %v, %v; want %q, no headings, not ok", html, heads, ok, want)
 	}
 	d := Parse(src)
 	if got := string(d.HTML(Links{})); got != want {

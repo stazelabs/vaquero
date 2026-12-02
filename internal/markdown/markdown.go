@@ -134,7 +134,7 @@ func AtRevision(rev string) DocOption { return func(o *docOptions) { o.at = rev 
 // RenderDoc turns a repository document into safe HTML with heading ids
 // (doc-acceptance-criteria). Blank input renders as "".
 func RenderDoc(src string, opts ...DocOption) template.HTML {
-	h, _ := RenderDocHeadings(src, opts...)
+	h, _, _ := RenderDocHeadings(src, opts...)
 	return h
 }
 
@@ -145,15 +145,16 @@ type Heading struct {
 	Text, Anchor string
 }
 
-// RenderDocHeadings is RenderDoc and the document's headings in order.
-// When the parser fails on src it is shown as written, with no headings.
-func RenderDocHeadings(src string, opts ...DocOption) (out template.HTML, heads []Heading) {
+// RenderDocHeadings is RenderDoc and the document's headings in order. ok
+// is false when the parser failed on src: it is shown as written, with no
+// headings, and a page shows nothing that hangs on them (VAQ-336).
+func RenderDocHeadings(src string, opts ...DocOption) (out template.HTML, heads []Heading, ok bool) {
 	if strings.TrimSpace(src) == "" {
-		return "", nil
+		return "", nil, true
 	}
 	defer func() {
 		if recover() != nil {
-			out, heads = asWritten(src), nil
+			out, heads, ok = asWritten(src), nil, false
 		}
 	}()
 	var o docOptions
@@ -187,20 +188,39 @@ func RenderDocHeadings(src string, opts ...DocOption) (out template.HTML, heads 
 		})
 	}
 	if err := docMD.Renderer().Render(&b, source, doc); err != nil {
-		return template.HTML(template.HTMLEscapeString(src)), nil
+		return asWritten(src), nil, false
 	}
-	return template.HTML(docPolicy.SanitizeBytes(b.Bytes())), heads //nolint:gosec // sanitized above
+	return template.HTML(docPolicy.SanitizeBytes(b.Bytes())), heads, true //nolint:gosec // sanitized above
 }
 
 // headingText is a heading's plain text, markup dropped.
+// headingText is a heading's text as the page shows it (VAQ-336):
+// backslash escapes and entity references resolved, except inside code,
+// and raw HTML as written (rawAsText shows it as text).
 func headingText(h *ast.Heading, src []byte) string {
 	var b strings.Builder
 	_ = ast.Walk(h, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
-		if t, ok := n.(*ast.Text); ok && entering {
-			b.Write(t.Segment.Value(src))
-			if t.SoftLineBreak() {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		switch n := n.(type) {
+		case *ast.Text:
+			v := n.Segment.Value(src)
+			if _, code := n.Parent().(*ast.CodeSpan); !code {
+				v = util.UnescapePunctuations(util.ResolveEntityNames(util.ResolveNumericReferences(v)))
+			}
+			b.Write(v)
+			if n.SoftLineBreak() {
 				b.WriteByte(' ')
 			}
+		case *ast.String:
+			b.Write(n.Value)
+		case *ast.RawHTML:
+			for i := range n.Segments.Len() {
+				seg := n.Segments.At(i)
+				b.Write(seg.Value(src))
+			}
+			return ast.WalkSkipChildren, nil
 		}
 		return ast.WalkContinue, nil
 	})
