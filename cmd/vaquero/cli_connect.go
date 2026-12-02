@@ -415,8 +415,10 @@ func planSettingsFile(root string, shown func(string) string) (connectFile, erro
 		// Its folder must be missing or a directory, so the write can't
 		// fail after the other files were written.
 		dir := filepath.Join(root, filepath.Dir(rel))
-		if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
-			if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		// Lstat, not Stat: a .vaquero committed as a link to a folder
+		// elsewhere would take the write out of the repository.
+		if fi, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+			if err != nil || !fi.IsDir() {
 				return f, message(shown(filepath.Dir(rel)) + " isn't a folder; fix it or move it aside.")
 			}
 		}

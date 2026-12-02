@@ -481,6 +481,19 @@ func TestCLIConnectSettingsFile(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, ".vaquero")); err != nil {
 		t.Fatal(err)
 	}
+	// Nor is a .vaquero that links to a real folder outside: the write
+	// would leave the repository (review of run AI).
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(root, ".vaquero")); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errOut := cli(t, "connect", "--yes"); code != 1 || strings.TrimSpace(errOut) != ".vaquero isn't a folder; fix it or move it aside." {
+		t.Fatalf("%d %q", code, errOut)
+	}
+	assertNoFile(t, filepath.Join(outside, "workflow.md"))
+	if err := os.Remove(filepath.Join(root, ".vaquero")); err != nil {
+		t.Fatal(err)
+	}
 
 	for _, body := range []string{"", "## Gate\n\nmine\n"} {
 		putFile(t, sets, body)
