@@ -173,14 +173,14 @@ func TestTicketCriteriaBusyRetriesOnce(t *testing.T) {
 	e.Deps.GitGate = handlers.NewGitGate(0)
 	e.Rebuild()
 	frag := c.GetHX("/t/VAQ-1/criteria").Body
-	contains(t, frag, "The repository is busy.", `hx-get="/t/VAQ-1/criteria?retry=1"`, `hx-trigger="load delay:3s, vq:change delay:1s"`)
+	contains(t, frag, "The repository is busy.", `hx-get="/t/VAQ-1/criteria?retry=1"`, `hx-trigger="vq:change delay:1s"`, "data-vq-retry")
 	frag = c.GetHX("/t/VAQ-1/criteria?retry=1").Body
 	contains(t, frag, "The repository is busy.", `hx-get="/t/VAQ-1/criteria"`, `hx-trigger="vq:change delay:1s"`)
-	lacks(t, frag, "load delay", "retry=1")
+	lacks(t, frag, "data-vq-retry", "retry=1")
 	e.Deps.GitGate = handlers.NewGitGate(handlers.MaxGitBatches)
 	e.Rebuild()
 	frag = c.GetHX("/t/VAQ-1/criteria").Body
-	lacks(t, frag, "The repository is busy.", "load delay", "retry=1")
+	lacks(t, frag, "The repository is busy.", "data-vq-retry", "retry=1")
 
 	other := ticket(t, e, p, core.TicketInput{Title: "Notes only", Body: twoCriteria})
 	if _, err := e.Deps.Core.SetCriterion(bg, e.Deps.Actor.ID, other.ID, 1, core.CriterionMet, nil, "By hand."); err != nil {

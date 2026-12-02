@@ -3,8 +3,13 @@
 package e2e
 
 import (
+	"context"
 	"strings"
 	"testing"
+
+	"github.com/stazelabs/vaquero/internal/core"
+	"github.com/stazelabs/vaquero/internal/gitread/gittest"
+	"github.com/stazelabs/vaquero/internal/web/handlers"
 )
 
 // criterionState is the condition that criterion key's row reads state.
@@ -103,4 +108,43 @@ func TestEditorAfterMarkingSave(t *testing.T) {
 		p.until(`document.querySelector('#criteria [data-criterion="AC-2"]').textContent.indexOf("Imports work too") >= 0`)
 		p.endChecks(w)
 	})
+}
+
+// TestCriteriaBusyRetryWaitsForAnOpenForm (VAQ-334): a criteria part the
+// busy repository left unchecked asks once more a moment later, and that
+// retry waits, as any live refresh does, while a Mark met form in it is
+// open with a note typed; once the form closes the part refreshes, checked.
+func TestCriteriaBusyRetryWaitsForAnOpenForm(t *testing.T) {
+	r := gittest.Repo(t)
+	r.WriteCommit("a.md", "a", "first")
+	env, f, _ := editorFixture(t, "CRT", "Export it.\n\n## Acceptance criteria\n\n- Exports include attachments\n- Imports keep ids\n")
+	ctx := context.Background()
+	dir := r.Dir
+	if _, err := env.Deps.Core.UpdateProject(ctx, env.Deps.Actor.ID, f.project.ID, core.ProjectPatch{RepoPath: &dir}); err != nil {
+		t.Fatal(err)
+	}
+	ev := []core.Evidence{{Kind: core.EvidenceTest, Target: "x_test.go:TestExport"}}
+	if _, err := env.Deps.Core.SetCriterion(ctx, env.Deps.Actor.ID, f.tickets[0].ID, 1, core.CriterionMet, ev, ""); err != nil {
+		t.Fatal(err)
+	}
+	env.Deps.GitGate = handlers.NewGitGate(0)
+	env.Rebuild()
+	p := openSized(t, env, 1280, "light")
+	p.goTo("/t/CRT-1")
+	p.until(`!!document.querySelector("#criteria[data-vq-retry]") && document.getElementById("criteria").textContent.indexOf("The repository is busy.") >= 0`)
+
+	p.openDetails(`details[data-menu="met-AC-2"]`)
+	p.until(`document.activeElement === document.getElementById("crit-AC-2-target")`)
+	eval[bool](p, `(document.getElementById("crit-AC-2-kind").value = "note", true)`)
+	p.typeInto(`#crit-AC-2-target`, "Half typed")
+	env.Deps.GitGate = handlers.NewGitGate(handlers.MaxGitBatches)
+	env.Rebuild()
+	// The retry comes back while the form is open: held, the note kept.
+	p.until(`document.getElementById("criteria").dataset.vqDeferred === "1"`)
+	if got := eval[string](p, `document.getElementById("crit-AC-2-target").value`); got != "Half typed" {
+		t.Fatalf("the note is %q", got)
+	}
+	p.key("\x1b") // Escape closes the form; the held refresh goes out
+	p.until(`!document.querySelector("#criteria[data-vq-retry]") && document.getElementById("criteria").textContent.indexOf("The repository is busy.") < 0 && document.getElementById("criteria").textContent.indexOf("Not on main yet.") >= 0`)
+	p.endChecks(1280)
 }
