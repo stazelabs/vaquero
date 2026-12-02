@@ -38,40 +38,43 @@ func classOf(t *testing.T, page, tag, marker string) string {
 	return " " + c[1] + " "
 }
 
-// VAQ-30: below lg the side panel is hidden and a Milestones disclosure
-// above the board carries the same filter links, inside the live #board so
-// it follows refreshes.
-func TestBoardMilestonesDisclosureBelowLg(t *testing.T) {
-	page := html(t, BoardSection(narrowBoard()))
-	if c := classOf(t, page, "aside", `aria-label="Milestones"`); !strings.Contains(c, " max-lg:hidden ") {
-		t.Errorf("side panel class %q", c)
+// VAQ-372: the board has no milestone panel or disclosure; filtered to a
+// milestone, one strip above the rails and columns, inside the live #board
+// so it follows refreshes, names it with its due day and progress and
+// clears only the milestone filter; filtered to none, it counts the open
+// tickets without one; unfiltered or to an unknown id, no strip.
+func TestBoardMilestoneStrip(t *testing.T) {
+	b := narrowBoard()
+	b.Filter.Tag, b.Filter.Priority = "ui", -1
+	page := html(t, BoardSection(b))
+	for _, gone := range []string{"<aside", "data-milestones"} {
+		if strings.Contains(page, gone) {
+			t.Errorf("the board still has %s", gone)
+		}
 	}
-	dc := classOf(t, page, "details", "data-milestones")
-	if !strings.Contains(dc, " lg:hidden ") {
-		t.Errorf("disclosure class %q", dc)
+	start := strings.Index(page, "<div data-milestone-strip")
+	if start < 0 || start > strings.Index(page, "data-rail=") {
+		t.Fatalf("no strip before the rails:\n%s", page)
 	}
-	if strings.Index(page, "data-milestones") > strings.Index(page, "data-rail=") {
-		t.Error("the disclosure must come before the board's rails and columns")
+	strip := page[start : start+strings.Index(page[start:], "</div>")]
+	text := strings.Join(strings.Fields(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(strip, " ")), " ")
+	if want := "Phase 4 · 2027-01-31 · 1 of 3 done 1 of 3"; text != want {
+		t.Errorf("strip reads %q, want %q", text, want)
 	}
-	start := strings.Index(page, "<details data-milestones")
-	end := start + strings.Index(page[start:], "</details>")
-	disc := page[start:end]
-	if !strings.Contains(disc, "<summary") || !strings.Contains(disc, "Milestones") {
-		t.Errorf("no Milestones summary:\n%s", disc)
+	for _, want := range []string{`<progress value="1" max="3"`, `href="/p/VAQ/board?tag=ui"`, `aria-label="Clear the milestone filter"`} {
+		if !strings.Contains(strip, want) {
+			t.Errorf("strip lacks %s:\n%s", want, strip)
+		}
 	}
-	aside := page[strings.Index(page, "<aside"):strings.Index(page, "</aside>")]
-	links := regexp.MustCompile(`<a [^>]*href="([^"]*)"`)
-	var want, got []string
-	for _, m := range links.FindAllStringSubmatch(aside, -1) {
-		want = append(want, m[1])
+	b.Filter.Milestone = "none"
+	page = html(t, BoardSection(b))
+	if !strings.Contains(page, "No milestone</span> · 4 open") || !strings.Contains(page, `href="/p/VAQ/board?tag=ui"`) {
+		t.Errorf("no-milestone strip:\n%s", page)
 	}
-	for _, m := range links.FindAllStringSubmatch(disc, -1) {
-		got = append(got, m[1])
-	}
-	if len(want) != 3 || strings.Join(got, " ") != strings.Join(want, " ") {
-		t.Errorf("disclosure links %q, panel links %q", got, want)
-	}
-	if !strings.Contains(disc, `aria-current="true"`) || !strings.Contains(disc, "No milestone · 4 open") {
-		t.Errorf("disclosure lacks the current filter or the no-milestone link:\n%s", disc)
+	for _, m := range []string{"", "gone"} {
+		b.Filter.Milestone = m
+		if page := html(t, BoardSection(b)); strings.Contains(page, "data-milestone-strip") {
+			t.Errorf("milestone %q: a strip", m)
+		}
 	}
 }

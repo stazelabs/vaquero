@@ -1,7 +1,7 @@
 ---
 title: The board
 section: using
-summary: Focus, the board's columns and rails, the ready mark, filter menus, dragging, live updates, the milestone panel and the list.
+summary: Focus, the board's columns and rails, the ready mark, filter menus and milestones, dragging, live updates and the list.
 order: 2
 ---
 ## Focus
@@ -30,7 +30,7 @@ A card marked **Ready**, with an accent edge, is a ticket someone could start no
 
 ## Filters
 
-The filter row under the project name narrows Focus, the board and the list. Mine (assigned to you) and Agents (assigned to agents) are chips. Priority, Milestone and Tags are menus: open one and pick a choice, or pick it again to clear it. The Tags menu lists every tag in the project and has a search box that narrows the list as you type. Each filter in force shows as a chip with a ×, which removes it. On the board you can also click a milestone in the side panel to show only its tickets, or "No milestone" for tickets without one. On a narrower screen the panel is a Milestones disclosure above the board, with the same links. Filters live in the address, so you can bookmark or share a filtered board. Clear filters puts everything back. A saved address whose tag no ticket in the project carries any more (the tag was renamed, merged or deleted) says "No tag bug in this project." instead of showing an empty board, with a link that clears just the tag filter.
+The filter row under the project name narrows Focus, the board and the list. Mine (assigned to you) and Agents (assigned to agents) are chips. Priority, Milestone and Tags are menus: open one and pick a choice, or pick it again to clear it. The Tags menu lists every tag in the project and has a search box that narrows the list as you type. Each filter in force shows as a chip with a ×, which removes it. The Milestone menu lists each open milestone with its due date, how far along it is ("3 of 8 done") and a bar, then "No milestone · 5 open" (on Focus and the list, plain "No milestone"); pick one to show only its tickets, and the menu's button names it, "Milestone: Beta". The board then opens with one line above its columns naming the milestone, its due date and progress, with a × that clears the milestone filter alone; filtered to "No milestone", the line counts the open tickets without one. Filters live in the address, so you can bookmark or share a filtered board. Clear filters puts everything back. A saved address whose tag no ticket in the project carries any more (the tag was renamed, merged or deleted) says "No tag bug in this project." instead of showing an empty board, with a link that clears just the tag filter.
 
 ## Moving cards
 

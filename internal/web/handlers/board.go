@@ -15,22 +15,28 @@ import (
 	"github.com/stazelabs/vaquero/internal/board"
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/db/gen"
+	"github.com/stazelabs/vaquero/internal/timefmt"
 	"github.com/stazelabs/vaquero/internal/web/flash"
 	"github.com/stazelabs/vaquero/internal/web/templates"
 )
 
 // filterBar builds the filter row for a page at base: tags (the project's,
 // as the board package read them with the cards) and the open milestones
-// for the menus, and the assignee filter's name.
+// with their progress for the menus (one read, VAQ-372), and the assignee
+// filter's name. The "No milestone" count is the board's to give.
 func filterBar(r *http.Request, d Deps, p gen.Project, base string, f board.Filter, categories bool, tags []string) (templates.FilterBar, error) {
-	b := templates.FilterBar{Base: base, Filter: f, Categories: categories, Tags: tags}
-	ms, err := d.R.ListMilestones(r.Context(), p.ID)
+	b := templates.FilterBar{Base: base, Filter: f, Categories: categories, Tags: tags, NoMilestone: -1}
+	ms, err := d.R.ListMilestoneProgress(r.Context(), p.ID)
 	if err != nil {
 		return b, err
 	}
 	for _, m := range ms {
 		if !m.ClosedAt.Valid || m.ID == f.Milestone {
-			b.Milestones = append(b.Milestones, templates.MenuOption{Value: m.ID, Label: m.Name})
+			mp := board.MilestoneProgress{ID: m.ID, Name: m.Name, Done: m.Done, Total: m.Total}
+			if m.DueOn.Valid {
+				mp.Due = timefmt.Day(m.DueOn.String)
+			}
+			b.Milestones = append(b.Milestones, mp)
 		}
 	}
 	if f.Status != "" && categories {
@@ -207,6 +213,7 @@ func ProjectBoard(d Deps) http.HandlerFunc {
 			serverError(w, r, d, err)
 			return
 		}
+		bar.NoMilestone = b.NoMilestone
 		render(w, r, d, http.StatusOK, templates.BoardPage(templates.BoardView{Board: b, Bar: bar}))
 	}
 }

@@ -117,8 +117,9 @@ templ BoardPage(v BoardView) {
 	}
 }
 
-// BoardSection is the board's swappable part: rails, columns and the
-// milestone panel (beside the board from lg, a disclosure above it below). data-filter carries the filter for drops and refreshes.
+// BoardSection is the board's swappable part: the milestone strip when
+// the board is filtered to one (VAQ-372), then rails and columns.
+// data-filter carries the filter for drops and refreshes.
 templ BoardSection(b board.Board) {
 	<div
 		id="board"
@@ -129,7 +130,7 @@ templ BoardSection(b board.Board) {
 		data-live
 		class="mt-6"
 	>
-		@milestoneDisclosure(b)
+		@milestoneStrip(b)
 		<div data-board-row class="flex items-start gap-3">
 			for _, r := range railsIn(b, "backlog") {
 				@rail(b, r)
@@ -142,7 +143,6 @@ templ BoardSection(b board.Board) {
 			for _, r := range railsIn(b, "cancelled") {
 				@rail(b, r)
 			}
-			@milestonePanel(b)
 		</div>
 	</div>
 }
@@ -429,67 +429,37 @@ templ rowLinkWith(k board.Card, reason string, full, claim, status bool) {
 		</a>
 }
 
-templ milestonePanel(b board.Board) {
-	<aside class="w-48 shrink-0 space-y-4 border-l border-line pl-3 text-xs max-lg:hidden" aria-label="Milestones">
-		<h2 class={ h2IconClass }>
+// milestoneStrip is one line above the columns while the board is
+// filtered to a milestone (VAQ-372): its name, due day and "3 of 8 done",
+// its bar, and a clear link removing only that filter; for No milestone,
+// "No milestone · N open". A milestone the project lacks draws nothing
+// (the filter row's chip says "Unknown").
+templ milestoneStrip(b board.Board) {
+	if b.Filter.Milestone == "none" {
+		<div data-milestone-strip class={ milestoneStripClass }>
 			@Icon("milestone")
-			Milestones
-		</h2>
-		@milestoneLinks(b)
-	</aside>
-}
-
-// milestoneDisclosure is the milestone panel below lg: a closed
-// disclosure above the board, naming the milestone the board is filtered
-// to. app.js keeps it open across board refreshes.
-templ milestoneDisclosure(b board.Board) {
-	<details data-milestones class="group mb-3 rounded-md border border-line text-xs lg:hidden">
-		<summary class="flex cursor-pointer list-none items-center gap-1.5 px-3 py-2 font-semibold uppercase tracking-wider text-muted hover:text-accent">
-			@Icon("milestone")
-			Milestones
-			if name := milestoneFilterName(b); name != "" {
-				<span class="truncate font-normal normal-case tracking-normal text-ink">· { name }</span>
-			}
-			<span class="ml-auto transition-transform group-open:rotate-180">
-				@Icon("expand")
-			</span>
-		</summary>
-		<div class="space-y-4 border-t border-line px-3 py-3">
-			@milestoneLinks(b)
+			<span class="min-w-0 truncate"><span class="font-medium text-ink">No milestone</span> · { itoa(b.NoMilestone) } open</span>
+			@milestoneClear(b)
 		</div>
-	</details>
+	} else if m, ok := filteredMilestone(b); ok {
+		<div data-milestone-strip class={ milestoneStripClass }>
+			@Icon("milestone")
+			<span class="min-w-0 truncate">
+				<span class="font-medium text-ink">{ m.Name }</span>
+				if m.Due != "" {
+					· { m.Due }
+				}
+				· { itoa(m.Done) } of { itoa(m.Total) } done
+			</span>
+			<progress value={ itoa(m.Done) } max={ itoa(maxOne(m.Total)) } class="progress-vq block h-1.5 w-24 shrink-0 max-sm:w-12">{ itoa(m.Done) } of { itoa(m.Total) }</progress>
+			@milestoneClear(b)
+		</div>
+	}
 }
 
-// milestoneLinks are the milestone filter links, shared by the panel and
-// the disclosure.
-templ milestoneLinks(b board.Board) {
-	if len(b.Milestones) == 0 {
-		<p class="text-muted">No open milestones.</p>
-	}
-	for _, m := range b.Milestones {
-		<a
-			href={ templ.SafeURL(milestoneHref(b, m.ID)) }
-			class="block hover:text-accent"
-			if b.Filter.Milestone == m.ID {
-				aria-current="true"
-			}
-		>
-			<span class="font-medium text-ink">{ m.Name }</span>
-			if m.Due != "" {
-				<span class="text-muted">· { m.Due }</span>
-			}
-			<progress value={ itoa(m.Done) } max={ itoa(maxOne(m.Total)) } class="progress-vq mt-1 block h-1.5 w-full">{ itoa(m.Done) } of { itoa(m.Total) }</progress>
-			<span class="text-muted">{ itoa(m.Done) } of { itoa(m.Total) } done</span>
-		</a>
-	}
-	<a
-		href={ templ.SafeURL(milestoneHref(b, "none")) }
-		class="block text-muted hover:text-accent"
-		if b.Filter.Milestone == "none" {
-			aria-current="true"
-		}
-	>
-		No milestone · { itoa(b.NoMilestone) } open
+templ milestoneClear(b board.Board) {
+	<a href={ templ.SafeURL(FilterHref("/p/"+b.Project.Key+"/board", b.Filter.With("milestone", ""))) } aria-label="Clear the milestone filter" title="Clear the milestone filter" class="ml-auto shrink-0 rounded-sm p-0.5 hover:bg-paper-alt hover:text-accent">
+		@IconClass("close", "h-3.5 w-3.5")
 	</a>
 }
 

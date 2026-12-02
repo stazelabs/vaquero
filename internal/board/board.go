@@ -1,7 +1,8 @@
 // Package board builds the board and list views of a project: its tickets
 // grouped into status columns, narrowed by a Filter, with each card's
-// readiness and the milestone panel's progress. A board column shows at
-// most ColumnCap cards (VAQ-367).
+// readiness and the milestones' progress (the Milestone menu and the
+// strip naming the milestone the board is filtered to). A board column
+// shows at most ColumnCap cards (VAQ-367).
 //
 // It also builds the other read models the pages draw: LoadFocus
 // (focus.go: Next, Waiting with its reason, In flight by run then by
@@ -110,7 +111,8 @@ type Column struct {
 // than match.
 func (c Column) Capped() bool { return c.Total > len(c.Cards) }
 
-// MilestoneProgress is one open milestone in the panel.
+// MilestoneProgress is a milestone and how far along it is: one item of
+// the Milestone menu, and the board's strip when it is filtered to it.
 type MilestoneProgress struct {
 	ID, Name, Due string
 	Done, Total   int64
@@ -120,10 +122,10 @@ type MilestoneProgress struct {
 type Board struct {
 	Project     gen.Project
 	Filter      Filter
-	Active      []Column // todo, in progress, in review and done statuses, in order
-	Rails       []Column // backlog and cancelled statuses, in order
-	Milestones  []MilestoneProgress
-	NoMilestone int64 // open tickets without a milestone
+	Active      []Column            // todo, in progress, in review and done statuses, in order
+	Rails       []Column            // backlog and cancelled statuses, in order
+	Milestones  []MilestoneProgress // the open ones, and the filter's even when closed
+	NoMilestone int64               // open tickets without a milestone
 	// Tags is every tag on the project's tickets, sorted, whatever the
 	// filter: the filter bar's tag menu.
 	Tags []string
@@ -159,7 +161,7 @@ func Load(ctx context.Context, q *gen.Queries, files readiness.Files, p gen.Proj
 		return b, err
 	}
 	for _, m := range progress {
-		if m.ClosedAt.Valid {
+		if m.ClosedAt.Valid && m.ID != f.Milestone {
 			continue
 		}
 		mp := MilestoneProgress{ID: m.ID, Name: m.Name, Done: m.Done, Total: m.Total}

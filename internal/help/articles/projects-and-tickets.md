@@ -124,7 +124,7 @@ Links only describe how projects fit together: they don't hold up any work. To s
 
 ## Milestones
 
-A milestone is a named goal with a description and an optional due date. The board's side panel shows each open milestone's progress, and clicking one shows only its tickets. Close a milestone when it ships. Milestones are added and changed in project settings, or with `vaquero milestone` and [the API](/help/api).
+A milestone is a named goal with a description and an optional due date. The board's Milestone menu shows each open milestone's progress, and choosing one shows only its tickets. Close a milestone when it ships. Milestones are added and changed in project settings, or with `vaquero milestone` and [the API](/help/api).
 
 ## Moving a ticket to another project
 

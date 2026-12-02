@@ -71,28 +71,20 @@ func listGroupAnchor(v ListView, g ListGroup) string {
 	return statusAnchor(g.Group.ID)
 }
 
-// milestoneHref toggles the milestone filter to id.
-func milestoneHref(b board.Board, id string) string {
-	if b.Filter.Milestone == id {
-		id = ""
-	}
-	return FilterHref("/p/"+b.Project.Key+"/board", b.Filter.With("milestone", id))
-}
-
 func maxOne(n int64) int64 { return max(n, 1) }
 
-// milestoneFilterName names the milestone the board is filtered to ("No
-// milestone" for none), or "" when it isn't filtered by one.
-func milestoneFilterName(b board.Board) string {
-	if b.Filter.Milestone == "none" {
-		return "No milestone"
-	}
+// milestoneStripClass is the milestone strip's line above the columns.
+const milestoneStripClass = "mb-3 flex min-w-0 items-center gap-2 text-xs text-muted"
+
+// filteredMilestone is the milestone the board is filtered to, if the
+// project has it.
+func filteredMilestone(b board.Board) (board.MilestoneProgress, bool) {
 	for _, m := range b.Milestones {
 		if m.ID == b.Filter.Milestone {
-			return m.Name
+			return m, true
 		}
 	}
-	return ""
+	return board.MilestoneProgress{}, false
 }
 
 func listEmpty(groups []ListGroup) bool {
