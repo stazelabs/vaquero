@@ -246,7 +246,10 @@ func (c *Core) UpdateProject(ctx context.Context, by, projectID string, patch Pr
 				maps.Copy(f, repoRefusal)
 				repo = checked
 			}
-			if want.main != p.MainBranch && len(f) == 0 {
+			// Checked whatever git said: on a case-sensitive file system
+			// git refuses RUN-W as a missing branch, and this rule's words
+			// say why better.
+			if want.main != p.MainBranch {
 				if err := mainNotARunBranch(ctx, q, p.ID, want.main); err != nil {
 					inv, _ := errors.AsType[*Invalid](err)
 					if inv == nil {
