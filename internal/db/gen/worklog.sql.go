@@ -32,7 +32,7 @@ func (q *Queries) DeleteProjectWorkLog(ctx context.Context, projectID string) er
 
 const insertWorkLog = `-- name: InsertWorkLog :one
 INSERT INTO work_log (id, ticket_id, actor_id, body, at)
-VALUES (?, ?, ?, ?, ?) RETURNING id, ticket_id, actor_id, body, at
+VALUES (?, ?, ?, ?, ?) RETURNING id, ticket_id, actor_id, body, at, kind
 `
 
 type InsertWorkLogParams struct {
@@ -58,6 +58,7 @@ func (q *Queries) InsertWorkLog(ctx context.Context, arg InsertWorkLogParams) (W
 		&i.ActorID,
 		&i.Body,
 		&i.At,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -118,7 +119,7 @@ func (q *Queries) ListSessionLastWorkLog(ctx context.Context, ids []string) ([]L
 }
 
 const listWorkLog = `-- name: ListWorkLog :many
-SELECT w.id, w.ticket_id, w.actor_id, w.body, w.at, a.name AS author_name, a.display_name AS author_display_name
+SELECT w.id, w.ticket_id, w.actor_id, w.body, w.at, w.kind, a.name AS author_name, a.display_name AS author_display_name
 FROM work_log w JOIN actors a ON a.id = w.actor_id
 WHERE w.ticket_id = ?1
 ORDER BY w.at DESC, w.id DESC
@@ -136,6 +137,7 @@ type ListWorkLogRow struct {
 	ActorID           string
 	Body              string
 	At                string
+	Kind              string
 	AuthorName        string
 	AuthorDisplayName string
 }
@@ -156,6 +158,7 @@ func (q *Queries) ListWorkLog(ctx context.Context, arg ListWorkLogParams) ([]Lis
 			&i.ActorID,
 			&i.Body,
 			&i.At,
+			&i.Kind,
 			&i.AuthorName,
 			&i.AuthorDisplayName,
 		); err != nil {

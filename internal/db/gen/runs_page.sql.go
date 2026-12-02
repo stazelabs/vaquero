@@ -10,7 +10,7 @@ import (
 )
 
 const listRunReleaseDecisions = `-- name: ListRunReleaseDecisions :many
-SELECT d.id, d.project_id, d.run_id, d.kind, d.subject, d.question, d.options, d.recommendation, d.why, d.state, d.answer, d.answer_note, d.answered_by, d.answered_at, d.relayed_by, d.relayed_words, d.asked_by, d.asked_at, d.recommended, d.held, d.head, d.tag FROM release_runs rr JOIN decisions d ON d.id = rr.decision_id
+SELECT d.id, d.project_id, d.run_id, d.kind, d.subject, d.question, d.options, d.recommendation, d.why, d.state, d.answer, d.answer_note, d.answered_by, d.answered_at, d.relayed_by, d.relayed_words, d.asked_by, d.asked_at, d.recommended, d.held, d.head, d.tag, d.basis, d.source FROM release_runs rr JOIN decisions d ON d.id = rr.decision_id
 WHERE rr.run_id = ?
 ORDER BY d.asked_at, d.id
 `
@@ -48,6 +48,8 @@ func (q *Queries) ListRunReleaseDecisions(ctx context.Context, runID string) ([]
 			&i.Held,
 			&i.Head,
 			&i.Tag,
+			&i.Basis,
+			&i.Source,
 		); err != nil {
 			return nil, err
 		}

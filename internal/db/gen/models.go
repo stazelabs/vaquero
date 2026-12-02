@@ -80,6 +80,24 @@ type Blob struct {
 	Modified    string
 }
 
+type Brief struct {
+	ID        string
+	ProjectID string
+	Revision  int64
+	Body      string
+	CreatedAt string
+	UpdatedAt string
+	UpdatedBy string
+}
+
+type BriefRevision struct {
+	BriefID  string
+	Revision int64
+	Body     string
+	At       string
+	ActorID  string
+}
+
 type Comment struct {
 	ID        string
 	TicketID  string
@@ -138,6 +156,8 @@ type Decision struct {
 	Held           int64
 	Head           string
 	Tag            string
+	Basis          string
+	Source         string
 }
 
 type DecisionTicket struct {
@@ -411,4 +431,5 @@ type WorkLog struct {
 	ActorID  string
 	Body     string
 	At       string
+	Kind     string
 }

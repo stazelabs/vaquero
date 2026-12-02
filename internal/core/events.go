@@ -57,6 +57,9 @@ import (
 //     changed, tickets how many.
 //   - plan.created, plan.revised: PlanPayload, the plan's revision only;
 //     the text stays in plans and plan_revisions, never in an event.
+//   - brief.created, brief.revised: BriefPayload, the brief's revision
+//     only, a project event (VAQ-344); the text stays in briefs and
+//     brief_revisions.
 //   - decision.asked, decision.ruled, decision.answered,
 //     decision.withdrawn: DecisionPayload. The event's ticket is the
 //     decision's one ticket; a decision naming several (a group approval)
@@ -150,6 +153,8 @@ const (
 	EvTagDeleted        = "tag.deleted"
 	EvPlanCreated       = "plan.created"
 	EvPlanRevised       = "plan.revised"
+	EvBriefCreated      = "brief.created"
+	EvBriefRevised      = "brief.revised"
 	EvDecisionAsked     = "decision.asked"
 	EvDecisionRuled     = "decision.ruled"
 	EvDecisionAnswered  = "decision.answered"
@@ -218,6 +223,11 @@ type RefPayload struct {
 
 // PlanPayload is a plan.created or plan.revised event's payload.
 type PlanPayload struct {
+	Revision int64 `json:"revision"`
+}
+
+// BriefPayload is a brief.created or brief.revised event's payload.
+type BriefPayload struct {
 	Revision int64 `json:"revision"`
 }
 
@@ -292,7 +302,7 @@ func EventKinds() []string {
 		EvActorCreated, EvActorUpdated, EvTokenCreated, EvTokenRevoked,
 		EvTicketClaimed, EvTicketReleased, EvClaimLapsed,
 		EvTagRenamed, EvTagMerged, EvTagDeleted,
-		EvPlanCreated, EvPlanRevised, EvTicketMoved, EvRefAdded, EvRefRemoved,
+		EvPlanCreated, EvPlanRevised, EvBriefCreated, EvBriefRevised, EvTicketMoved, EvRefAdded, EvRefRemoved,
 		EvDecisionAsked, EvDecisionRuled, EvDecisionAnswered, EvDecisionWithdrawn, EvDecisionResumed,
 		EvSessionStarted, EvSessionEnded, EvSessionLapsed,
 		EvRunCreated, EvRunUpdated, EvRunRemoved, EvRunMerged,

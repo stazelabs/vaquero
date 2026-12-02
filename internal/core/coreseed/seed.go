@@ -9,7 +9,7 @@
 // answered by relay, with its approvals; a held question and a held plan
 // approval), runs (one with its tickets, changed once, and one removed)
 // acceptance criteria (a plain one met with a test, a Given/When/Then one
-// open), and an MCP log row. The upgrade fixture (scripts/fixture) and the export tests use it.
+// open), a project brief with two revisions, and an MCP log row. The upgrade fixture (scripts/fixture) and the export tests use it.
 //
 // A release with a new payload shape adds it here before make fixture;
 // TestSeedCarriesThisReleasesPayloads holds that.
@@ -354,6 +354,13 @@ func Seed(ctx context.Context, c *core.Core, q *gen.Queries, store blobs.Store, 
 	}
 	if _, err := c.SetCriterion(ctx, by, crit.ID, 1, core.CriterionMet,
 		[]core.Evidence{{Kind: core.EvidenceTest, Target: "internal/archive/archive_test.go:TestExportIncludesAttachments"}}, ""); err != nil {
+		return err
+	}
+	// A brief with two revisions (VAQ-344), the second an agent's.
+	if _, err := c.SaveBrief(ctx, by, vaq.ID, "A tracker for one person and their agents.", 0); err != nil {
+		return err
+	}
+	if _, err := c.SaveBrief(ctx, agent.ID, vaq.ID, "A tracker for one person and their agents.\n\n## Constraints\n\nOne binary, one SQLite file.", 1); err != nil {
 		return err
 	}
 	// Archived last: an archived project takes no new tickets or links.

@@ -48,7 +48,8 @@ type ListGroup struct {
 }
 
 // projectBar is a project view's top bar (VAQ-171): the icon and name,
-// the Focus/Board/List tabs (keeping the filter), Settings and New ticket.
+// the Brief tab (VAQ-344), the Focus/Board/List tabs (keeping the
+// filter), Settings and New ticket.
 // Below sm the tabs show glyphs only, their labels kept for screen readers.
 templ projectBar(p gen.Project, view string, f board.Filter) {
 	<span hidden data-project={ p.Key }></span>
@@ -56,7 +57,8 @@ templ projectBar(p gen.Project, view string, f board.Filter) {
 		@ProjectIcon(IconOf(p), "sm")
 		<h1 class="min-w-0 truncate text-sm font-semibold text-ink" title={ p.Name }><span class="sr-only">{ p.Key } </span>{ p.Name }</h1>
 	</div>
-	<nav aria-label="Project" class="ml-auto flex shrink-0 items-center gap-1">
+	<nav aria-label="Project" class="ml-auto flex shrink-0 items-center gap-1 max-sm:gap-0">
+		@viewTab("/p/"+p.Key+"/brief", "brief", "Brief", view == "brief")
 		@viewTab(FilterHref("/p/"+p.Key, f.ForBoard().With("category", "")), "focus", "Focus", view == "focus")
 		@viewTab(FilterHref("/p/"+p.Key+"/board", f.ForBoard().With("category", "")), "board", "Board", view == "board")
 		@viewTab(FilterHref("/p/"+p.Key+"/list", f), "list", "List", view == "list")

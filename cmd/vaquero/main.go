@@ -123,6 +123,7 @@ server:
 projects:
   projects     list projects
   project      new, show, edit, re-key, set the icon of or link a project
+  brief        show or save a project's brief
   statuses     list a project's statuses
   status       new, edit, move or delete a status
   milestones   list a project's milestones

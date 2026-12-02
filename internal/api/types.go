@@ -404,6 +404,17 @@ type Plan struct {
 	UpdatedAt string `json:"updated_at"`
 }
 
+// Brief is a project's brief at one revision (VAQ-344): the current one
+// from GET and PUT /projects/{key}/brief, an earlier one with ?revision=N.
+// UpdatedBy and UpdatedAt are who wrote that revision, and when.
+type Brief struct {
+	Project   string `json:"project"`
+	Revision  int64  `json:"revision"`
+	Body      string `json:"body"`
+	UpdatedBy string `json:"updated_by"`
+	UpdatedAt string `json:"updated_at"`
+}
+
 // Decision is a question for the owner, a ruling an agent (or the owner)
 // made, or an approval of a plan, a merge or a release. Tickets are keys;
 // people are names. Answered is "direct" when the owner answered without an

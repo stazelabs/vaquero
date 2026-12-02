@@ -397,6 +397,13 @@ func EventSentence(e EventView) string {
 			return fmt.Sprintf("revised the plan for %s (revision %d)", e.TicketKey, int64(n))
 		}
 		return "revised the plan for " + e.TicketKey
+	case core.EvBriefCreated:
+		return "wrote the brief for " + e.ProjectKey
+	case core.EvBriefRevised:
+		if n, ok := e.Payload["revision"].(float64); ok {
+			return fmt.Sprintf("revised the brief for %s (revision %d)", e.ProjectKey, int64(n))
+		}
+		return "revised the brief for " + e.ProjectKey
 	case core.EvDecisionAsked, core.EvDecisionRuled, core.EvDecisionAnswered, core.EvDecisionWithdrawn, core.EvDecisionResumed:
 		return decisionSentence(e)
 	// A tag event is a project's; on a ticket's history (Reader set) it
@@ -634,7 +641,7 @@ var eventIcons = map[string]string{
 var prefixIcons = map[string]string{
 	"project": "project", "status": "settings", "milestone": "milestone",
 	"comment": "comment", "attachment": "attachment", "link": "link", "token": "token", "tag": "tag",
-	"plan": "plan", "decision": "decision", "ref": "link", "run": "run", "view": "view",
+	"plan": "plan", "brief": "brief", "decision": "decision", "ref": "link", "run": "run", "view": "view",
 }
 
 // EventIcon is the glyph an activity line starts with.

@@ -34,6 +34,8 @@ Every command that talks to a server takes `--server NAME`, `--agent NAME` and `
 | `vaquero project icon KEY --monogram\|--glyph NAME\|--image FILE\|--remove-image` | Set its [icon](/help/projects-and-tickets#project-icons): its monogram, a glyph from the list, or a PNG, JPEG or WebP image of up to 256 KB. `--remove-image` deletes the uploaded image; if the project was showing it, it shows its monogram instead |
 | `vaquero project link KEY depends-on\|relates OTHER` | Say the project depends on or relates to another; see [Project links](/help/projects-and-tickets#project-links). `vaquero project show` lists its links with their ids |
 | `vaquero project unlink KEY ID\|OTHER` | Remove one of its links by id, or every link between it and another project |
+| `vaquero brief show KEY [--revision N]` | A project's [brief](/help/briefs): its revision, who wrote it and when, then its text; `--revision` shows an earlier one |
+| `vaquero brief save KEY FILE\|- [--revision N]` | Write the brief from a file, or `-` for standard input. A project's first brief needs no `--revision`; after that, pass the revision you read. If someone saved since, nothing is written, the brief as it is now is printed and the exit code is 3 |
 | `vaquero statuses KEY` | A project's statuses in board order, with each one's category and ticket count |
 | `vaquero status new KEY NAME --category C [--before S \| --after S]` | Create a status; without `--before` or `--after` it goes after the last status of its category. Categories are `backlog`, `todo`, `in progress`, `in review`, `done` and `cancelled` |
 | `vaquero status edit KEY NAME --name NEW` | Rename a status |
@@ -126,7 +128,7 @@ Every command now has the same verbs: `new`, `edit`, `delete`, `list` and `show`
 | 0 | Done |
 | 1 | Failed; the reason is on standard error |
 | 2 | Used wrongly; the usage line is on standard error |
-| 3 | The ticket changed since you read it (`--version` was stale), or its plan did (`plan save --revision` was stale). The ticket or plan as it is now is printed; read it, then retry |
+| 3 | The ticket changed since you read it (`--version` was stale), or its plan did (`plan save --revision` was stale), or a project's brief (`brief save --revision`). The ticket, plan or brief as it is now is printed; read it, then retry |
 | 4 | `vaquero wait` only: `--timeout` passed before what it waits for happened |
 | 5 | `vaquero wait` only: a decision it waits on was withdrawn |
 
