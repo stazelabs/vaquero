@@ -321,3 +321,20 @@ func (panicky) Trigger() []byte { return []byte{'!'} }
 func (panicky) Parse(ast.Node, text.Reader, gparser.Context) ast.Node {
 	panic("parser bug")
 }
+
+// VAQ-339: a hand-typed marker far above next is foreign and renumbered;
+// one within FarAbove keeps its number.
+func TestMarkFarAboveNextIsForeign(t *testing.T) {
+	res := Mark("## Acceptance criteria\n- AC-999999999: a\n", nil, 3)
+	if want := "## Acceptance criteria\n- AC-3: a\n"; res.Body != want || res.Next != 4 {
+		t.Fatalf("body %q next %d, want %q next 4", res.Body, res.Next, want)
+	}
+	res = Mark("## Acceptance criteria\n- AC-1003: a\n", nil, 3)
+	if want := "## Acceptance criteria\n- AC-1003: a\n"; res.Body != want || res.Next != 1004 {
+		t.Fatalf("within FarAbove: body %q next %d", res.Body, res.Next)
+	}
+	res = Mark("## Acceptance criteria\n- AC-1004: a\n", nil, 3)
+	if want := "## Acceptance criteria\n- AC-3: a\n"; res.Body != want {
+		t.Fatalf("just past FarAbove: body %q", res.Body)
+	}
+}

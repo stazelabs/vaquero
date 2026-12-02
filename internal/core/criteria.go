@@ -102,16 +102,19 @@ func (cc criteriaChange) payload() criteriaChange {
 }
 
 // markCriteria marks body's criteria for ticket t inside a save that changes
-// t's description, and keeps the criteria rows in step: new items get rows
-// (on the first take-up only, when legacy is set and t has no rows at all,
-// a legacy "- [x]" one is met with LegacyCheckedNote as by's note; later
-// every new one is open, and a ticket being created (creating) takes none
-// as met; a save whose marked body equals the stored one writes nothing), items gone from the text are removed, a kept one whose text
-// changed has it stored and, when it was met or waived, goes back to open
-// (reset): its evidence or waiver was for the old text. It sets t's next_ac and
-// returns the marked body. A body the parser can't read is stored as given,
-// its criteria left alone. The caller has checked the version and the
-// unmarked body.
+// t's description, and keeps the criteria rows in step: new items get rows,
+// items gone from the text are removed, and a kept one whose text changed has
+// it stored and, when it was met or waived, goes back to open (reset): its
+// evidence or waiver was for the old text. New rows are open, except on the
+// first take-up when legacy is set and t has no rows at all: there a "- [x]"
+// item is met, with LegacyCheckedNote as by's note. Saves and ImportTicket
+// set legacy; CreateTicket doesn't, so a new ticket's ticked boxes start
+// open. creating is set by both CreateTicket and ImportTicket: the body is
+// new, so its rows are written even when marking leaves the body as it was;
+// otherwise a save whose marked body equals the stored one writes nothing. It sets t's
+// next_ac and returns the marked body. A body the parser can't read is
+// stored as given, its criteria left alone. The caller has checked the
+// version and the unmarked body.
 func (c *Core) markCriteria(ctx context.Context, q *gen.Queries, by string, t gen.Ticket, body string, legacy, creating bool) (string, criteriaChange, error) {
 	var cc criteriaChange
 	rows, err := q.ListCriteria(ctx, t.ID)
