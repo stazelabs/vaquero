@@ -220,8 +220,10 @@ templ columnMore(b board.Board, c board.Column) {
 	}
 }
 
+// cards is a column's card list; a capped one is marked data-capped, so a
+// drop at its foot takes the last place shown (app.js, VAQ-367).
 templ cards(b board.Board, c board.Column) {
-	<ol data-board-column data-status={ c.Status.ID } class="min-h-12 space-y-1.5">
+	<ol data-board-column data-status={ c.Status.ID } data-capped?={ c.Capped() } class="min-h-12 space-y-1.5">
 		for _, k := range c.Cards {
 			@card(k)
 		}

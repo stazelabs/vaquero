@@ -43,8 +43,10 @@ func TestBoardColumnsCapped(t *testing.T) {
 	}
 }
 
-// A drop below a capped column's last shown card sends that card as
-// before, and lands right after it, above the hidden ones (VAQ-367).
+// Core puts a card moved with a capped column's last shown card as before
+// right after it, past the cut (VAQ-367); so the board, for a drop at a
+// capped column's foot, sends that card as after instead (app.js,
+// TestDragToFootOfCappedColumn).
 func TestDropBelowCappedColumnLandsAfterLastShown(t *testing.T) {
 	e := newEnv(t)
 	for i := range board.ColumnCap + 3 {

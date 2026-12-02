@@ -174,6 +174,51 @@ func TestDragToEmptyColumn(t *testing.T) {
 	})
 }
 
+// A card dropped below a capped column's last shown card takes the last
+// place shown, just above the card that held it, so it stays in view and
+// that card moves past the cut (VAQ-367).
+func TestDragToFootOfCappedColumn(t *testing.T) {
+	env := webtest.New(t)
+	f := newProject(t, env, "WEB")
+	for i := range 21 { // WEB-1 to WEB-21: one more than a column shows
+		f.ticket(fmt.Sprint("Todo ", i+1), "")
+	}
+	f.ticket("Moved", "In progress") // WEB-22
+	shown := make([]string, 20)
+	for i := range shown {
+		shown[i] = fmt.Sprint("WEB-", i+1)
+	}
+	p := open(t, env, 1600, 2400)
+	p.goTo("/p/WEB/board")
+	p.until(columnIs(f, "Todo", shown...))
+	count := `document.querySelector('section[aria-label="Todo"] [data-column-count]').textContent.trim()`
+	if got := eval[string](p, count); got != "21" {
+		t.Fatalf("Todo counts %q, want 21", got)
+	}
+	if !eval[bool](p, `document.querySelector(`+js(list(f, "Todo"))+`).hasAttribute("data-capped")`) {
+		t.Fatal("the capped Todo column isn't marked data-capped")
+	}
+	events := f.events()
+	p.markBoard()
+
+	from := p.grab("WEB-22")
+	to := p.rect(card("WEB-20"))
+	x, y := to.cx(), to.Bottom-4
+	p.moveTo(from.cx(), from.cy(), x, y, columnIs(f, "Todo", append(shown, "WEB-22")...))
+	p.release(x, y)
+	p.until(boardSwapped)
+
+	want := append(shown[:19:19], "WEB-22")
+	p.until(columnIs(f, "Todo", want...))
+	p.until(count + ` === "22"`)
+	if got, all := f.column("Todo"), append(want[:20:20], "WEB-20", "WEB-21"); !equal(got, all) {
+		t.Fatalf("Todo in the database = %v, want %v", got, all)
+	}
+	if n := f.events(); n != events+1 {
+		t.Fatalf("events %d → %d, want one", events, n)
+	}
+}
+
 // watchStream counts the live stream's change events.
 func (p *page) watchStream() {
 	p.t.Helper()

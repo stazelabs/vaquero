@@ -313,14 +313,23 @@ window.vqDragging = false;
           dropSeq += 1;
           drops[dropSeq] = { item: ev.item, from: ev.from, index: ev.oldIndex };
           var board = document.getElementById("board");
+          var before = key(ev.item.previousElementSibling);
+          var after = key(ev.item.nextElementSibling);
+          // At the foot of a capped column the card would land past the
+          // cut and vanish; it takes the last place shown instead, just
+          // above the card that held it (VAQ-367).
+          if (ev.to.hasAttribute("data-capped") && !after && before) {
+            after = before;
+            before = "";
+          }
           window.htmx.ajax("POST", "/t/" + key(ev.item) + "/move", {
             target: "#board",
             swap: "outerHTML",
             headers: { "Vaquero-Drop": String(dropSeq) },
             values: {
               status: ev.to.dataset.status,
-              before: key(ev.item.previousElementSibling),
-              after: key(ev.item.nextElementSibling),
+              before: before,
+              after: after,
               filter: board ? board.dataset.filter : "",
             },
           });
