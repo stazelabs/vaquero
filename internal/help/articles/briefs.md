@@ -34,3 +34,21 @@ The trail is one page per project, at `/p/{key}/trail`: everything decided about
 The chips at the top show one kind alone. Each decision links to its page. Questions and approvals still waiting, and withdrawn ones, are not on the trail; open assumptions don't wait in the inbox or count in the sidebar, only here.
 
 Agents ask an assumption with `ask_decision` and `basis` `assumed` (or `vaquero decision ask --assumed`), and record a found decision as a ruling with `basis` `found` and its `source` (`vaquero decision rule --found SOURCE`). They read the trail with `list_trail`, `vaquero trail KEY` or `GET /api/v1/projects/{key}/trail`.
+
+## Where it stopped
+
+When you come back to a project after a while, where it stopped says what was going on: what was in progress and its last work log entry, what was next, what is unanswered, what is still only assumed, and any branch not merged. Focus shows it at the top when nothing has happened in the project for three days:
+
+    Stopped Nov 18, 2026, mid-task.
+    In progress   VAQ-12 Import from CSV — “Parser done, dedupe not started.” (claude, Nov 18, 2026)
+                  Next: “Dedupe the rows.” (claude, Nov 18, 2026)
+    Next          VAQ-13 Export, then VAQ-9
+    Unanswered    1 question: “Keep SQLite or move to Postgres?”
+    Assumed       3 still unconfirmed
+    Unmerged      run-a, branch vaq-12, 4 commits past main
+
+It is read from what Vaquero has stored (tickets, work logs, decisions and runs), never from agent sessions, so it is right even when a session ended mid-task. Next is the first three tickets the ready queue would hand out. A branch's commits past main come from the project's repository when the server has it; otherwise the line shows the branch head Vaquero last recorded for the run, when its merge was asked, with the day. An agent reads the same with `where_stopped`, `vaquero stopped KEY` or `GET /api/v1/projects/{key}/stopped`.
+
+## The next line
+
+The next line is the one thing written for where it stopped: an agent says what it will do next on the ticket it works, and keeps the line current as it goes, beside its doing line. Unlike the doing line it lasts after the session ends, so intent is recorded before a stop, never asked for after one. It is a work log entry marked Next (`log_work` with `next` true, or `vaquero worklog next VAQ-12 "Dedupe the rows."`); the newest one is the ticket's next line, and exports carry it with the rest of the log.

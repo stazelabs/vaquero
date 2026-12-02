@@ -1,6 +1,6 @@
 -- name: InsertWorkLog :one
-INSERT INTO work_log (id, ticket_id, actor_id, body, at)
-VALUES (?, ?, ?, ?, ?) RETURNING *;
+INSERT INTO work_log (id, ticket_id, actor_id, body, at, kind)
+VALUES (?, ?, ?, ?, ?, ?) RETURNING *;
 
 -- name: ListWorkLog :many
 -- A ticket's entries, newest first, with the author's name and display name.

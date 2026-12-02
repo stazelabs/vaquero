@@ -20,6 +20,15 @@ func init() {
 				_, err := c.AddWorkLog(bg, f.Owner.ID, f.T1.ID, "   ")
 				return err
 			}},
+		coreOp{"AddWorkLogKind",
+			func(c *core.Core, f fixture) error {
+				_, err := c.AddWorkLogKind(bg, f.Owner.ID, f.T1.ID, core.WorkLogNext, "Dedupe next.")
+				return err
+			},
+			func(c *core.Core, f fixture) error {
+				_, err := c.AddWorkLogKind(bg, f.Owner.ID, f.T1.ID, "later", "Dedupe next.")
+				return err
+			}},
 	)
 }
 
@@ -94,5 +103,42 @@ func TestDeleteProjectRemovesWorkLog(t *testing.T) {
 	}
 	if n := count(t, d, `SELECT count(*) FROM pragma_foreign_key_check`); n != 0 {
 		t.Fatalf("%d foreign key violations", n)
+	}
+}
+
+// VAQ-346: a next line is a work log entry of kind next, with one
+// work.logged event saying so; any other kind is refused, writing nothing.
+func TestAddWorkLogNext(t *testing.T) {
+	c, d, f := newFixture(t)
+	before := eventCount(t, d)
+	w, err := c.AddWorkLogKind(bg, f.Owner.ID, f.T1.ID, core.WorkLogNext, "Dedupe the rows next. \n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Kind != core.WorkLogNext || w.Body != "Dedupe the rows next." {
+		t.Fatalf("%+v", w)
+	}
+	if eventCount(t, d) != before+1 || lastKind(t, c) != core.EvWorkLogged {
+		t.Fatalf("events %d, last %s", eventCount(t, d)-before, lastKind(t, c))
+	}
+	if p := lastPayload(t, c); p["entry_id"] != w.ID || p["kind"] != "next" {
+		t.Fatalf("payload %v", p)
+	}
+	plain, err := c.AddWorkLog(bg, f.Owner.ID, f.T1.ID, "Parser done.")
+	if err != nil || plain.Kind != "" {
+		t.Fatalf("%+v %v", plain, err)
+	}
+	if p := lastPayload(t, c); p["kind"] != nil {
+		t.Fatalf("an ordinary entry's payload names a kind: %v", p)
+	}
+	before = eventCount(t, d)
+	for _, kind := range []string{"Next", "done", "nextx"} {
+		_, err := c.AddWorkLogKind(bg, f.Owner.ID, f.T1.ID, kind, "x")
+		fieldErr(t, err, "kind", "An entry is ordinary or next.")
+	}
+	_, err = c.AddWorkLogKind(bg, f.Owner.ID, f.T1.ID, core.WorkLogNext, " ")
+	fieldErr(t, err, "body", "Write what was done.")
+	if eventCount(t, d) != before {
+		t.Fatal("a refused entry wrote an event")
 	}
 }

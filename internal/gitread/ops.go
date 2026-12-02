@@ -596,6 +596,27 @@ func (g *Repo) RecentCommits(ctx context.Context, branch string, since time.Time
 	return len(cs), err
 }
 
+// CommitsPastMain counts the commits a local branch has that main hasn't
+// (main..branch) in one rev-list, for where a project stopped (VAQ-346);
+// ErrNoRev when the repo has no such branch.
+func (g *Repo) CommitsPastMain(ctx context.Context, branch string) (int, error) {
+	if !ValidRev(branch) {
+		return 0, ErrInvalid
+	}
+	out, err := g.git(ctx, "rev-list", "--count", "--end-of-options", "^"+g.mainRef(), "refs/heads/"+branch)
+	if err != nil {
+		if exitCode(err) == 128 {
+			return 0, fmt.Errorf("%w: %s", ErrNoRev, branch)
+		}
+		return 0, err
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		return 0, fmt.Errorf("gitread: unexpected rev-list output")
+	}
+	return n, nil
+}
+
 // Merged reports whether branch is merged into main (its commit is an
 // ancestor of main's).
 func (g *Repo) Merged(ctx context.Context, branch string) (bool, error) {

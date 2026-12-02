@@ -326,7 +326,12 @@ type (
 
 	logWorkArgs struct {
 		Key  string `json:"key" jsonschema:"The ticket's key, such as VAQ-12."`
-		Body string `json:"body" jsonschema:"What was done, in Markdown: one to 4,000 characters."`
+		Body string `json:"body" jsonschema:"What was done, in Markdown: one to 4,000 characters. With next, what comes next."`
+		Next bool   `json:"next,omitempty" jsonschema:"True to set the ticket's next line: what you will do next, kept current while you work, so where it stopped can say it if your session ends."`
+	}
+
+	whereStoppedArgs struct {
+		Project string `json:"project" jsonschema:"The project's key, such as VAQ."`
 	}
 
 	listWorkLogArgs struct {
@@ -344,7 +349,7 @@ type (
 var toolNames = []string{
 	"answer_decision", "ask_decision", "bulk_update", "claim_ticket", "create_comment", "create_reference", "create_run", "create_ticket", "delete_reference", "get_brief", "get_me", "get_plan", "get_run", "get_ticket",
 	"go_decision", "heartbeat", "link_tickets", "list_audits", "list_commits", "list_criteria", "list_decisions", "list_projects", "list_runs", "list_sessions", "list_statuses", "list_tags", "list_tickets", "list_trail", "list_work_log", "log_work", "move_ticket", "read_file", "ready_tickets", "recent_activity", "record_audit", "save_brief", "save_plan",
-	"search", "set_doing", "unclaim_ticket", "unlink_tickets", "update_criterion", "update_run", "update_ticket", "wait", "withdraw_decision",
+	"search", "set_doing", "unclaim_ticket", "unlink_tickets", "update_criterion", "update_run", "update_ticket", "wait", "where_stopped", "withdraw_decision",
 }
 
 // WaitSeconds is how long the wait tool holds its request: under the 60 s
@@ -534,6 +539,11 @@ func addTools(s *mcp.Server, c *caller) {
 			}
 			return get("/projects/"+url.PathEscape(in.Project)+"/trail", q)
 		})
+	add(s, c, "where_stopped", "Where a project stopped", true,
+		"Where a project's work stopped, read from stored facts, so it is right after a session ended mid-task: the in-progress tickets with each one's last work log entry and next line, the next three ready tickets, the open questions (assumptions counted apart), and the unmerged runs with their commits past main when the server has the repository, else the last head Vaquero recorded. idle says nothing happened for three days. Read it before resuming a project.",
+		func(in whereStoppedArgs) request {
+			return get("/projects/"+url.PathEscape(in.Project)+"/stopped", nil)
+		})
 	add(s, c, "list_decisions", "List decisions", true,
 		"Questions, rulings and approvals, newest first, each with its options, state, answer (direct from the owner or relayed), and for an approved plan the approvals it pinned. An approval answered Approve with held true isn't a go yet: wait until held is false (the owner's Go).",
 		func(in listDecisionsArgs) request {
@@ -666,9 +676,13 @@ func addTools(s *mcp.Server, c *caller) {
 			return viewed(post(ticketPath(in.Key, "/comments"), map[string]string{"body": in.Body}), in.View)
 		})
 	add(s, c, "log_work", "Log work on a ticket", false,
-		"Append an entry to a ticket's work log: what you did, in Markdown, up to 4,000 characters. Entries can't be edited or deleted. Use comments for questions to the owner; use the log for progress.",
+		"Append an entry to a ticket's work log: what you did, in Markdown, up to 4,000 characters. With next true, the entry is the ticket's next line instead: what you will do next. Keep it current while you work (the newest one counts), so where it stopped can say it if your session ends. Entries can't be edited or deleted. Use comments for questions to the owner; use the log for progress.",
 		func(in logWorkArgs) request {
-			return post(ticketPath(in.Key, "/work-log"), map[string]string{"body": in.Body})
+			b := map[string]any{"body": in.Body}
+			if in.Next {
+				b["next"] = true
+			}
+			return post(ticketPath(in.Key, "/work-log"), b)
 		})
 	add(s, c, "save_brief", "Save a project's brief", false,
 		"Write a project's brief, or revise it: send the whole text and the revision you read. If someone saved since, nothing is written and the error says so; read it again with get_brief.",

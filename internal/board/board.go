@@ -7,7 +7,8 @@
 // status, Finished), LoadList, LoadNow (now.go: the live agent sessions,
 // for the sidebar's Now group and Working now), LoadLive (live.go: Live's
 // Waiting on you, Working now and Stream), LoadProjectStats (stats.go: the
-// projects page) and LoadProjectLinks (projectlinks.go). Each reads in a
+// projects page), LoadProjectLinks (projectlinks.go) and LoadStopped
+// (stopped.go: where a project's work stopped, VAQ-346). Each reads in a
 // fixed number of queries however many projects, tickets or sessions there
 // are; TestProjectsStatsOneQuery counts them for the projects page.
 //

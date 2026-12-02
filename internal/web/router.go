@@ -365,6 +365,7 @@ func mountAPI(r chi.Router, d handlers.Deps) {
 	r.Get("/projects/{key}/brief", handlers.APIBrief(d))
 	r.Put("/projects/{key}/brief", handlers.APIBriefSave(d))
 	r.Get("/projects/{key}/trail", handlers.APITrail(d))
+	r.Get("/projects/{key}/stopped", handlers.APIStopped(d))
 	r.Get("/projects/{key}/runs", handlers.APIRuns(d))
 	r.Post("/projects/{key}/runs", handlers.APIRunCreate(d))
 	r.Get("/projects/{key}/audits", handlers.APIAudits(d))

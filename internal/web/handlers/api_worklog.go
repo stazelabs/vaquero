@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/stazelabs/vaquero/internal/api"
+	"github.com/stazelabs/vaquero/internal/board"
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/db/gen"
 )
@@ -14,7 +15,7 @@ const (
 )
 
 func workLogDTO(w gen.WorkLog, key, author string) api.WorkLogEntry {
-	return api.WorkLogEntry{ID: w.ID, Ticket: key, Author: author, Body: w.Body, At: w.At}
+	return api.WorkLogEntry{ID: w.ID, Ticket: key, Author: author, Body: w.Body, At: w.At, Next: w.Kind == core.WorkLogNext}
 }
 
 // APIWorkLogList is GET /api/v1/tickets/{ticket}/work-log?limit=N: a
@@ -37,27 +38,35 @@ func APIWorkLogList(d Deps) http.HandlerFunc {
 			if row.AuthorDisplayName != "" {
 				name = row.AuthorDisplayName
 			}
-			out.Entries = append(out.Entries, workLogDTO(gen.WorkLog{ID: row.ID, TicketID: row.TicketID, ActorID: row.ActorID, Body: row.Body, At: row.At}, key, name))
+			out.Entries = append(out.Entries, workLogDTO(gen.WorkLog{ID: row.ID, TicketID: row.TicketID, ActorID: row.ActorID, Body: row.Body, At: row.At, Kind: row.Kind}, key, name))
 		}
 		api.WriteJSON(w, http.StatusOK, out)
 	}
 }
 
-// APIWorkLogCreate is POST /api/v1/tickets/{ticket}/work-log {body}; the
-// answer carries a warning when someone else holds a live claim.
+// APIWorkLogCreate is POST /api/v1/tickets/{ticket}/work-log {body, next};
+// next true writes a next line (VAQ-346). The answer carries a warning
+// when someone else holds a live claim.
 func APIWorkLogCreate(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		t, p, ok := apiTicket(w, r, d)
 		if !ok {
 			return
 		}
-		var in struct{ Body string }
+		var in struct {
+			Body string
+			Next bool
+		}
 		if f := api.Decode(r, &in); f != nil {
 			api.WriteFailure(w, f)
 			return
 		}
 		a := apiActor(r)
-		e, err := d.Core.AddWorkLog(r.Context(), a.ID, t.ID, in.Body)
+		kind := core.WorkLogDone
+		if in.Next {
+			kind = core.WorkLogNext
+		}
+		e, err := d.Core.AddWorkLogKind(r.Context(), a.ID, t.ID, kind, in.Body)
 		if err != nil {
 			apiCoreFail(w, r, d, p, err)
 			return
@@ -69,4 +78,14 @@ func APIWorkLogCreate(d Deps) http.HandlerFunc {
 		}
 		api.WriteJSON(w, http.StatusCreated, out)
 	}
+}
+
+// workLogFirstLine is an entry's first line for a page (board.FirstLine),
+// "Next: …" for a next line (VAQ-346).
+func workLogFirstLine(body, kind string) string {
+	first := board.FirstLine(body, workLogFirst)
+	if kind == core.WorkLogNext {
+		return "Next: " + first
+	}
+	return first
 }

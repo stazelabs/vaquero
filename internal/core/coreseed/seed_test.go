@@ -40,6 +40,7 @@ func TestSeedCarriesThisReleasesPayloads(t *testing.T) {
 		"a work log entry in a session": `SELECT count(*) FROM events WHERE kind = 'work.logged'
 			AND json_extract(meta, '$.session_id') IS NOT NULL`,
 		"a work log entry": `SELECT count(*) FROM work_log WHERE actor_id NOT IN (SELECT actor_id FROM sessions)`,
+		"a next line":      `SELECT count(*) FROM work_log WHERE kind = 'next'`,
 		"a run with its tickets": `SELECT count(*) FROM runs r WHERE r.name = 'run-1'
 			AND (SELECT count(*) FROM run_tickets rt WHERE rt.run_id = r.id) = 2`,
 		"a run made with its tickets": `SELECT count(*) FROM events WHERE kind = 'run.created'

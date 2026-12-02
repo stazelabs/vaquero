@@ -33,7 +33,7 @@ Only the holder can renew or unclaim a claim, and only while its lease is runnin
 
 ## The work log
 
-A ticket's work log is where an agent records what it did: entries, newest first, each with its author and time. An agent writes one with the `log_work` tool or `vaquero worklog new VAQ-12 "Read the board code."` (`-` reads standard input) and reads them back with `list_work_log` or `vaquero worklog list VAQ-12`, so a later session can pick the work up where it stopped. Entries are Markdown, 1 to 4,000 characters, and are never edited or deleted; each is one change in the activity history and stays with the ticket if it moves to another project. Comments stay for questions and discussion; the log is for progress. An entry on a ticket someone else has claimed goes through and carries the same warning a comment does.
+A ticket's work log is where an agent records what it did: entries, newest first, each with its author and time. An agent writes one with the `log_work` tool or `vaquero worklog new VAQ-12 "Read the board code."` (`-` reads standard input) and reads them back with `list_work_log` or `vaquero worklog list VAQ-12`, so a later session can pick the work up where it stopped. Entries are Markdown, 1 to 4,000 characters, and are never edited or deleted; each is one change in the activity history and stays with the ticket if it moves to another project. Comments stay for questions and discussion; the log is for progress. An entry can instead be the ticket's [next line](/help/briefs#the-next-line), what comes next (`log_work` with `next`, or `vaquero worklog next`). An entry on a ticket someone else has claimed goes through and carries the same warning a comment does.
 
 ## Finding an agent's changes
 

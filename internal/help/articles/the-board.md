@@ -12,6 +12,8 @@ A project opens on Focus, which answers what's next and what just finished. It h
 - **In flight** shows the in progress tickets, then the in review ones, eight to a status before "N more". Each card shows its claim, as on the board.
 - **Just finished** shows the tickets done in the last seven days, newest first, each with its day: "today", "yesterday", then the weekday. It shows eight before "N more this week"; "Older: in List" opens the list on done tickets.
 
+When nothing has happened in the project for three days, Focus opens with [where it stopped](/help/briefs#where-it-stopped) above the lanes.
+
 Focus takes the same filters as the board, and a board address bookmarked before Focus existed (`/p/KEY?tag=ui`) opens Focus with its filters. The board itself is at `/p/KEY/board`. The tabs under the project name, Focus, Board and List, keep the filters as you switch. Focus updates itself like the board, and the lanes you opened stay open.
 
 ## Runs on cards

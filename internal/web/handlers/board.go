@@ -81,8 +81,27 @@ func ProjectFocus(d Deps) http.HandlerFunc {
 			serverError(w, r, d, err)
 			return
 		}
-		render(w, r, d, http.StatusOK, templates.FocusPage(templates.FocusView{Focus: fo, Bar: bar, Work: work}))
+		stopped, err := focusStopped(r, d, p)
+		if err != nil {
+			serverError(w, r, d, err)
+			return
+		}
+		render(w, r, d, http.StatusOK, templates.FocusPage(templates.FocusView{Focus: fo, Bar: bar, Work: work, Stopped: stopped}))
 	}
+}
+
+// focusStopped is where p stopped when p is idle (VAQ-346), for the top of
+// Focus; nil while it isn't, which costs one read.
+func focusStopped(r *http.Request, d Deps, p gen.Project) (*board.Stopped, error) {
+	_, idle, err := board.LastEvent(r.Context(), d.R, p, d.Now())
+	if err != nil || !idle {
+		return nil, err
+	}
+	st, err := loadStopped(r.Context(), d, p, d.Actor)
+	if err != nil {
+		return nil, err
+	}
+	return &st, nil
 }
 
 // FocusFragment is the Focus view's lanes, for live refreshes.

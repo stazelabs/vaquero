@@ -16,7 +16,6 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/stazelabs/vaquero/internal/api"
-	"github.com/stazelabs/vaquero/internal/board"
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/db/gen"
 	"github.com/stazelabs/vaquero/internal/idgen"
@@ -504,7 +503,7 @@ func workLogView(ctx context.Context, d Deps, ticketID string, now time.Time, v 
 		at, _ := timefmt.Parse(w.At)
 		v.WorkLog = append(v.WorkLog, templates.WorkLogRow{
 			ID: w.ID, Author: core.ActorName(gen.Actor{Name: w.AuthorName, DisplayName: w.AuthorDisplayName}), AuthorID: w.ActorID,
-			Ago: timefmt.Ago(at, now, nil), First: board.FirstLine(w.Body, workLogFirst),
+			Ago: timefmt.Ago(at, now, nil), First: workLogFirstLine(w.Body, w.Kind), Next: w.Kind == core.WorkLogNext,
 		})
 		bodies = append(bodies, w.Body)
 	}

@@ -166,6 +166,8 @@ func TestHostileRepoConfig(t *testing.T) {
 	check("BranchCommits", err)
 	_, err = g.Merged(ctx, "feat")
 	check("Merged", err)
+	_, err = g.CommitsPastMain(ctx, "feat")
+	check("CommitsPastMain", err)
 	feat, err := g.BranchHead(ctx, "feat")
 	check("BranchHead", err)
 	_, err = g.IsAncestor(ctx, c, feat)

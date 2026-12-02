@@ -107,7 +107,7 @@ func (q *Queries) ListRunSessions(ctx context.Context, arg ListRunSessionsParams
 }
 
 const listRunWorkLog = `-- name: ListRunWorkLog :many
-SELECT w.id, w.ticket_id, w.actor_id, w.body, w.at,
+SELECT w.id, w.ticket_id, w.actor_id, w.body, w.at, w.kind,
        a.name AS author_name, a.display_name AS author_display_name,
        p.key AS project_key, t.number AS ticket_number
 FROM run_tickets rt
@@ -131,6 +131,7 @@ type ListRunWorkLogRow struct {
 	ActorID           string
 	Body              string
 	At                string
+	Kind              string
 	AuthorName        string
 	AuthorDisplayName string
 	ProjectKey        string
@@ -154,6 +155,7 @@ func (q *Queries) ListRunWorkLog(ctx context.Context, arg ListRunWorkLogParams) 
 			&i.ActorID,
 			&i.Body,
 			&i.At,
+			&i.Kind,
 			&i.AuthorName,
 			&i.AuthorDisplayName,
 			&i.ProjectKey,

@@ -155,11 +155,13 @@ type FieldChoices struct {
 const WorkLogShown = 50
 
 // WorkLogRow is one work log entry on the ticket page: its author, age,
-// first line (First, cut, for the line above the comments) and body.
+// first line (First, cut, for the line above the comments; "Next: …" for
+// a next line) and body. Next marks a next line (VAQ-346).
 type WorkLogRow struct {
 	ID, Author, AuthorID, Ago, First string
 	AuthorHref                       string // Activity filtered by who, "" for no link
 	Body                             template.HTML
+	Next                             bool
 }
 
 // ReadinessView is whether a todo is ready, or the one reason it isn't
@@ -845,6 +847,9 @@ templ workLogPart(v TicketView) {
 							@Avatar(ActorOf(ctx, w.AuthorID, w.Author), "sm")
 							@actorName(w.Author, w.AuthorHref, "font-medium text-ink")
 							{ " · " + w.Ago }
+							if w.Next {
+								@nextMark()
+							}
 						</p>
 						<div class={ "mt-1 " + proseClass }>
 							@templ.Raw(string(w.Body))
@@ -1296,4 +1301,10 @@ templ BodyChanges(d bodyDiff) {
 			}
 		</pre>
 	}
+}
+
+// nextMark labels a work log entry that is a next line (VAQ-346): what
+// comes next, not what was done.
+templ nextMark() {
+	<span data-next-line class="rounded-md border border-line px-1 font-medium text-ink">Next</span>
 }

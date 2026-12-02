@@ -31,8 +31,8 @@ func (q *Queries) DeleteProjectWorkLog(ctx context.Context, projectID string) er
 }
 
 const insertWorkLog = `-- name: InsertWorkLog :one
-INSERT INTO work_log (id, ticket_id, actor_id, body, at)
-VALUES (?, ?, ?, ?, ?) RETURNING id, ticket_id, actor_id, body, at, kind
+INSERT INTO work_log (id, ticket_id, actor_id, body, at, kind)
+VALUES (?, ?, ?, ?, ?, ?) RETURNING id, ticket_id, actor_id, body, at, kind
 `
 
 type InsertWorkLogParams struct {
@@ -41,6 +41,7 @@ type InsertWorkLogParams struct {
 	ActorID  string
 	Body     string
 	At       string
+	Kind     string
 }
 
 func (q *Queries) InsertWorkLog(ctx context.Context, arg InsertWorkLogParams) (WorkLog, error) {
@@ -50,6 +51,7 @@ func (q *Queries) InsertWorkLog(ctx context.Context, arg InsertWorkLogParams) (W
 		arg.ActorID,
 		arg.Body,
 		arg.At,
+		arg.Kind,
 	)
 	var i WorkLog
 	err := row.Scan(
