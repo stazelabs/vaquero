@@ -246,6 +246,15 @@ func (c *Core) UpdateProject(ctx context.Context, by, projectID string, patch Pr
 				maps.Copy(f, repoRefusal)
 				repo = checked
 			}
+			if want.main != p.MainBranch && len(f) == 0 {
+				if err := mainNotARunBranch(ctx, q, p.ID, want.main); err != nil {
+					inv, _ := errors.AsType[*Invalid](err)
+					if inv == nil {
+						return err
+					}
+					maps.Copy(f, inv.Fields)
+				}
+			}
 		}
 		fetch := p.FetchMinutes
 		if patch.FetchMinutes != nil {
@@ -449,4 +458,20 @@ func (c *Core) DeleteProject(ctx context.Context, by, projectID, confirm string)
 		}
 		return c.emit(ctx, q, by, EvProjectDeleted, "", "", map[string]string{"key": p.Key, "name": p.Name})
 	})
+}
+
+// mainNotARunBranch refuses a main branch that an unmerged run of the
+// project is on, in any case (VAQ-330): that run would read main's head as
+// its own and look merged. The run side of the rule is notMain (VAQ-323).
+func mainNotARunBranch(ctx context.Context, q *gen.Queries, projectID, main string) error {
+	runs, err := q.ListProjectRuns(ctx, projectID)
+	if err != nil {
+		return fmt.Errorf("list runs: %w", err)
+	}
+	for _, r := range runs {
+		if r.MergedHead == "" && strings.EqualFold(r.Branch, main) {
+			return invalid("main_branch", r.Name+" is on branch "+r.Branch+"; main needs a branch no unmerged run uses.")
+		}
+	}
+	return nil
 }
