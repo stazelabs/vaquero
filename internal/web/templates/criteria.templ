@@ -9,8 +9,9 @@ import "strconv"
 type CriteriaView struct {
 	Key   string // the ticket's
 	Items []CriterionRow
-	// Done counts the met or waived ones.
-	Done int
+	// Done counts the met or waived ones; Waived the waived ones, so the
+	// count says "met or waived" when there are any (VAQ-338).
+	Done, Waived int
 	// Load asks for the part again once the page has loaded: some
 	// evidence is a test or a commit, checked against main, which the
 	// page itself never reads (its check reads "Checking…").
@@ -72,7 +73,7 @@ templ CriteriaSection(v CriteriaView, oob bool) {
 			<h3 class="flex items-center gap-1.5 text-sm font-semibold text-ink">
 				@Icon("criterion")
 				Acceptance criteria
-				<span data-criteria-count class="font-normal text-muted">{ strconv.Itoa(v.Done) } of { strconv.Itoa(len(v.Items)) } met</span>
+				<span data-criteria-count class="font-normal text-muted">{ criteriaCount(v) }</span>
 			</h3>
 			<ul class="mt-1 border-t border-line">
 				for _, c := range v.Items {
@@ -193,6 +194,16 @@ func criteriaTrigger(v CriteriaView) string {
 		return "load, " + change
 	}
 	return change
+}
+
+// criteriaCount is the heading's count: "3 of 5 met", or "3 of 5 met or
+// waived" when any is waived, as the board card counts them.
+func criteriaCount(v CriteriaView) string {
+	s := strconv.Itoa(v.Done) + " of " + strconv.Itoa(len(v.Items)) + " met"
+	if v.Waived > 0 {
+		s += " or waived"
+	}
+	return s
 }
 
 // criterionPath is a criterion's form route.

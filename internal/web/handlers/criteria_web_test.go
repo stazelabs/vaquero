@@ -77,7 +77,7 @@ func TestTicketPageCriteria(t *testing.T) {
 	c := e.Client()
 	page := c.Get("/t/VAQ-1").Body
 	part := criteriaPart(t, page)
-	contains(t, part, "Acceptance criteria", "2 of 3 met", `data-live`, `hx-get="/t/VAQ-1/criteria"`, `hx-trigger="vq:change"`)
+	contains(t, part, "Acceptance criteria", "2 of 3 met or waived", `data-live`, `hx-get="/t/VAQ-1/criteria"`, `hx-trigger="vq:change"`)
 	// No repository: the page checks the evidence itself; nothing loads.
 	lacks(t, part, "load")
 
@@ -105,6 +105,14 @@ func TestTicketPageCriteria(t *testing.T) {
 	}
 	contains(t, frag.Body, `id="criteria"`, `data-criterion="AC-3"`, "2 of 3 met")
 	contains(t, criteriaPart(t, c.GetHX("/t/VAQ-2/criteria").Body), `id="criteria"`)
+
+	// With none waived, the count says only met (VAQ-338).
+	if _, err := e.Deps.Core.SetCriterion(bg, e.Deps.Actor.ID, tk.ID, 2, core.CriterionOpen, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	part = criteriaPart(t, c.Get("/t/VAQ-1").Body)
+	contains(t, part, "1 of 3 met")
+	lacks(t, part, "or waived")
 }
 
 // With a repository the page runs no git: a test's or commit's check
@@ -290,10 +298,10 @@ func TestCardShowsCriteriaCount(t *testing.T) {
 		if n := strings.Count(body, "data-card-criteria"); n != 1 {
 			t.Fatalf("%s: %d counts", path, n)
 		}
-		contains(t, body, `aria-label="1 of 3 acceptance criteria met"`, "1/3")
+		contains(t, body, `aria-label="1 of 3 acceptance criteria met or waived"`, "1/3")
 	}
 	ticket(t, e, p, core.TicketInput{Title: "One", Body: "## Acceptance criteria\n\n- Works\n"})
-	contains(t, c.Get("/p/VAQ/board").Body, `aria-label="0 of 1 acceptance criterion met"`, "0/1")
+	contains(t, c.Get("/p/VAQ/board").Body, `aria-label="0 of 1 acceptance criterion met or waived"`, "0/1")
 }
 
 // mergeAsk asks for run name's merge approval.

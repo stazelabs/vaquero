@@ -66,6 +66,9 @@ func criteriaView(key string, cs []api.Criterion, now time.Time) templates.Crite
 		if c.State == core.CriterionMet || c.State == core.CriterionWaived {
 			v.Done++
 		}
+		if c.State == core.CriterionWaived {
+			v.Waived++
+		}
 		for _, ev := range c.Evidence {
 			at, _ := timefmt.Parse(ev.At)
 			row.Evidence = append(row.Evidence, templates.EvidenceRow{Kind: ev.Kind, Target: ev.Target, By: ev.By, Ago: timefmt.Ago(at, now, nil), Checked: ev.Checked, Check: ev.Check})

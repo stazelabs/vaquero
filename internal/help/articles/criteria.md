@@ -38,7 +38,7 @@ Checks are worked out when you read the criteria, so a test or commit merged lat
 
 ## Moving with open criteria
 
-Moving a ticket to an in-review or done status while some of its criteria are open goes through, with a warning: "2 of 5 acceptance criteria aren't met." The board card shows how many are met or waived, such as 3/5. On a [run](/help/runs), the merge approval card and the run page add one line for each ticket with open criteria, such as "VAQ-12: 2 of 5 acceptance criteria aren't met." They never block the merge.
+Moving a ticket to an in-review or done status while some of its criteria are open goes through, with a warning: "2 of 5 acceptance criteria aren't met." The board card shows how many are met or waived, such as 3/5, and the ticket page's count says "3 of 5 met or waived" once any is waived. On a [run](/help/runs), the merge approval card and the run page add one line for each ticket with open criteria, such as "VAQ-12: 2 of 5 acceptance criteria aren't met." They never block the merge.
 
 A Markdown spec's file page lists the tickets that reference each heading, with their criteria counts. See [repositories](/help/repositories).
 
