@@ -50,8 +50,12 @@ templ stoppedPanel(st board.Stopped) {
 					<span class="text-muted">None</span>
 				} else {
 					<a href="/inbox" class="hover:text-accent">{ stoppedQuestions(st) }</a>
-					for _, q := range st.FirstQuestions[:1] {
-						{ " “" + q.Text + "”" }
+					// The count and the list are two reads: one answered in
+					// between leaves the list short, never a panic.
+					for i, q := range st.FirstQuestions {
+						if i == 0 {
+							{ " “" + q.Text + "”" }
+						}
 					}
 				}
 			</dd>

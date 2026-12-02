@@ -65,3 +65,13 @@ func TestCLIStopped(t *testing.T) {
 		t.Fatalf("unknown project: %d", code)
 	}
 }
+
+// Review of run AH: the question count and the list are two reads, so a
+// question answered between them leaves the list short; the text still
+// prints.
+func TestStoppedTextShortQuestionList(t *testing.T) {
+	got := stoppedText(api.Stopped{Questions: 2})
+	if !strings.Contains(got, "2 open") {
+		t.Fatalf("%q", got)
+	}
+}

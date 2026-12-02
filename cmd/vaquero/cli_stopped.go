@@ -87,6 +87,10 @@ func stoppedText(st api.Stopped) string {
 	switch {
 	case st.Questions == 0:
 		row("Unanswered", "None")
+	case len(st.FirstQuestions) == 0:
+		// The count and the list are two reads; one answered between them
+		// leaves the list short.
+		row("Unanswered", strconv.FormatInt(st.Questions, 10)+" open")
 	case st.Questions == 1:
 		row("Unanswered", "1 question: “"+st.FirstQuestions[0].Question+"”")
 	default:
