@@ -136,7 +136,7 @@ A project with no tickets, no brief and no repository (or an empty one) is new. 
 
 ## Workflow settings
 
-The workflow prompts take a repository's own rules from one file, `.vaquero/workflow.md` at its root, beside the audit packs: the gate to pass, the branch names, the commit subject, how to merge, what waits for your yes and how often each audit is due. `vaquero connect` writes the template there when the file is missing, and `vaquero workflow settings` prints it:
+The workflow prompts take a repository's own rules from one file, `.vaquero/workflow.md` at its root, beside the audit packs: the gate to pass, the branch names, the commit subject, how to merge, what waits for your yes and how often each audit is due. When the file is missing, `vaquero connect` proposes one read from the repository (its Makefile or `package.json`, its branch names and main's commit subjects) and writes it when you say yes, or with `--yes`; see [the command line](/help/cli). `vaquero workflow settings` prints the template:
 
     vaquero workflow settings > .vaquero/workflow.md
 

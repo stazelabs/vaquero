@@ -1126,6 +1126,63 @@ func (g *Repo) Branches(ctx context.Context, limit int) ([]string, error) {
 	return names, nil
 }
 
+// RecentBranches is the repo's branch names, most recently committed to
+// first: its local branches and its remote's (as of the last fetch, the
+// remote's name taken off), each name once, without main, HEAD or a name
+// ValidRev refuses, at most limit (1 to 200). One for-each-ref; what
+// `vaquero connect` proposes a branch pattern from (VAQ-349).
+func (g *Repo) RecentBranches(ctx context.Context, limit int) ([]string, error) {
+	limit = min(max(limit, 1), 200)
+	prefixes := []string{"refs/heads/"}
+	if g.Remote != "" {
+		prefixes = append(prefixes, "refs/remotes/"+g.Remote+"/")
+	}
+	// A branch can be both local and the remote's, and main and HEAD are
+	// dropped: twice the limit, and two more, covers both.
+	args := append([]string{"--sort=-committerdate", "--count=" + strconv.Itoa(2*limit+2), "--format=%(refname)"}, prefixes...)
+	out, err := g.git(ctx, "for-each-ref", args...)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	seen := map[string]bool{}
+	for line := range strings.SplitSeq(string(out), "\n") {
+		ref := strings.TrimSpace(line)
+		for _, p := range prefixes {
+			name, ok := strings.CutPrefix(ref, p)
+			if !ok || name == "HEAD" || name == g.Main || seen[name] || !ValidRev(name) {
+				continue
+			}
+			seen[name] = true
+			names = append(names, name)
+		}
+		if len(names) == limit {
+			break
+		}
+	}
+	return names, nil
+}
+
+// RecentSubjects is the subjects of main's latest commits that aren't
+// merges, newest first, at most limit (1 to 1000), control characters
+// left out; none when main has no commit. What `vaquero connect` proposes
+// a commit subject from (VAQ-349).
+func (g *Repo) RecentSubjects(ctx context.Context, limit int) ([]string, error) {
+	ok, err := g.refExists(ctx, g.mainRef())
+	if err != nil || !ok {
+		return nil, err
+	}
+	cs, err := g.log(ctx, limit, "--no-merges", "--end-of-options", g.mainRef())
+	if err != nil {
+		return nil, err
+	}
+	subjects := make([]string, 0, len(cs))
+	for _, c := range cs {
+		subjects = append(subjects, c.Subject)
+	}
+	return subjects, nil
+}
+
 // RemoteBranches is the branches the repo's remote has, as of the last
 // fetch: the names under refs/remotes/{remote}/ (HEAD and names ValidRev
 // refuses left out), in one command. Nothing without a remote.

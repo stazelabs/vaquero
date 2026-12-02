@@ -28,8 +28,8 @@ var settingsTemplate string
 var templateHolders = unfilledRE.FindAllString(settingsTemplate, -1)
 
 // SettingsTemplate is the workflow settings template, as written:
-// `vaquero workflow settings` prints it and `vaquero connect` writes it
-// when a repository has none.
+// `vaquero workflow settings` prints it; `vaquero connect` proposes a
+// filled-in file instead (ProposeSettings, VAQ-349).
 func SettingsTemplate() string { return settingsTemplate }
 
 // SettingsPath is where a repository keeps its workflow settings.

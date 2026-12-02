@@ -24,7 +24,7 @@ func init() {
 	cliCommands["connect"] = cmdConnect
 }
 
-const connectUsage = "vaquero connect [KEY] [--agent NAME] [--dry-run]"
+const connectUsage = "vaquero connect [KEY] [--agent NAME] [--yes] [--dry-run]"
 
 // hookCommand is the command every hook connect writes runs. It is
 // guarded, so a clone without vaquero on its PATH gets no hook error: the
@@ -64,6 +64,9 @@ type connectFile struct {
 	Existed bool   `json:"existed"`
 	Changed bool   `json:"changed"`
 	Change  string `json:"change,omitempty"`
+	// Skipped is why a proposed file wasn't written: "declined", or "not
+	// asked" without a terminal or with --json and no --yes.
+	Skipped string `json:"skipped,omitempty"`
 	shown   string
 	body    []byte
 	// mode is what the file is written at: 0644, or an existing file's
@@ -80,12 +83,30 @@ type connectResult struct {
 	// SetRepo is the command that points a project at this repository,
 	// when none (or not the one named) does.
 	SetRepo string `json:"set_repo,omitempty"`
+	// Proposal is the workflow settings proposed when the repository has
+	// none (VAQ-349): the file and where each part came from.
+	Proposal *connectProposal `json:"proposal,omitempty"`
+}
+
+// connectProposal is the proposal in connect's --json answer: what was
+// found ("" for no gate, the template's example otherwise), where from,
+// and the file.
+type connectProposal struct {
+	Gate          string `json:"gate"`
+	GateFrom      string `json:"gate_from"`
+	TicketBranch  string `json:"ticket_branch"`
+	EpicBranch    string `json:"epic_branch"`
+	BranchFrom    string `json:"branch_from"`
+	CommitSubject string `json:"commit_subject"`
+	SubjectFrom   string `json:"subject_from"`
+	Text          string `json:"text"`
 }
 
 // cmdConnect is vaquero connect: it wires the repository it runs in to
 // Vaquero for a coding agent, writing .mcp.json (the vaquero mcp server),
 // .claude/settings.json (the session hooks) and, only when it is missing,
-// .vaquero/workflow.md (the workflow settings template) into the main checkout
+// .vaquero/workflow.md (workflow settings proposed from the repository,
+// VAQ-349: written with --yes or a yes on a terminal) into the main checkout
 // (a linked worktree reads its own copies, so it is connected once its
 // branch has the committed files), and says which project uses the
 // repository. The two JSON files are merged into, keeping everything
@@ -94,6 +115,7 @@ type connectResult struct {
 func cmdConnect(ctx context.Context, stdout, stderr io.Writer, args []string) int {
 	c := newCmd(stdout, stderr, connectUsage)
 	dry := c.fs.Bool("dry-run", false, "say what would change and write nothing")
+	yes := c.fs.Bool("yes", false, "write the proposed workflow settings without asking")
 	pos, err := c.parse(args, 0, 1)
 	if err != nil {
 		return c.finish(err)
@@ -112,10 +134,10 @@ func cmdConnect(ctx context.Context, stdout, stderr io.Writer, args []string) in
 	if len(pos) == 1 {
 		key = strings.ToUpper(strings.TrimSpace(pos[0]))
 	}
-	return c.finish(c.runConnect(ctx, agent, key, *dry))
+	return c.finish(c.runConnect(ctx, agent, key, *dry, *yes))
 }
 
-func (c *cmd) runConnect(ctx context.Context, agent, key string, dry bool) error {
+func (c *cmd) runConnect(ctx context.Context, agent, key string, dry, yes bool) error {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return err
@@ -168,6 +190,11 @@ func (c *cmd) runConnect(ctx context.Context, agent, key string, dry bool) error
 	if err != nil {
 		return err
 	}
+	var prop settingsProposal
+	if sets.Changed {
+		prop = proposeSettings(ctx, repos, root)
+		sets.body = []byte(workflow.ProposeSettings(prop.Proposal))
+	}
 	res := connectResult{Root: root, DryRun: dry, Files: []connectFile{mcp, settings, sets}}
 
 	// Which project uses the repository: asked before writing, so an
@@ -176,6 +203,26 @@ func (c *cmd) runConnect(ctx context.Context, agent, key string, dry bool) error
 	note, err := c.connectProject(ctx, root, key, dry, &res)
 	if err != nil {
 		return err
+	}
+
+	// The proposal is shown, then written only when the owner says so:
+	// --yes, or a yes on a terminal; a dry run never writes it.
+	if sets.Changed {
+		res.Proposal = &connectProposal{prop.Gate, prop.GateFrom, prop.TicketBranch, prop.EpicBranch, prop.BranchFrom, prop.Subject, prop.SubjectFrom, string(sets.body)}
+		if !c.jsonOut {
+			c.showProposal(sets, prop)
+		}
+		f := &res.Files[2]
+		switch {
+		case dry, yes:
+		case !c.jsonOut && connectAsks():
+			if !askYes(c.stdout, "Write it? [y/N] ") {
+				f.Changed, f.Skipped = false, "declined"
+			}
+		default:
+			f.Changed, f.Skipped = false, "not asked"
+		}
+		sets = *f
 	}
 
 	wrote := false
@@ -213,10 +260,15 @@ func (c *cmd) runConnect(ctx context.Context, agent, key string, dry bool) error
 			}
 			fmt.Fprintf(c.stdout, "%s %s: %s.\n", verb, f.shown, f.Change)
 		}
-		if sets.Changed && !dry {
-			fmt.Fprintf(c.stdout, "Fill in %s and commit it; the workflow prompts stop until main has it filled in.\n", sets.shown)
+		switch {
+		case sets.Changed && !dry:
+			fmt.Fprintf(c.stdout, "Check %s and commit it; the workflow prompts read it from main.\n", sets.shown)
+		case sets.Skipped == "declined":
+			fmt.Fprintf(c.stdout, "Didn't write %s.\n", sets.shown)
+		case sets.Skipped != "":
+			fmt.Fprintf(c.stdout, "Didn't write %s: there was no terminal to ask on. Run vaquero connect --yes to write it.\n", sets.shown)
 		}
-		if !changed {
+		if !changed && sets.Skipped == "" {
 			fmt.Fprintln(c.stdout, "Already connected.")
 		}
 		if note != "" {
@@ -350,8 +402,8 @@ func planConnectFile(root, rel string, shown func(string) string, merge func(doc
 	return f, nil
 }
 
-// planSettingsFile is the workflow settings file (VAQ-186, AC-R14): the
-// template when the repository has none, and nothing at all when it has
+// planSettingsFile is the workflow settings file (VAQ-186, AC-R14): to be
+// proposed when the repository has none (VAQ-349), and nothing at all when it has
 // one, whatever it holds, so a filled-in file is never merged or
 // rewritten. A path that is there but can't be read (a directory, say) is
 // left alone too, and reported as there.
@@ -368,7 +420,8 @@ func planSettingsFile(root string, shown func(string) string) (connectFile, erro
 				return f, message(shown(filepath.Dir(rel)) + " isn't a folder; fix it or move it aside.")
 			}
 		}
-		f.Changed, f.Change, f.body = true, "the workflow settings template", []byte(workflow.SettingsTemplate())
+		// The body is the proposal, made by the caller.
+		f.Changed, f.Change = true, "the proposed workflow settings"
 	case err != nil:
 		return f, err
 	default:
@@ -602,4 +655,20 @@ func sameNumber(v any, n int) bool {
 		return t == n
 	}
 	return false
+}
+
+// showProposal prints the proposed settings file and where its parts came
+// from, before connect asks or writes. What came from the repository is
+// branch prefixes held to letters, digits, _ and - and fixed words, and
+// it is made terminal-safe all the same.
+func (c *cmd) showProposal(f connectFile, p settingsProposal) {
+	fmt.Fprintf(c.stdout, "Proposed %s, from this repository:\n\n", f.shown)
+	for line := range strings.SplitSeq(strings.TrimRight(terminalSafe(string(f.body)), "\n"), "\n") {
+		fmt.Fprintln(c.stdout, strings.TrimRight("    "+line, " "))
+	}
+	fmt.Fprintln(c.stdout)
+	fmt.Fprintln(c.stdout, terminalSafe("Gate: "+p.GateFrom+"."))
+	fmt.Fprintln(c.stdout, terminalSafe("Branches: "+p.BranchFrom+"."))
+	fmt.Fprintln(c.stdout, terminalSafe("Commit subject: "+p.SubjectFrom+"."))
+	fmt.Fprintln(c.stdout, "Merge, hard stops and audits: the template's examples.")
 }
