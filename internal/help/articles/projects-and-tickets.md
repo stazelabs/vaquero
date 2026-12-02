@@ -22,7 +22,7 @@ Each form returns to its own page, and a refusal shows there with its message. A
 
 ## The projects page
 
-The projects page shows each active project as a card, or as a row in a list: switch with Cards and List at the top, and the page remembers your choice. Each shows the project's icon, name and key, the start of its description, and:
+The projects page shows each active project as a card, or as a row in a list: switch with Cards and List at the top, and the page remembers your choice. A row is two lines at any width: the icon, key, name and description, then the rest underneath; what doesn't fit is cut. Each shows the project's icon, name and key, the start of its description, and:
 
 - **Counts**: tickets ready to start (by the same rule as the board's ready cards, and with the [agent workflow](/help/agent-workflow) on, its readiness too), in review, and open (everything not done or cancelled).
 - **Milestone**: the open milestone due soonest (else the first open one), with how many of its tickets are done, or "No open milestone".

@@ -262,34 +262,42 @@ templ projectCard(c ProjectCard, f QuickEdit, open bool) {
 		</div>
 		@projectDescription(c.Row.Description, "mt-3 line-clamp-2 min-h-10")
 		<div class="pt-4">
-			@projectCounts(c.Stats)
+			@projectCounts(c.Stats, "flex-wrap gap-y-1")
 			<div class="mt-3">
 				@projectMilestone(c.Stats.Milestone, true)
 			</div>
 			@projectLastChange(c.LastChange, "mt-2")
-			@projectLinks(c.Row.Key, c.Stats.Links, "mt-2")
+			@projectLinks(c.Row.Key, c.Stats.Links, "mt-2 flex-wrap")
 		</div>
 		@quickSettings(c, f, open)
 	</li>
 }
 
-// projectRow is one project as a list row: the card's content on one
-// line where it fits, the description cut at one line.
+// projectRow is one project as a list row, two lines at every width
+// (VAQ-364): the icon, then the key, name and description; under them,
+// from the same left edge, the counts, milestone, last change and links.
+// Neither line wraps: what doesn't fit is cut.
 templ projectRow(c ProjectCard, f QuickEdit, open bool) {
-	<li data-project-row={ c.Row.Key } class="relative flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 py-3 pr-10">
-		<div class="flex min-w-0 items-center gap-3 sm:w-64">
+	<li data-project-row={ c.Row.Key } class="relative flex min-w-0 items-start gap-3 py-3 pr-10">
+		<span class="shrink-0 pt-0.5">
 			@ProjectIcon(IconOfRow(c.Row), "sm")
-			<a href={ templ.SafeURL("/p/" + c.Row.Key) } class="shrink-0 font-mono text-sm font-semibold text-accent hover:underline">{ c.Row.Key }</a>
-			<a href={ templ.SafeURL("/p/" + c.Row.Key) } class="truncate text-ink hover:text-accent">{ c.Row.Name }</a>
+		</span>
+		<div class="min-w-0 flex-1">
+			<div data-row-line class="flex min-w-0 items-baseline gap-3 overflow-hidden whitespace-nowrap">
+				<a href={ templ.SafeURL("/p/" + c.Row.Key) } class="shrink-0 font-mono text-sm font-semibold text-accent hover:underline">{ c.Row.Key }</a>
+				<a href={ templ.SafeURL("/p/" + c.Row.Key) } class="min-w-0 max-w-1/2 truncate text-ink hover:text-accent">{ c.Row.Name }</a>
+				@projectDescription(c.Row.Description, "flex-1 truncate")
+			</div>
+			<div data-row-line class="mt-1 flex min-w-0 items-center gap-x-4 overflow-hidden whitespace-nowrap">
+				@projectCounts(c.Stats, "shrink-0")
+				<div class="min-w-0 shrink">
+					@projectMilestone(c.Stats.Milestone, false)
+				</div>
+				@projectLastChange(c.LastChange, "shrink-0")
+				@projectLinks(c.Row.Key, c.Stats.Links, "shrink")
+			</div>
+			@quickSettings(c, f, open)
 		</div>
-		@projectDescription(c.Row.Description, "line-clamp-1 basis-full md:basis-0 md:flex-1")
-		@projectCounts(c.Stats)
-		<div class="w-full sm:w-auto">
-			@projectMilestone(c.Stats.Milestone, false)
-		</div>
-		@projectLastChange(c.LastChange, "")
-		@projectLinks(c.Row.Key, c.Stats.Links, "basis-full")
-		@quickSettings(c, f, open)
 	</li>
 }
 
@@ -301,9 +309,10 @@ templ projectDescription(text, class string) {
 	}
 }
 
-// projectCounts is a project's ready, in review and open counts.
-templ projectCounts(s board.ProjectStats) {
-	<p class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink/80">
+// projectCounts is a project's ready, in review and open counts; class
+// says whether they wrap (the card) or not (the row).
+templ projectCounts(s board.ProjectStats, class string) {
+	<p class={ "flex items-center gap-x-4 text-sm text-ink/80 " + class }>
 		<span class="inline-flex items-center gap-1.5" title="Ready to start">
 			@IconClass("ready", "h-4 w-4 shrink-0 text-accent")
 			{ countLabel(int64(s.Ready), "ready", "ready") }
@@ -357,7 +366,7 @@ templ projectLastChange(ago, class string) {
 // its project; nothing when it has none.
 templ projectLinks(key string, links []board.ProjectLink, class string) {
 	if len(links) > 0 {
-		<p data-project-links={ key } class={ "flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted " + class }>
+		<p data-project-links={ key } class={ "flex min-w-0 items-center gap-x-1.5 text-xs text-muted " + class }>
 			@Icon("link")
 			for i, g := range linkGroups(links) {
 				if i > 0 {

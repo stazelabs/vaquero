@@ -444,6 +444,13 @@ func phoneWidth(t *testing.T, env, empty, idle *webtest.Env, width int64) {
 			}
 		}
 	}
+	// The projects list is two lines a row (VAQ-364).
+	lp := open(t, env, width, 800)
+	lp.goTo("/?view=list")
+	if w := eval[int64](lp, `document.documentElement.scrollWidth`); w > width {
+		t.Errorf("/?view=list is %d px wide at %d px", w, width)
+	}
+	projectRowsTwoLines(t, lp, width)
 	// A ruling's two lines (VAQ-370) stack inside the row, one line each.
 	ip.goTo("/inbox")
 	type box struct{ Top, Bottom, Left, Right, Line float64 }
