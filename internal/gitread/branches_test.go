@@ -153,3 +153,64 @@ func TestRemoteBranchesOneCommand(t *testing.T) {
 		t.Fatalf("%d %d %v (%d calls)", ahead, behind, err, len(rec.Calls()))
 	}
 }
+
+// VAQ-349: RecentBranches lists local and the remote's branches by commit
+// date, newest first, each name once, without main or HEAD, capped.
+func TestRecentBranches(t *testing.T) {
+	bare := gittest.Bare(t)
+	r := gittest.Clone(t, bare)
+	r.WriteCommit("a", "1", "one")
+	r.Branch("feature/old")
+	r.WriteCommit("b", "1", "old")
+	r.Checkout("main")
+	r.Branch("shared")
+	r.WriteCommit("c", "1", "shared")
+	r.Checkout("main")
+	r.Git("push", "-q", "origin", "main", "feature/old", "shared")
+	// feature/old is only the remote's now; shared is both.
+	r.Git("branch", "-q", "-D", "feature/old")
+	r.Branch("feature/new")
+	r.WriteCommit("d", "1", "new")
+	r.Checkout("main")
+	_, g := open(t, r)
+	if g.Remote != "origin" {
+		t.Fatalf("remote %q", g.Remote)
+	}
+	got, err := g.RecentBranches(t.Context(), 50)
+	if err != nil || !slices.Equal(got, []string{"feature/new", "shared", "feature/old"}) {
+		t.Fatalf("%v %v", got, err)
+	}
+	if got, err := g.RecentBranches(t.Context(), 1); err != nil || !slices.Equal(got, []string{"feature/new"}) {
+		t.Fatalf("capped: %v %v", got, err)
+	}
+
+	// A repo with no commit has no branch.
+	empty := gittest.Repo(t)
+	_, ge := open(t, empty)
+	if got, err := ge.RecentBranches(t.Context(), 50); err != nil || len(got) != 0 {
+		t.Fatalf("empty: %v %v", got, err)
+	}
+}
+
+// VAQ-349: RecentSubjects is main's latest subjects, merges left out,
+// control characters stripped; none before main's first commit.
+func TestRecentSubjects(t *testing.T) {
+	r := gittest.Repo(t)
+	_, g := open(t, r)
+	if got, err := g.RecentSubjects(t.Context(), 50); err != nil || got != nil {
+		t.Fatalf("no commit: %v %v", got, err)
+	}
+	r.WriteCommit("a", "1", "Board: one")
+	r.Branch("side")
+	r.WriteCommit("b", "1", "Side: on a branch")
+	r.Checkout("main")
+	r.WriteCommit("c", "1", "Core: two \x1b[2Jtwice")
+	r.Merge("side", "Merge side")
+	got, err := g.RecentSubjects(t.Context(), 50)
+	if err != nil || !slices.Equal(got, []string{"Core: two [2Jtwice", "Side: on a branch", "Board: one"}) {
+		t.Fatalf("%q %v", got, err)
+	}
+	if got, err := g.RecentSubjects(t.Context(), 1); err != nil || len(got) != 1 {
+		t.Fatalf("capped: %v %v", got, err)
+	}
+}

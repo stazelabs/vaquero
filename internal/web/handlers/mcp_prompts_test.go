@@ -89,6 +89,7 @@ func TestMCPPromptRefusals(t *testing.T) {
 		{"audit", map[string]string{"project": "VAQ", "kind": "perf"}, "Give kind: qa, hygiene, continuity or docs."},
 		{"audit", map[string]string{"kind": "qa"}, "Give project."},
 		{"triage", nil, "Give project."},
+		{"intake", nil, "Give project."},
 	} {
 		res, err := cs.GetPrompt(t.Context(), &mcp.GetPromptParams{Name: c.name, Arguments: c.args})
 		rpc, ok := errors.AsType[*jsonrpc.Error](err)

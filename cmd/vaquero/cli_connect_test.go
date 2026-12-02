@@ -89,14 +89,14 @@ func TestCLIConnectWritesTheMainCheckout(t *testing.T) {
 	putFile(t, filepath.Join(root, ".claude", "settings.json"), otherSettings)
 	t.Chdir(wt)
 
-	out := mustCLI(t, "connect", "--agent", "builder")
+	out := mustCLI(t, "connect", "--agent", "builder", "--yes")
 	mcpPath := filepath.Join(root, ".mcp.json")
 	setPath := filepath.Join(root, ".claude", "settings.json")
 	for _, want := range []string{
 		"Updated " + mcpPath + ": added the vaquero server.",
 		"Updated " + setPath + ": added 5 hooks and updated 1 hook.",
-		"Wrote " + filepath.Join(root, ".vaquero", "workflow.md") + ": the workflow settings template.",
-		"Fill in " + filepath.Join(root, ".vaquero", "workflow.md") + " and commit it; the workflow prompts stop until main has it filled in.",
+		"Wrote " + filepath.Join(root, ".vaquero", "workflow.md") + ": the proposed workflow settings.",
+		"Check " + filepath.Join(root, ".vaquero", "workflow.md") + " and commit it; the workflow prompts read it from main.",
 		"Project VAQ uses this repository.",
 		"Commit these files so every clone and worktree is connected.",
 		"This worktree reads them once its branch has the committed files.",
@@ -109,8 +109,9 @@ func TestCLIConnectWritesTheMainCheckout(t *testing.T) {
 	assertNoFile(t, filepath.Join(wt, ".claude", "settings.json"))
 	assertNoFile(t, filepath.Join(wt, ".vaquero"))
 	setsPath := filepath.Join(root, ".vaquero", "workflow.md")
-	if fileBytes(t, setsPath) != workflow.SettingsTemplate() {
-		t.Fatal("the settings file isn't the template")
+	proposed := fileBytes(t, setsPath)
+	if _, problems := workflow.ParseSettings(proposed); len(problems) != 0 {
+		t.Fatalf("the proposal doesn't read: %+v\n%s", problems, proposed)
 	}
 
 	// .mcp.json: the other server and key kept, in order, and ours added.
@@ -198,10 +199,10 @@ func TestCLIConnectWritesTheMainCheckout(t *testing.T) {
 	// Again: nothing to do, nothing written.
 	before := []string{fileBytes(t, mcpPath), fileBytes(t, setPath)}
 	out = mustCLI(t, "connect", "--agent", "builder")
-	if !strings.Contains(out, "Already connected.") || strings.Contains(out, "Commit these") || strings.Contains(out, "Updated") || strings.Contains(out, "Fill in") {
+	if !strings.Contains(out, "Already connected.") || strings.Contains(out, "Commit these") || strings.Contains(out, "Updated") || strings.Contains(out, "Proposed") {
 		t.Fatalf("second run:\n%s", out)
 	}
-	if fileBytes(t, setsPath) != workflow.SettingsTemplate() {
+	if fileBytes(t, setsPath) != proposed {
 		t.Fatal("the second run rewrote the settings file")
 	}
 	if fileBytes(t, mcpPath) != before[0] || fileBytes(t, setPath) != before[1] {
@@ -226,8 +227,8 @@ func TestCLIConnectFreshRepo(t *testing.T) {
 	for _, want := range []string{
 		"Wrote .mcp.json: added the vaquero server.",
 		"Wrote .claude/settings.json: added 6 hooks.",
-		"Wrote .vaquero/workflow.md: the workflow settings template.",
-		"Fill in .vaquero/workflow.md and commit it; the workflow prompts stop until main has it filled in.",
+		"Proposed .vaquero/workflow.md, from this repository:",
+		"Didn't write .vaquero/workflow.md: there was no terminal to ask on. Run vaquero connect --yes to write it.",
 		"No project uses this repository. Set one with: vaquero project edit KEY --repo " + root,
 	} {
 		if !strings.Contains(out, want) {
@@ -255,12 +256,12 @@ func TestCLIConnectDryRun(t *testing.T) {
 	t.Chdir(root)
 	out := mustCLI(t, "connect", "--dry-run", "--agent", "builder")
 	for _, want := range []string{"Would write .mcp.json: add the vaquero server.", "Would write .claude/settings.json: add 6 hooks.",
-		"Would write .vaquero/workflow.md: the workflow settings template."} {
+		"Would write .vaquero/workflow.md: the proposed workflow settings.", "Proposed .vaquero/workflow.md, from this repository:"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("no %q in\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "Commit these") || strings.Contains(out, "Fill in") {
+	if strings.Contains(out, "Commit these") || strings.Contains(out, "Check .vaquero") || strings.Contains(out, "Write it?") {
 		t.Fatalf("%s", out)
 	}
 	assertNoFile(t, filepath.Join(root, ".mcp.json"))
@@ -411,7 +412,7 @@ func TestCLIConnectFromASubdirectory(t *testing.T) {
 	for _, want := range []string{
 		"Updated ../.mcp.json: replaced the vaquero server with vaquero mcp --agent builder.",
 		"Wrote ../.claude/settings.json: added 6 hooks.",
-		"Wrote ../.vaquero/workflow.md: the workflow settings template.",
+		"Didn't write ../.vaquero/workflow.md: there was no terminal to ask on.",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("no %q in\n%s", want, out)
@@ -445,7 +446,7 @@ func TestCLIConnectFromASubdirectory(t *testing.T) {
 	}
 }
 
-// VAQ-186, AC-R14: the settings template is written only when the file is
+// VAQ-186, AC-R14: the settings are proposed only when the file is
 // missing; one holding anything is never touched, and --json lists it.
 func TestCLIConnectSettingsFile(t *testing.T) {
 	cliEnv(t)
@@ -463,7 +464,7 @@ func TestCLIConnectSettingsFile(t *testing.T) {
 	if err := json.Unmarshal([]byte(mustCLI(t, "connect", "--dry-run", "--json")), &res); err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Files) != 3 || res.Files[2].Path != sets || res.Files[2].Existed || !res.Files[2].Changed || res.Files[2].Change != "the workflow settings template" {
+	if len(res.Files) != 3 || res.Files[2].Path != sets || res.Files[2].Existed || !res.Files[2].Changed || res.Files[2].Change != "the proposed workflow settings" {
 		t.Fatalf("%+v", res)
 	}
 	assertNoFile(t, filepath.Join(root, ".vaquero"))
@@ -480,6 +481,19 @@ func TestCLIConnectSettingsFile(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, ".vaquero")); err != nil {
 		t.Fatal(err)
 	}
+	// Nor is a .vaquero that links to a real folder outside: the write
+	// would leave the repository (review of run AI).
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(root, ".vaquero")); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errOut := cli(t, "connect", "--yes"); code != 1 || strings.TrimSpace(errOut) != ".vaquero isn't a folder; fix it or move it aside." {
+		t.Fatalf("%d %q", code, errOut)
+	}
+	assertNoFile(t, filepath.Join(outside, "workflow.md"))
+	if err := os.Remove(filepath.Join(root, ".vaquero")); err != nil {
+		t.Fatal(err)
+	}
 
 	for _, body := range []string{"", "## Gate\n\nmine\n"} {
 		putFile(t, sets, body)
@@ -487,7 +501,7 @@ func TestCLIConnectSettingsFile(t *testing.T) {
 			t.Fatal(err)
 		}
 		out := mustCLI(t, "connect")
-		if strings.Contains(out, "workflow.md") || strings.Contains(out, "Fill in") {
+		if strings.Contains(out, "workflow.md") || strings.Contains(out, "Proposed") {
 			t.Fatalf("%q: %s", body, out)
 		}
 		if fileBytes(t, sets) != body {

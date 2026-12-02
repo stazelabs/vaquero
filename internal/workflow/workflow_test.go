@@ -15,7 +15,7 @@ import (
 )
 
 // R-R1: the shipped prompts, in the ruling's order (plan, work, triage,
-// audit), and only those.
+// audit), then intake (VAQ-347), and only those.
 func TestShippedPrompts(t *testing.T) {
 	var names []string
 	for _, p := range List() {
@@ -24,15 +24,15 @@ func TestShippedPrompts(t *testing.T) {
 			t.Errorf("%s incomplete: %+v", p.Name, p)
 		}
 	}
-	if !slices.Equal(names, []string{"plan", "work", "triage", "audit"}) {
+	if !slices.Equal(names, []string{"plan", "work", "triage", "audit", "intake"}) {
 		t.Fatalf("List: %v", names)
 	}
-	for _, n := range []string{"plan", "work", "triage"} {
+	for _, n := range []string{"plan", "work", "triage", "intake"} {
 		if _, ok := Get(n); !ok {
 			t.Fatalf("no %s", n)
 		}
 	}
-	for _, n := range []string{"run", "PLAN", "WORK", "TRIAGE"} {
+	for _, n := range []string{"run", "PLAN", "WORK", "TRIAGE", "INTAKE"} {
 		if _, ok := Get(n); ok {
 			t.Errorf("%s is listed", n)
 		}
@@ -52,6 +52,11 @@ func TestPromptArgs(t *testing.T) {
 	if len(triage.Args) != 1 || triage.Args[0].Name != "project" || !triage.Args[0].Required ||
 		triage.Args[0].Description != "The project to triage, by key, such as VAQ." || triage.Title != "Triage a project" {
 		t.Fatalf("triage: %+v", triage)
+	}
+	intake, _ := Get("intake")
+	if len(intake.Args) != 1 || intake.Args[0].Name != "project" || !intake.Args[0].Required ||
+		intake.Args[0].Description != "The project to bring in, by key, such as VAQ." || intake.Title != "Bring a project in" {
+		t.Fatalf("intake: %+v", intake)
 	}
 	audit, _ := Get("audit")
 	if len(audit.Args) != 2 || audit.Args[0].Name != "project" || audit.Args[1].Name != "kind" ||
@@ -289,7 +294,7 @@ func TestWorkRenders(t *testing.T) {
 // and the work prompt marks each met with evidence before review, never
 // waiving.
 func TestPromptsWritePlainCriteria(t *testing.T) {
-	for _, name := range []string{"work", "triage", "plan", "audit"} {
+	for _, name := range []string{"work", "triage", "plan", "audit", "intake"} {
 		p, ok := Get(name)
 		if !ok {
 			t.Fatalf("no %s prompt", name)
@@ -300,7 +305,7 @@ func TestPromptsWritePlainCriteria(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"triage", "plan"} {
+	for _, name := range []string{"triage", "plan", "intake"} {
 		p, _ := Get(name)
 		if !strings.Contains(p.Body, "AC-1, AC-2") || !strings.Contains(p.Body, "plain items") {
 			t.Errorf("%s doesn't say plain items are numbered AC-1, AC-2", name)
@@ -708,8 +713,13 @@ func TestAuditRecordsItself(t *testing.T) {
 
 // AC-R11, AC-R12: every shipped prompt reads the settings with read_file at
 // its start and stops, writing nothing, on the four refusals, word for word.
+// Intake alone needs none (TestIntakeChangesNothing): a project being
+// brought in often has no settings yet.
 func TestPromptsReadSettings(t *testing.T) {
 	for _, p := range List() {
+		if p.Name == "intake" {
+			continue
+		}
 		args := map[string]string{"ticket": "VAQ-12"}
 		proj := "{project}"
 		if p.Name == "audit" {
@@ -773,7 +783,7 @@ func TestPromptsStateTheFormats(t *testing.T) {
 		if p.Name == "audit" {
 			args = map[string]string{"project": "VAQ", "kind": "docs"}
 		}
-		if p.Name == "triage" {
+		if p.Name == "triage" || p.Name == "intake" {
 			args = map[string]string{"project": "VAQ"}
 		}
 		out, err := Render(p, args)
@@ -952,6 +962,196 @@ func todoMoves(text string) []string {
 		}
 	}
 	return bad
+}
+
+// intakeText is the intake prompt rendered for VAQ.
+func intakeText(t *testing.T) string {
+	t.Helper()
+	p, ok := Get("intake")
+	if !ok {
+		t.Fatal("no intake prompt")
+	}
+	out, err := Render(p, map[string]string{"project": "VAQ"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// intakeExisting is the intake prompt without the sections for a new
+// project: what an existing project's intake reads.
+func intakeExisting(text string) string {
+	var b strings.Builder
+	skip := false
+	for line := range strings.SplitSeq(text, "\n") {
+		if strings.HasPrefix(line, "## ") {
+			skip = strings.Contains(line, "A new project")
+		}
+		if !skip {
+			b.WriteString(line + "\n")
+		}
+	}
+	return b.String()
+}
+
+// intakeReads are the MCP tools an existing project's intake may name: it
+// reads, and writes only the brief and decisions.
+var intakeReads = []string{"get_me", "list_projects", "get_brief", "list_tickets", "get_ticket", "search", "list_trail",
+	"list_decisions", "where_stopped", "read_file", "list_commits", "list_sessions", "save_brief", "ask_decision"}
+
+// intakeCommands are the vaquero commands (first two words) it may name.
+var intakeCommands = []string{"project show", "tickets", "ticket show", "commits", "file", "brief show", "brief save", "trail",
+	"stopped", "decisions", "decision show", "decision rule", "decision ask", "workflow pack", "connect",
+	"help", "workflow"} // help and workflow print text and need no server
+
+// VAQ-347: for an existing project, intake changes nothing in the
+// repository, its documents or its tickets and files no tickets. Every
+// tool and command it names reads, but save_brief and ask_decision; it
+// never names a git command that writes, and it needs no workflow
+// settings.
+func TestIntakeChangesNothing(t *testing.T) {
+	full := intakeText(t)
+	out := intakeExisting(full)
+	// The project being read is untrusted: intake never builds or runs
+	// its code, not even to check a command's spelling (review of run AI).
+	if strings.Contains(full, "go run") {
+		t.Error("intake tells the agent to go run something")
+	}
+	// The gate is the owner's: only the answer fills it.
+	if strings.Contains(full, "a command you ran") {
+		t.Error("intake lets the agent choose the gate")
+	}
+	if !strings.Contains(full, "## 7. A new project") || strings.Contains(out, "## 7.") || strings.Contains(out, "## 8.") || !strings.Contains(out, "## 9. Report") {
+		t.Fatal("intakeExisting doesn't drop just the new project's steps")
+	}
+	tools := 0
+	for _, m := range regexp.MustCompile("`([a-z]+(?:_[a-z]+)+)`").FindAllStringSubmatch(out, -1) {
+		tools++
+		if !slices.Contains(intakeReads, m[1]) {
+			t.Errorf("an existing project's intake names %s", m[1])
+		}
+	}
+	if tools < 10 {
+		t.Fatalf("found %d tools", tools)
+	}
+	for _, m := range regexp.MustCompile("`vaquero ([^`]+)`").FindAllStringSubmatch(out, -1) {
+		f := strings.Fields(m[1])
+		one, two := f[0], f[0]
+		if len(f) > 1 {
+			two = f[0] + " " + f[1]
+		}
+		if !slices.Contains(intakeCommands, one) && !slices.Contains(intakeCommands, two) {
+			t.Errorf("an existing project's intake names vaquero %s", m[1])
+		}
+	}
+	for _, bad := range []string{"`create_ticket`", "`update_ticket`", "`move_ticket`", "`claim_ticket`", "`create_comment`", "`save_plan`",
+		"`log_work`", "`answer_decision`", "`go_decision`", "`record_audit`", "git commit", "git init", "git add", "git push",
+		"git checkout", "git worktree add", "git stash", "> .vaquero", "No workflow settings on main: run"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("an existing project's intake says %q", bad)
+		}
+	}
+	for _, want := range []string{
+		"changes nothing in the repository, its documents or its tickets", "files no tickets",
+		"never edits, commits, branches, checks out, stashes, fetches or pushes", "never runs the project's build, tests or scripts",
+		"never moves, edits, claims or comments on a ticket", "never answers a decision, its own included",
+		"Intake needs no workflow settings", "never writes, fills in or guesses one",
+		"the owner can start one with `vaquero connect`", "Only the owner sets the repository",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the intake prompt lacks %q", want)
+		}
+	}
+}
+
+// VAQ-347: an existing project's intake, in order: read, the brief (never
+// a person's overwritten unasked), the found rulings and assumptions, at
+// most ten of each, and one "Where next?" with a health check naming every
+// audit kind.
+func TestIntakeSteps(t *testing.T) {
+	out := intakeText(t)
+	prev, prevHead := -1, ""
+	for _, head := range []string{"## 1. Read what Vaquero has", "## 2. Which kind of project", "## 3. Read the repository",
+		"## 4. Write the brief", "## 5. Record what was decided and what was assumed", "## 6. Ask where next"} {
+		i := strings.Index(out, head)
+		if i < 0 || i <= prev {
+			t.Fatalf("%q at %d, not after %q at %d", head, i, prevHead, prev)
+		}
+		prev, prevHead = i, head
+	}
+	for _, want := range []string{
+		"There is no project VAQ: make it with vaquero project new VAQ NAME, then start intake again.",
+		"unknown: no repository", "vaquero project edit VAQ --repo PATH", "that isn't a stop",
+		"never copy it into the brief", "Documents stay where they are",
+		"**What it is**", "**For whom**", "**How it is built and tested**", "**Architecture as it stands**", "Never a command you didn't find",
+		"never overwrite it unasked", "Only when the owner asked for a revision", "the revision you read",
+		"basis found", "source where it was found", "basis assumed", "no options", "at most ten of each", "the ones that matter most",
+		"Skip anything `list_trail` already holds", "never guess a reason",
+		"the question \"Where next?\"", "three or four options", "trade-off as the option's text", "\"A health check\"",
+		"the `audit` prompt", "answer in words with a direction of their own", "Don't wait for the answer",
+		"`vaquero brief save VAQ -`", "`vaquero decision rule VAQ QUESTION ANSWER --found SOURCE", "`vaquero decision ask VAQ QUESTION --assumed --source WHERE",
+		"`vaquero trail VAQ`", "`vaquero stopped VAQ`",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the intake prompt lacks %q", want)
+		}
+	}
+	where := stepOf(out, "## 6. Ask where next")
+	for _, k := range Packs() {
+		if !strings.Contains(where, k) {
+			t.Errorf("the health check doesn't name the %s audit", k)
+		}
+	}
+	if strings.Contains(out, "!") {
+		t.Error("an exclamation point")
+	}
+}
+
+// VAQ-348: a new project's intake drafts the brief from the owner's first
+// sentence, lists every guess as assumed, offers a first handful of
+// tickets in "Where next?" and files only what the answer names, in a
+// backlog status; it sets up a repository only when the answer says to,
+// never pushes, and leaves the repository setting to the owner.
+func TestIntakeNewProject(t *testing.T) {
+	out := intakeText(t)
+	if s := stepOf(out, "## 2. Which kind of project"); !strings.Contains(s, "no tickets, no brief, and no repository or an empty one") || !strings.Contains(s, "go to step 7") {
+		t.Errorf("step 2: %q", s)
+	}
+	brief, where := stepOf(out, "## 7. A new project: the brief"), stepOf(out, "## 8. A new project: where next, then carry it out")
+	for _, want := range []string{
+		"first sentence of direction", "ask in the terminal", "There is an interview only when the owner asks for one",
+		"**Constraints**", "**First architectural choices**", "a line of reasoning", "`save_brief`", "no revision",
+		"basis assumed", "List every guess",
+	} {
+		if !strings.Contains(brief, want) {
+			t.Errorf("step 7 lacks %q", want)
+		}
+	}
+	for _, want := range []string{
+		"three to seven", "Don't file them yet", "the question \"Where next?\"", "no `tickets`", "number the drafted tickets",
+		"three or four options", "answer in words", "`vaquero wait ID --agent NAME` as a background command", "the `wait` tool",
+		"relay their words with `answer_decision`", "never answer it yourself", "exits 5", "file nothing, set up nothing",
+		"carry out exactly what the answer says and nothing else", "`create_ticket`", "plain items", "AC-1, AC-2",
+		"first backlog status from `list_statuses`", "Never claim, plan or start them",
+		"only when the answer says to set one up, and only what it says", "never guess", "Never add a remote, never push",
+		"vaquero project edit VAQ --repo PATH", "`vaquero workflow settings > .vaquero/workflow.md`", "Never guess a value",
+		"`vaquero workflow settings --check .vaquero/workflow.md`", "`vaquero ticket new VAQ TITLE --body - --status STATUS --agent NAME`",
+		"it never starts the work",
+	} {
+		if !strings.Contains(where, want) {
+			t.Errorf("step 8 lacks %q", want)
+		}
+	}
+	// The ask comes before the wait, the wait before any filing.
+	if a, w, c := strings.Index(where, "Ask one"), strings.Index(where, "Wait for the answer"), strings.Index(where, "`create_ticket`"); a < 0 || a > w || w > c {
+		t.Errorf("step 8 out of order: ask %d, wait %d, file %d", a, w, c)
+	}
+	// Filing and repository work live in step 8 alone.
+	for _, w := range []string{"`create_ticket`", "git init", "`vaquero ticket new"} {
+		if strings.Count(out, w) != strings.Count(where, w) {
+			t.Errorf("%s outside step 8", w)
+		}
+	}
 }
 
 func packTexts() []string {

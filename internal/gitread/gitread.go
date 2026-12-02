@@ -65,6 +65,11 @@
 // work tree, the repo's main work tree and the branch, in two rev-parse
 // reads with the same guards, in whatever repo the directory is in.
 //
+// RecentBranches and RecentSubjects (VAQ-349) are what `vaquero connect`
+// proposes a repository's workflow settings from, in the CLI: one
+// for-each-ref of the branches by commit date, and one log of main's
+// subjects, control characters left out.
+//
 // New (git 2.31 or later; Repos.Problem() says why not), Open(ctx, path,
 // main, remote), the Repo reads (RecentCommits among them, for a session's
 // branch, VAQ-285), and Fetch and FetchOwned. Every command is checked against
