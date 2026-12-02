@@ -49,7 +49,11 @@
 // and are exported whole, removed criteria too; Load writes them as they
 // are, marking nothing, and tickets carry their next_ac. An export from
 // before them loads with no criteria and next_ac 1, so a ticket's next
-// description save takes its criteria up.
+// description save takes its criteria up. briefs and brief_revisions
+// (0026, VAQ-344) are exported whole like plans, every revision's text
+// included, and decisions carry their basis and source and work_log its
+// kind (0026); an export from before them loads with no briefs, and with
+// those columns at their defaults.
 //
 // Left out: api_tokens, mcp_calls, sessions (0017, run Y: agent sessions
 // are presence, not records), pending_attachments (0023, VAQ-6: an unsaved
@@ -104,7 +108,7 @@ const (
 var Tables = []string{
 	"settings", "actors", "views", "actor_avatars", "projects", "project_links", "statuses", "milestones", "tags",
 	"tickets", "criteria", "criterion_evidence", "runs", "run_tickets", "ticket_refs", "ticket_old_keys", "ticket_tags", "comments", "work_log", "ticket_links", "attachments",
-	"plans", "plan_revisions", "decisions", "decision_tickets", "release_runs", "audits", "audit_tickets", "approvals", "project_icons", "events",
+	"plans", "plan_revisions", "briefs", "brief_revisions", "decisions", "decision_tickets", "release_runs", "audits", "audit_tickets", "approvals", "project_icons", "events",
 }
 
 // Header is export.json's first fields.

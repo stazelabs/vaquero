@@ -146,6 +146,8 @@ var eventVerbs = map[string]string{
 	"link.deleted":       "unlinked",
 	"plan.created":       "saved a plan for",
 	"plan.revised":       "revised the plan for",
+	"brief.created":      "wrote the brief",
+	"brief.revised":      "revised the brief",
 	"decision.asked":     "asked about",
 	"decision.ruled":     "made a ruling on",
 	"decision.withdrawn": "withdrew a decision on",

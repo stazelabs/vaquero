@@ -214,77 +214,103 @@ templ openCard(c DecisionCardView) {
 				}
 			</p>
 		}
-		<form method="post" action={ templ.SafeURL(cardAnswerURL(c.ID)) } hx-post={ cardAnswerURL(c.ID) } hx-target={ "#decision-" + c.ID } hx-swap="outerHTML" class="mt-2">
-			<input type="hidden" name="back" value={ c.Back }/>
-			if c.Pair {
-				<input type="hidden" name="pair" value="1"/>
-			}
-			if c.Kind == "ruling" {
-				<p class="mb-1 text-xs font-semibold text-ink/80">Overrule</p>
-			}
-			if len(c.Options) > 0 {
-				<ul class="flex flex-wrap gap-2">
-					for i, o := range c.Options {
-						<li class="min-w-0 max-w-full">
-							<div class="flex flex-wrap gap-1">
-								<button type="submit" name="option" value={ o.Label } data-option={ optionKey(i) } class={ optionClass(o.Recommended) }>
-									{ moveOnText(o.Label, o.Step) }
-									if o.Recommended {
-										<span data-recommended class="rounded-sm border border-current px-1 text-xs font-normal">Recommended</span>
-									}
-								</button>
-								if o.Step != "" {
-									<button type="submit" name="hold" value={ o.Label } data-option-hold={ optionKey(i) } class={ optionClass(false) }>{ o.Label }, hold</button>
-								}
-							</div>
-							if o.Tradeoff != "" {
-								<p class="mt-0.5 max-w-xs text-xs text-muted">{ o.Tradeoff }</p>
-							}
-						</li>
-					}
-				</ul>
-			} else {
-				<div class="flex items-end gap-2">
-					<textarea name="text" rows="2" aria-label="Answer" class={ inputClass }></textarea>
-					<div class="flex shrink-0 flex-wrap gap-1">
-						<button type="submit" data-option="1" class={ optionClass(true) }>
-							if c.Kind == "ruling" {
-								Overrule
-							} else {
-								{ moveOnText("Answer", c.StepLabel) }
-							}
-						</button>
-						if c.StepLabel != "" {
-							<button type="submit" name="hold" value="" data-option-hold="1" class={ optionClass(false) }>Answer, hold</button>
-						}
-					</div>
-				</div>
-			}
-			if c.Error != "" {
-				<p role="alert" class="mt-2 text-xs">
-					<span data-card-error class="text-danger">{ c.Error }</span>
-					if k := openTicketAfter(c); k != "" {
-						<a data-open-ticket href={ templ.SafeURL("/t/" + k) } class="ml-1 text-accent hover:underline">Open { k }</a>
-					}
-				</p>
-			}
-			<div class="mt-2 flex items-start gap-3">
-				<details data-note open?={ c.Note != "" } class="min-w-0 flex-1">
-					<summary class="cursor-pointer text-xs text-muted hover:text-accent">Add a note</summary>
-					<textarea name="note" rows="2" aria-label="Note" class={ inputClass + " mt-1" }>{ c.Note }</textarea>
-				</details>
-				if c.Kind != "ruling" {
-					// Its own form, below: forms don't nest.
-					<button type="submit" form={ "withdraw-" + c.ID } class="shrink-0 text-xs text-muted hover:text-danger">Withdraw</button>
-				}
-			</div>
-		</form>
-		if c.Kind != "ruling" {
-			<form id={ "withdraw-" + c.ID } method="post" action={ templ.SafeURL(cardWithdrawURL(c.ID)) } hx-post={ cardWithdrawURL(c.ID) } hx-target={ "#decision-" + c.ID } hx-swap="outerHTML" data-confirm={ withdrawQuestion(c) }>
+		if c.Assumed {
+			@assumptionForms(c)
+		} else {
+			<form method="post" action={ templ.SafeURL(cardAnswerURL(c.ID)) } hx-post={ cardAnswerURL(c.ID) } hx-target={ "#decision-" + c.ID } hx-swap="outerHTML" class="mt-2">
 				<input type="hidden" name="back" value={ c.Back }/>
+				if c.Pair {
+					<input type="hidden" name="pair" value="1"/>
+				}
+				if c.Kind == "ruling" {
+					<p class="mb-1 text-xs font-semibold text-ink/80">Overrule</p>
+				}
+				if len(c.Options) > 0 {
+					<ul class="flex flex-wrap gap-2">
+						for i, o := range c.Options {
+							<li class="min-w-0 max-w-full">
+								<div class="flex flex-wrap gap-1">
+									<button type="submit" name="option" value={ o.Label } data-option={ optionKey(i) } class={ optionClass(o.Recommended) }>
+										{ moveOnText(o.Label, o.Step) }
+										if o.Recommended {
+											<span data-recommended class="rounded-sm border border-current px-1 text-xs font-normal">Recommended</span>
+										}
+									</button>
+									if o.Step != "" {
+										<button type="submit" name="hold" value={ o.Label } data-option-hold={ optionKey(i) } class={ optionClass(false) }>{ o.Label }, hold</button>
+									}
+								</div>
+								if o.Tradeoff != "" {
+									<p class="mt-0.5 max-w-xs text-xs text-muted">{ o.Tradeoff }</p>
+								}
+							</li>
+						}
+					</ul>
+				} else {
+					<div class="flex items-end gap-2">
+						<textarea name="text" rows="2" aria-label="Answer" class={ inputClass }></textarea>
+						<div class="flex shrink-0 flex-wrap gap-1">
+							<button type="submit" data-option="1" class={ optionClass(true) }>
+								if c.Kind == "ruling" {
+									Overrule
+								} else {
+									{ moveOnText("Answer", c.StepLabel) }
+								}
+							</button>
+							if c.StepLabel != "" {
+								<button type="submit" name="hold" value="" data-option-hold="1" class={ optionClass(false) }>Answer, hold</button>
+							}
+						</div>
+					</div>
+				}
+				if c.Error != "" {
+					<p role="alert" class="mt-2 text-xs">
+						<span data-card-error class="text-danger">{ c.Error }</span>
+						if k := openTicketAfter(c); k != "" {
+							<a data-open-ticket href={ templ.SafeURL("/t/" + k) } class="ml-1 text-accent hover:underline">Open { k }</a>
+						}
+					</p>
+				}
+				<div class="mt-2 flex items-start gap-3">
+					<details data-note open?={ c.Note != "" } class="min-w-0 flex-1">
+						<summary class="cursor-pointer text-xs text-muted hover:text-accent">Add a note</summary>
+						<textarea name="note" rows="2" aria-label="Note" class={ inputClass + " mt-1" }>{ c.Note }</textarea>
+					</details>
+					if c.Kind != "ruling" {
+						// Its own form, below: forms don't nest.
+						<button type="submit" form={ "withdraw-" + c.ID } class="shrink-0 text-xs text-muted hover:text-danger">Withdraw</button>
+					}
+				</div>
 			</form>
+			if c.Kind != "ruling" {
+				<form id={ "withdraw-" + c.ID } method="post" action={ templ.SafeURL(cardWithdrawURL(c.ID)) } hx-post={ cardWithdrawURL(c.ID) } hx-target={ "#decision-" + c.ID } hx-swap="outerHTML" data-confirm={ withdrawQuestion(c) }>
+					<input type="hidden" name="back" value={ c.Back }/>
+				</form>
+			}
 		}
 	</article>
+}
+
+// assumptionForms answer an open assumption (VAQ-345) as the owner:
+// Confirm keeps what was assumed, Change records the written text instead.
+// Two forms, so a Confirm never sends text typed in Change's box.
+templ assumptionForms(c DecisionCardView) {
+	<div class="mt-2 flex flex-wrap items-end gap-2">
+		<form method="post" action={ templ.SafeURL(cardAnswerURL(c.ID)) } hx-post={ cardAnswerURL(c.ID) } hx-target={ "#decision-" + c.ID } hx-swap="outerHTML">
+			<input type="hidden" name="back" value={ c.Back }/>
+			<button type="submit" name="option" value="Confirm" data-option="1" data-assumption-confirm class={ optionClass(true) }>Confirm</button>
+		</form>
+		<form method="post" action={ templ.SafeURL(cardAnswerURL(c.ID)) } hx-post={ cardAnswerURL(c.ID) } hx-target={ "#decision-" + c.ID } hx-swap="outerHTML" data-assumption-change class="flex min-w-0 flex-1 items-end gap-2">
+			<input type="hidden" name="back" value={ c.Back }/>
+			<textarea name="text" rows="1" aria-label="Change it to" placeholder="What it should be instead" class={ inputClass + " min-w-0" }></textarea>
+			<button type="submit" class={ optionClass(false) + " shrink-0" }>Change</button>
+		</form>
+	</div>
+	if c.Error != "" {
+		<p role="alert" class="mt-2 text-xs">
+			<span data-card-error class="text-danger">{ c.Error }</span>
+		</p>
+	}
 }
 
 // PlanFragment is a ticket's plan as its page draws it, for a card's Show

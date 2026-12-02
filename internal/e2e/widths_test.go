@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stazelabs/vaquero/internal/core"
 	"github.com/stazelabs/vaquero/internal/web/webtest"
@@ -316,21 +317,60 @@ func TestThemeLightAndDark(t *testing.T) {
 func TestPhoneWidthNoSidewaysScroll(t *testing.T) {
 	env, _ := widthFixture(t)
 	empty := webtest.New(t) // the projects page with no projects
+	idle := idleFixture(t)
 	for _, w := range []int64{320, 375} {
-		t.Run(fmt.Sprint(w), func(t *testing.T) { phoneWidth(t, env, empty, w) })
+		t.Run(fmt.Sprint(w), func(t *testing.T) { phoneWidth(t, env, empty, idle, w) })
 	}
 }
 
-func phoneWidth(t *testing.T, env, empty *webtest.Env, width int64) {
+// idleFixture is a project left mid-task four days ago (VAQ-346), so its
+// Focus opens with where it stopped: long titles and lines, a question
+// and an unmerged run.
+func idleFixture(t *testing.T) *webtest.Env {
+	t.Helper()
+	env := webtest.New(t)
+	f := newProject(t, env, "IDL")
+	ctx := context.Background()
+	a, err := env.Deps.Core.EnsureAgent(ctx, env.Deps.Actor.ID, "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	long := "Import every row from the customer's comma-separated export, keeping the original identifiers"
+	tk := f.ticket(long, "In progress")
+	f.ticket(long+" again", "")
+	if _, err := env.Deps.Core.AddWorkLog(ctx, a.ID, tk.ID, "Parser done; dedupe not started: "+strings.Repeat("unbroken", 12)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.Deps.Core.AddWorkLogKind(ctx, a.ID, tk.ID, core.WorkLogNext, "Dedupe the rows by their identifiers, then write the export's tests."); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.Deps.Core.AskDecision(ctx, a.ID, core.DecisionInput{ProjectID: f.project.ID, Kind: core.DecisionQuestion,
+		Question: "Keep everything in one SQLite file, or move the import staging tables to Postgres?", Options: []core.Option{{Label: "SQLite"}, {Label: "Postgres"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.Deps.Core.CreateRun(ctx, env.Deps.Actor.ID, f.project.ID, core.RunInput{Name: "import-run", Branch: "feature/import-every-row-from-the-customers-export"}); err != nil {
+		t.Fatal(err)
+	}
+	env.SetClock(webtest.Start.Add(4 * 24 * time.Hour))
+	return env
+}
+
+func phoneWidth(t *testing.T, env, empty, idle *webtest.Env, width int64) {
+	ip := open(t, idle, width, 800)
+	ip.goTo("/p/IDL")
+	if !eval[bool](ip, `!!document.querySelector("[data-stopped]")`) {
+		t.Errorf("the idle project's Focus doesn't show where it stopped")
+	}
 	for _, c := range []struct {
 		env   *webtest.Env
 		paths []string
 	}{
 		{empty, []string{"/"}},
+		{idle, []string{"/p/IDL"}},
 		{env, []string{
 			"/", "/p/WEB", "/p/WEB?tag=ui&priority=2&mine=1", "/p/WEB/board", "/p/WEB/board?tag=ui&priority=2&mine=1", "/p/WEB/list", "/p/WEB/new", "/p/WEB/settings",
 			"/t/WEB-3", "/t/WEB-7", "/t/WEB-1?edit=description", "/projects/new", "/search?q=beta", "/search?q=check", "/activity",
-			"/t/WEB-9", "/inbox", "/my", "/help", "/help/cli", "/help/api", "/help/keyboard-shortcuts", "/admin", "/admin/tokens", "/about/licenses",
+			"/t/WEB-9", "/inbox", "/p/WEB/trail", "/my", "/help", "/help/cli", "/help/api", "/help/keyboard-shortcuts", "/admin", "/admin/tokens", "/about/licenses",
 		}},
 	} {
 		p := open(t, c.env, width, 800)

@@ -840,3 +840,30 @@ func TestRefStampOversizedCommondir(t *testing.T) {
 		t.Fatalf("an oversized commondir was followed: %q, was %q", got, before)
 	}
 }
+
+// VAQ-346: a branch's commits past main, none once merged, and ErrNoRev for
+// a branch the repo hasn't got.
+func TestCommitsPastMain(t *testing.T) {
+	r := gittest.Repo(t)
+	r.WriteCommit("a", "1", "one")
+	r.Branch("feat")
+	r.WriteCommit("b", "1", "feat one")
+	r.WriteCommit("b", "2", "feat two")
+	r.Checkout("main")
+	r.WriteCommit("c", "1", "main two")
+	_, g := open(t, r)
+	ctx := t.Context()
+	if n, err := g.CommitsPastMain(ctx, "feat"); err != nil || n != 2 {
+		t.Fatalf("%d %v", n, err)
+	}
+	r.Merge("feat", "Merge feat")
+	if n, err := g.CommitsPastMain(ctx, "feat"); err != nil || n != 0 {
+		t.Fatalf("merged: %d %v", n, err)
+	}
+	if _, err := g.CommitsPastMain(ctx, "nosuch"); !errors.Is(err, gitread.ErrNoRev) {
+		t.Fatalf("missing branch: %v", err)
+	}
+	if _, err := g.CommitsPastMain(ctx, "-x"); !errors.Is(err, gitread.ErrInvalid) {
+		t.Fatalf("bad name: %v", err)
+	}
+}

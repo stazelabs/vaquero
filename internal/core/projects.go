@@ -398,7 +398,7 @@ func (c *Core) ChangeProjectKey(ctx context.Context, by, projectID, newKey strin
 
 // DeleteProject removes a project and everything in it: its tickets, their
 // tags, comments, work log entries, plans (every revision) and links (including links from
-// other projects' tickets), its decisions with their tickets and approvals,
+// other projects' tickets), its brief (every revision), its decisions with their tickets and approvals,
 // its icon, milestones, statuses and history, and the old keys of tickets
 // that moved in or out (VAQ-18), and its project links either way round
 // (VAQ-119). A ticket that moved away keeps its
@@ -431,6 +431,8 @@ func (c *Core) DeleteProject(ctx context.Context, by, projectID, confirm string)
 			{"icon", q.DeleteProjectIcon},
 			{"plan revisions", q.DeleteProjectPlanRevisions},
 			{"plans", q.DeleteProjectPlans},
+			{"brief revisions", q.DeleteProjectBriefRevisions},
+			{"brief", q.DeleteProjectBrief},
 			{"audits", q.DeleteProjectAudits},
 			{"release runs", q.DeleteProjectReleaseRuns},
 			{"run tickets", q.DeleteProjectRunTickets},

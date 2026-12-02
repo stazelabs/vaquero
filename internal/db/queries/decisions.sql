@@ -3,8 +3,8 @@
 
 -- name: CreateDecision :exec
 INSERT INTO decisions (id, project_id, run_id, kind, subject, question, options, recommendation, why,
-    state, answer, answer_note, answered_by, answered_at, relayed_by, relayed_words, asked_by, asked_at, recommended, held, head, tag)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    state, answer, answer_note, answered_by, answered_at, relayed_by, relayed_words, asked_by, asked_at, recommended, held, head, tag, basis, source)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: AddDecisionTicket :exec
 INSERT INTO decision_tickets (decision_id, ticket_id, requirement_hash, plan_revision, parent_id, children, files)
@@ -42,7 +42,8 @@ UPDATE decisions SET held = 0 WHERE id = ?;
 -- The tickets each given decision names that are still in its project,
 -- with what the move-on step reads of each (core.StepFor): its status's
 -- category, and how many open questions of that project other than this
--- decision name it. A ticket moved to another project since is left out:
+-- decision name it (an assumption, VAQ-345, holds nothing up). A ticket
+-- moved to another project since is left out:
 -- a decision counts only in the ticket's own project. One read for any
 -- number of decisions.
 SELECT dt.decision_id, dt.ticket_id, s.category AS status_category,
@@ -50,7 +51,7 @@ SELECT dt.decision_id, dt.ticket_id, s.category AS status_category,
              JOIN decisions od ON od.id = o.decision_id
              WHERE o.ticket_id = dt.ticket_id AND od.id <> dt.decision_id
                AND od.project_id = d.project_id
-               AND od.state = 'open' AND od.kind = 'question') AS INTEGER) AS other_open
+               AND od.state = 'open' AND od.kind = 'question' AND od.basis <> 'assumed') AS INTEGER) AS other_open
 FROM decision_tickets dt
 JOIN decisions d ON d.id = dt.decision_id
 JOIN tickets t ON t.id = dt.ticket_id AND t.project_id = d.project_id
@@ -152,10 +153,11 @@ UPDATE approvals SET pins = ? WHERE id = ?;
 -- The inbox (VAQ-172). Each reads only projects not archived.
 
 -- name: ListInboxDecisions :many
--- Decide: the open questions and approvals, oldest first.
+-- Decide: the open questions and approvals, oldest first. An assumption
+-- (basis assumed, VAQ-345) waits on the trail, not here.
 SELECT d.* FROM decisions d
 JOIN projects p ON p.id = d.project_id
-WHERE d.state = 'open' AND d.kind IN ('question', 'approval') AND p.archived_at IS NULL
+WHERE d.state = 'open' AND d.kind IN ('question', 'approval') AND d.basis <> 'assumed' AND p.archived_at IS NULL
 ORDER BY d.asked_at, d.id;
 
 -- name: ListAgentRulings :many
@@ -189,9 +191,9 @@ ORDER BY d.answered_at, d.id;
 
 -- name: CountInbox :one
 -- The sidebar's count (ruling T-R6): the open questions and approvals,
--- plus Review's tickets.
+-- plus Review's tickets. Assumptions (VAQ-345) never count.
 SELECT (SELECT count(*) FROM decisions d JOIN projects p ON p.id = d.project_id
-        WHERE d.state = 'open' AND d.kind IN ('question', 'approval') AND p.archived_at IS NULL)
+        WHERE d.state = 'open' AND d.kind IN ('question', 'approval') AND d.basis <> 'assumed' AND p.archived_at IS NULL)
      + (SELECT count(*) FROM tickets t JOIN projects p ON p.id = t.project_id JOIN statuses s ON s.id = t.status_id
         WHERE s.category = 'in_review' AND p.workflow = 1 AND p.archived_at IS NULL) AS n;
 
@@ -214,9 +216,10 @@ ORDER BY d.asked_at, d.id;
 
 -- name: ListOpenDecisionIDsAskedBy :many
 -- The open decisions asked_by asked, oldest first, at most lim: what a
--- for_me wait records its session as waiting on (ruling Z-R4).
+-- for_me wait records its session as waiting on (ruling Z-R4). An
+-- assumption (VAQ-345) is nothing to wait on.
 SELECT id FROM decisions
-WHERE asked_by = sqlc.arg(asked_by) AND state = 'open'
+WHERE asked_by = sqlc.arg(asked_by) AND state = 'open' AND basis <> 'assumed'
 ORDER BY asked_at, id
 LIMIT sqlc.arg(lim);
 
@@ -249,3 +252,34 @@ WHERE r.merged_head = '' AND p.archived_at IS NULL AND p.repo_path <> ''
   AND d.head <> '' AND d.answer = 'Approve' COLLATE NOCASE AND d.held = 0
   AND (sqlc.narg(run) IS NULL OR r.id = sqlc.narg(run))
 ORDER BY r.id;
+
+-- The trail (VAQ-345).
+
+-- name: ListTrailDecisions :many
+-- A project's decisions on its trail, newest first, at most lim; with
+-- kind, those of that kind alone. Decided: answered by a person, or a
+-- ruling found in a document, ticket or commit (basis found). Called: a
+-- ruling an agent made that nobody has overruled. Assumed: an assumption
+-- not yet confirmed or changed (once answered it is decided). Open
+-- questions and approvals (they wait in Decide) and withdrawn decisions
+-- are not on it. at is when it was answered, or asked while open.
+SELECT d.id, d.kind, d.subject, d.question, d.answer, d.basis, d.source, d.held,
+       CAST(CASE WHEN d.state = 'open' THEN d.asked_at ELSE coalesce(d.answered_at, d.asked_at) END AS TEXT) AS at,
+       CAST(CASE WHEN d.state = 'open' THEN 'assumed'
+                 WHEN d.kind = 'ruling' AND d.basis <> 'found' AND an.kind = 'agent' THEN 'called'
+                 ELSE 'decided' END AS TEXT) AS trail_kind,
+       coalesce(nullif(ask.display_name, ''), ask.name) AS asked_by_name,
+       CAST(coalesce(nullif(an.display_name, ''), an.name, '') AS TEXT) AS answered_by_name,
+       CAST(coalesce(nullif(rl.display_name, ''), rl.name, '') AS TEXT) AS relayed_by_name
+FROM decisions d
+JOIN actors ask ON ask.id = d.asked_by
+LEFT JOIN actors an ON an.id = d.answered_by
+LEFT JOIN actors rl ON rl.id = d.relayed_by
+WHERE d.project_id = sqlc.arg(project_id)
+  AND (d.state = 'answered' OR (d.state = 'open' AND d.basis = 'assumed'))
+  AND (sqlc.narg(kind) IS NULL OR sqlc.narg(kind) = CASE
+          WHEN d.state = 'open' THEN 'assumed'
+          WHEN d.kind = 'ruling' AND d.basis <> 'found' AND an.kind = 'agent' THEN 'called'
+          ELSE 'decided' END)
+ORDER BY at DESC, d.id DESC
+LIMIT sqlc.arg(lim);

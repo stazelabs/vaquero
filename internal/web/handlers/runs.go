@@ -470,7 +470,7 @@ func runWorkLog(ctx context.Context, d Deps, p gen.Project, run gen.Run, lk *lin
 		author := maker(w.AuthorName, w.AuthorDisplayName)
 		e := templates.WorkLogRow{
 			ID: w.ID, Author: author, AuthorID: w.ActorID, Ago: timefmt.Ago(at, now, nil),
-			First: board.FirstLine(w.Body, workLogFirst), AuthorHref: templates.ActorHref(ctx, p.Key, w.ActorID),
+			First: workLogFirstLine(w.Body, w.Kind), Next: w.Kind == core.WorkLogNext, AuthorHref: templates.ActorHref(ctx, p.Key, w.ActorID),
 		}
 		bodies = append(bodies, w.Body)
 		key := core.TicketKey{Project: w.ProjectKey, Number: w.TicketNumber}.String()

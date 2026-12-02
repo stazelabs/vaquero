@@ -377,14 +377,16 @@ type Comment struct {
 }
 
 // WorkLogEntry is one entry of a ticket's work log (VAQ-182): what was done,
-// by whom (as core.ActorName shows them) and when. Warning is set only on
-// a write's answer, as on Comment.
+// by whom (as core.ActorName shows them) and when. Next marks a next line
+// (VAQ-346): what comes next rather than what was done. Warning is set
+// only on a write's answer, as on Comment.
 type WorkLogEntry struct {
 	ID      string `json:"id"`
 	Ticket  string `json:"ticket"`
 	Author  string `json:"author"`
 	Body    string `json:"body"`
 	At      string `json:"at"`
+	Next    bool   `json:"next,omitempty"`
 	Warning string `json:"warning,omitempty"`
 }
 
@@ -398,6 +400,17 @@ type WorkLog struct {
 // UpdatedBy and UpdatedAt are who wrote that revision, and when.
 type Plan struct {
 	Ticket    string `json:"ticket"`
+	Revision  int64  `json:"revision"`
+	Body      string `json:"body"`
+	UpdatedBy string `json:"updated_by"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+// Brief is a project's brief at one revision (VAQ-344): the current one
+// from GET and PUT /projects/{key}/brief, an earlier one with ?revision=N.
+// UpdatedBy and UpdatedAt are who wrote that revision, and when.
+type Brief struct {
+	Project   string `json:"project"`
 	Revision  int64  `json:"revision"`
 	Body      string `json:"body"`
 	UpdatedBy string `json:"updated_by"`
@@ -443,12 +456,105 @@ type Decision struct {
 	Held bool `json:"held,omitempty"`
 	// Step, with the workflow on, says whether answering moves something
 	// on (the pair, move on or hold, applies) and where to. Absent with
-	// the workflow off and on a ruling.
+	// the workflow off, on a ruling and on an assumption.
 	Step *DecisionStep `json:"step,omitempty"`
 	// Asked is, for a plan approval, what each ticket was asked about: its
 	// plan revision, its epic and its sub-tickets then. An Approve covers
 	// exactly these, and is refused if any changed since.
 	Asked []DecisionAsked `json:"asked,omitempty"`
+	// Basis is "assumed" for an assumption (a question nobody was asked,
+	// confirmed or changed by answering it) and "found" for a ruling
+	// recording a decision found elsewhere; Source says where (VAQ-345).
+	Basis  string `json:"basis,omitempty"`
+	Source string `json:"source,omitempty"`
+}
+
+// TrailEntry is one entry of a project's trail (VAQ-345), from GET
+// /projects/{key}/trail. Kind is "decided" (answered by a person, or a
+// decision found elsewhere: basis "found", with its Source), "called" (a
+// ruling an agent made), "assumed" (an assumption not yet confirmed or
+// changed; once answered it is decided, keeping basis "assumed") or
+// "brief" (a revision of the brief: Revision, By). At is when: answered,
+// asked while open, or the revision's. A decision's entry names it by id,
+// with its kind, question, answer (none while assumed), who asked, who
+// answered and who relayed the answer.
+type TrailEntry struct {
+	Kind         string   `json:"kind"`
+	At           string   `json:"at"`
+	Decision     string   `json:"decision,omitempty"`
+	DecisionKind string   `json:"decision_kind,omitempty"`
+	Subject      string   `json:"subject,omitempty"`
+	Tickets      []string `json:"tickets,omitempty"`
+	Question     string   `json:"question,omitempty"`
+	Answer       string   `json:"answer,omitempty"`
+	Basis        string   `json:"basis,omitempty"`
+	Source       string   `json:"source,omitempty"`
+	AskedBy      string   `json:"asked_by,omitempty"`
+	AnsweredBy   string   `json:"answered_by,omitempty"`
+	RelayedBy    string   `json:"relayed_by,omitempty"`
+	Revision     int64    `json:"revision,omitempty"`
+	By           string   `json:"by,omitempty"`
+}
+
+// Stopped is GET /projects/{key}/stopped (VAQ-346): where a project's work
+// stopped, read from stored facts. LastEvent is the project's newest
+// event ("" for none) and Idle says none came for three days. InProgress
+// is the in-progress tickets, each with its last work log entry and its
+// next line; Next the first three ready tickets; Questions the open
+// questions, assumptions left out, with the first few in FirstQuestions;
+// Assumed the assumptions nobody has confirmed. Runs is the unmerged runs;
+// GitNote says why none carries a commit count when the repository was
+// wanted and couldn't be read.
+type Stopped struct {
+	Project        string            `json:"project"`
+	At             string            `json:"at"`
+	LastEvent      string            `json:"last_event"`
+	Idle           bool              `json:"idle"`
+	InProgress     []StoppedTicket   `json:"in_progress"`
+	Next           []StoppedTicket   `json:"next"`
+	Questions      int64             `json:"questions"`
+	FirstQuestions []StoppedQuestion `json:"first_questions"`
+	Assumed        int64             `json:"assumed"`
+	Runs           []StoppedRun      `json:"runs"`
+	GitNote        string            `json:"git_note,omitempty"`
+}
+
+// StoppedTicket is a ticket where it stopped: for one in progress, its
+// newest work log entry (Last) and its newest next line (NextLine), each
+// in one line.
+type StoppedTicket struct {
+	Key      string   `json:"key"`
+	Title    string   `json:"title"`
+	Last     *LogLine `json:"last,omitempty"`
+	NextLine *LogLine `json:"next_line,omitempty"`
+}
+
+// LogLine is a work log entry's first line, who wrote it and when.
+type LogLine struct {
+	Text string `json:"text"`
+	By   string `json:"by"`
+	At   string `json:"at"`
+}
+
+// StoppedQuestion is an open question: its id and first line.
+type StoppedQuestion struct {
+	ID       string `json:"id"`
+	Question string `json:"question"`
+}
+
+// StoppedRun is an unmerged run: its name and branch; its commits past
+// main as the server's clone counted them at CountedAt (CommitsPastMain is
+// nil when not counted, and Problem says why when the count failed); and
+// the last head Vaquero recorded for it, a merge approval's pin, with when
+// (both "" for none).
+type StoppedRun struct {
+	Name            string `json:"name"`
+	Branch          string `json:"branch"`
+	CommitsPastMain *int   `json:"commits_past_main,omitempty"`
+	CountedAt       string `json:"counted_at,omitempty"`
+	Problem         string `json:"problem,omitempty"`
+	Head            string `json:"head,omitempty"`
+	HeadAt          string `json:"head_at,omitempty"`
 }
 
 // DecisionStep is a decision's move-on step: Applies when answering it

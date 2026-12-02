@@ -62,9 +62,9 @@ func mcpCall(t *testing.T, cs *mcp.ClientSession, name string, args map[string]a
 }
 
 var frozenTools = []string{
-	"answer_decision", "ask_decision", "bulk_update", "claim_ticket", "create_comment", "create_reference", "create_run", "create_ticket", "delete_reference", "get_me", "get_plan", "get_run", "get_ticket",
-	"go_decision", "heartbeat", "link_tickets", "list_audits", "list_commits", "list_criteria", "list_decisions", "list_projects", "list_runs", "list_sessions", "list_statuses", "list_tags", "list_tickets", "list_work_log", "log_work", "move_ticket", "read_file", "ready_tickets", "recent_activity", "record_audit", "save_plan",
-	"search", "set_doing", "unclaim_ticket", "unlink_tickets", "update_criterion", "update_run", "update_ticket", "wait", "withdraw_decision",
+	"answer_decision", "ask_decision", "bulk_update", "claim_ticket", "create_comment", "create_reference", "create_run", "create_ticket", "delete_reference", "get_brief", "get_me", "get_plan", "get_run", "get_ticket",
+	"go_decision", "heartbeat", "link_tickets", "list_audits", "list_commits", "list_criteria", "list_decisions", "list_projects", "list_runs", "list_sessions", "list_statuses", "list_tags", "list_tickets", "list_trail", "list_work_log", "log_work", "move_ticket", "read_file", "ready_tickets", "recent_activity", "record_audit", "save_brief", "save_plan",
+	"search", "set_doing", "unclaim_ticket", "unlink_tickets", "update_criterion", "update_run", "update_ticket", "wait", "where_stopped", "withdraw_decision",
 }
 
 func TestMCPWithdrawDecision(t *testing.T) {
@@ -258,6 +258,9 @@ func TestMCPToolsMatchTheAPI(t *testing.T) {
 		{"list_sessions", map[string]any{"all": true}, "/api/v1/sessions?all=1"},
 		{"list_work_log", map[string]any{"key": "VAQ-2", "limit": 5}, "/api/v1/tickets/VAQ-2/work-log?limit=5"},
 		{"list_criteria", map[string]any{"ticket": "VAQ-2"}, "/api/v1/tickets/VAQ-2/criteria"},
+		{"list_trail", map[string]any{"project": "VAQ"}, "/api/v1/projects/VAQ/trail"},
+		{"list_trail", map[string]any{"project": "VAQ", "kind": "assumed", "limit": 5}, "/api/v1/projects/VAQ/trail?kind=assumed&limit=5"},
+		{"where_stopped", map[string]any{"project": "VAQ"}, "/api/v1/projects/VAQ/stopped"},
 	} {
 		res, text := mcpCall(t, cs, tc.tool, tc.args)
 		if res.IsError {
@@ -440,6 +443,15 @@ func TestMCPLogWork(t *testing.T) {
 	if !res.IsError || !strings.Contains(text, "Write what was done.") {
 		t.Fatalf("blank: %v %s", res.IsError, text)
 	}
+	// VAQ-346: next true writes the ticket's next line.
+	res, text = mcpCall(t, cs, "log_work", map[string]any{"key": "VAQ-1", "body": "Fix the test next.", "next": true})
+	if res.IsError || !strings.Contains(text, `"next": true`) {
+		t.Fatalf("log_work next: %v %s", res.IsError, text)
+	}
+	res, text = mcpCall(t, cs, "list_work_log", map[string]any{"key": "VAQ-1"})
+	if res.IsError || strings.Count(text, `"next": true`) != 1 || strings.Count(text, `"body"`) != 2 {
+		t.Fatalf("list_work_log: %v %s", res.IsError, text)
+	}
 }
 
 // VAQ-105: record_audit posts the body as the bridge's agent, and list_audits
@@ -499,4 +511,28 @@ func TestMCPOnPublicHost(t *testing.T) {
 	if code, body := mcpInitialize(t, l, "evil.example", l.Token(t)); code != http.StatusForbidden {
 		t.Fatalf("local foreign host: %d %s", code, body)
 	}
+}
+
+// VAQ-345: ask_decision takes basis and source; list_trail lists them.
+func TestMCPAssumptionAndTrail(t *testing.T) {
+	e, tok := agentEnv(t)
+	cs := mcpConnect(t, e, tok, "builder")
+	res, text := mcpCall(t, cs, "ask_decision", map[string]any{"project": "VAQ", "kind": "question", "question": "Assumed: SQLite.",
+		"basis": "assumed", "source": "brief rev 1"})
+	if res.IsError || !strings.Contains(text, `"basis": "assumed"`) || !strings.Contains(text, `"source": "brief rev 1"`) {
+		t.Fatalf("ask: %s", text)
+	}
+	res, text = mcpCall(t, cs, "ask_decision", map[string]any{"project": "VAQ", "kind": "ruling", "question": "Licence?",
+		"basis": "found", "source": "LICENSE", "answer": "Apache 2.0"})
+	if res.IsError || !strings.Contains(text, `"basis": "found"`) {
+		t.Fatalf("rule: %s", text)
+	}
+	if res, text = mcpCall(t, cs, "ask_decision", map[string]any{"project": "VAQ", "kind": "question", "question": "Q?", "basis": "found", "source": "x"}); !res.IsError || !strings.Contains(text, "Only a ruling is recorded as found.") {
+		t.Fatalf("refusal: %s", text)
+	}
+	res, text = mcpCall(t, cs, "list_trail", map[string]any{"project": "VAQ"})
+	if res.IsError || !strings.Contains(text, `"kind": "assumed"`) || !strings.Contains(text, `"kind": "decided"`) {
+		t.Fatalf("trail: %s", text)
+	}
+	checkStructured(t, "list_trail", res, text)
 }

@@ -13,7 +13,7 @@ import (
 const countInboxByProject = `-- name: CountInboxByProject :many
 SELECT p.id AS project_id,
        CAST((SELECT count(*) FROM decisions d
-             WHERE d.project_id = p.id AND d.state = 'open' AND d.kind IN ('question', 'approval'))
+             WHERE d.project_id = p.id AND d.state = 'open' AND d.kind IN ('question', 'approval') AND d.basis <> 'assumed')
           + (SELECT count(*) FROM tickets t JOIN statuses s ON s.id = t.status_id
              WHERE t.project_id = p.id AND s.category = 'in_review' AND p.workflow = 1) AS INTEGER) AS n
 FROM projects p

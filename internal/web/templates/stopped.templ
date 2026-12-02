@@ -1,0 +1,83 @@
+package templates
+
+import "github.com/stazelabs/vaquero/internal/board"
+
+// stoppedPanel is where a project stopped (VAQ-346), at the top of Focus
+// while the project is idle: in the shape vaquero stopped prints.
+templ stoppedPanel(st board.Stopped) {
+	<section aria-labelledby="stopped-heading" data-stopped class="mb-4 rounded-md border border-line bg-paper-alt p-3">
+		<h2 id="stopped-heading" class="text-sm font-semibold text-ink">{ stoppedHeading(st) }</h2>
+		<dl class="mt-2 grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+			<dt class="text-muted">In progress</dt>
+			<dd class="min-w-0 break-words text-ink" data-stopped-row="in-progress">
+				if len(st.InProgress) == 0 {
+					<span class="text-muted">Nothing</span>
+				}
+				for _, k := range st.InProgress {
+					<p>
+						<a href={ templ.SafeURL("/t/" + k.Key) } class="font-mono hover:text-accent">{ k.Key }</a>
+						{ " " + k.Title }
+						if k.Last != nil {
+							{ " — “" + k.Last.Text + "” " }
+							<span class="text-muted">{ stoppedBy(k.Last) }</span>
+						}
+					</p>
+					if k.NextLine != nil {
+						<p class="text-muted">{ "Next: “" + k.NextLine.Text + "” " + stoppedBy(k.NextLine) }</p>
+					}
+				}
+			</dd>
+			<dt class="text-muted">Next</dt>
+			<dd class="min-w-0 break-words text-ink" data-stopped-row="next">
+				if len(st.Next) == 0 {
+					<span class="text-muted">Nothing ready</span>
+				}
+				for i, k := range st.Next {
+					if i == 1 {
+						{ ", then " }
+					} else if i > 1 {
+						{ " and " }
+					}
+					<a href={ templ.SafeURL("/t/" + k.Key) } class="font-mono hover:text-accent">{ k.Key }</a>
+					if i == 0 {
+						{ " " + k.Title }
+					}
+				}
+			</dd>
+			<dt class="text-muted">Unanswered</dt>
+			<dd class="min-w-0 break-words text-ink" data-stopped-row="unanswered">
+				if st.Questions == 0 {
+					<span class="text-muted">None</span>
+				} else {
+					<a href="/inbox" class="hover:text-accent">{ stoppedQuestions(st) }</a>
+					// The count and the list are two reads: one answered in
+					// between leaves the list short, never a panic.
+					for i, q := range st.FirstQuestions {
+						if i == 0 {
+							{ " “" + q.Text + "”" }
+						}
+					}
+				}
+			</dd>
+			<dt class="text-muted">Assumed</dt>
+			<dd class="min-w-0 break-words text-ink" data-stopped-row="assumed">
+				if st.Assumed == 0 {
+					<span class="text-muted">None</span>
+				} else {
+					<a href={ templ.SafeURL("/p/" + st.Project.Key + "/trail?kind=assumed") } class="hover:text-accent">{ stoppedAssumed(st) }</a>
+				}
+			</dd>
+			if len(st.Runs) > 0 || st.GitNote != "" {
+				<dt class="text-muted">Unmerged</dt>
+				<dd class="min-w-0 break-words text-ink" data-stopped-row="unmerged">
+					for _, r := range st.Runs {
+						<p>{ StoppedRunLine(r) }</p>
+					}
+					if st.GitNote != "" {
+						<p class="text-muted">{ st.GitNote }</p>
+					}
+				</dd>
+			}
+		</dl>
+	</section>
+}

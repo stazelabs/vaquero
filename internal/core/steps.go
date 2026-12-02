@@ -39,7 +39,8 @@ type Step struct {
 
 // StepFor is the pair's rule. With the workflow off it never applies. A
 // question applies when a ticket it names is in a backlog status and no
-// other open question names it, and moves each such ticket. A plan, merge
+// other open question names it, and moves each such ticket; an assumption
+// (VAQ-345) never does. A plan, merge
 // or release approval applies when answered Approve. option is the option
 // chosen, or "" to ask whether any option has a step; a ruling never has
 // one.
@@ -49,6 +50,9 @@ func StepFor(d gen.Decision, workflowOn bool, option string, tickets []StepTicke
 	}
 	switch d.Kind {
 	case DecisionQuestion:
+		if d.Basis == BasisAssumed { // confirming an assumption moves nothing
+			return Step{}
+		}
 		var move []string
 		for _, t := range tickets {
 			if t.Category == "backlog" && t.OtherOpen == 0 {

@@ -49,8 +49,16 @@ func TestLiveCounts(t *testing.T) {
 	if _, err := e.c.AskDecision(ctx, e.owner.ID, core.DecisionInput{ProjectID: a.ID, Kind: core.DecisionQuestion, Question: "Which?"}); err != nil {
 		t.Fatal(err)
 	}
+	// An assumption (VAQ-345) waits on the trail: it counts nowhere here.
+	assumed, err := e.c.AskDecision(ctx, e.owner.ID, core.DecisionInput{ProjectID: a.ID, Kind: core.DecisionQuestion, Question: "Assumed: SQLite.", Basis: core.BasisAssumed})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	l := e.live(t, "")
+	if slices.ContainsFunc(l.Waiting, func(w board.WaitItem) bool { return w.Href == "/decisions/"+assumed.ID }) {
+		t.Errorf("the assumption waits on Live: %+v", l.Waiting)
+	}
 	// statsProject: each has one ready, one in review, one done (created
 	// at the clock, now Wednesday: done today and this week).
 	flow := 1 + 1 + 1 // VAQ's In progress ticket; AAA and BBB's In review

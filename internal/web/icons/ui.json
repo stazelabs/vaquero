@@ -11,6 +11,7 @@
     "audit": "clipboard-check",
     "backups": "database-backup",
     "board": "square-kanban",
+    "brief": "notebook-text",
     "cards": "layout-grid",
     "cat-backlog": "circle-dashed",
     "cat-cancelled": "circle-x",

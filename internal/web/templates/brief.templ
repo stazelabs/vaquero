@@ -1,0 +1,132 @@
+package templates
+
+import (
+	"strconv"
+
+	"github.com/stazelabs/vaquero/internal/board"
+	"github.com/stazelabs/vaquero/internal/db/gen"
+)
+
+// BriefView is a project's Brief page (VAQ-344): the current brief, or an
+// earlier revision (Shown), its revisions newest first, and the editor.
+// The brief's text is a PlanView, so it reads as a plan does: its revision
+// line, the rendered text and, folded, its changes from the revision
+// before. Edit opens the editor in place; with no brief it is always open.
+// After a stale save Note says so, Current is the brief as it is now, and
+// Text is what was typed.
+type BriefView struct {
+	Project   gen.Project
+	Current   *PlanView
+	Shown     *PlanView // an earlier revision, when one is asked for
+	Revisions []BriefRevision
+	Edit      bool
+	Note      string // the stale-save sentence over the editor
+	Text      string // the editor's text
+	Err       string // the box's refusal
+}
+
+// BriefRevision is one row of the revision list.
+type BriefRevision struct {
+	Revision int64
+	By, Ago  string
+	Href     string
+	Current  bool // the revision the page shows
+}
+
+// BriefPage is /p/{key}/brief.
+templ BriefPage(v BriefView) {
+	@ShellWith(v.Project.Name+" brief", projectBar(v.Project, "brief", board.Filter{})) {
+		@archivedNotice(v.Project)
+		@BriefPart(v)
+	}
+}
+
+// BriefPart is the brief and its revisions: the part a save answers and a
+// change elsewhere refreshes (an open editor holds it, as the plan's does).
+templ BriefPart(v BriefView) {
+	<div
+		id="brief"
+		data-brief
+		if v.Shown == nil {
+			hx-get={ "/p/" + v.Project.Key + "/brief" }
+			hx-trigger="vq:change"
+			hx-select="#brief"
+			hx-swap="outerHTML"
+			data-live
+		}
+		class="mt-2 grid gap-6 lg:grid-cols-[minmax(0,1fr)_14rem]"
+	>
+		<section aria-labelledby="brief-heading" class="min-w-0">
+			<div class="mb-2 flex flex-wrap items-center justify-between gap-3">
+				<h2 id="brief-heading" class={ h2Class }>{ briefTitle(v) }</h2>
+				<a href={ templ.SafeURL("/p/" + v.Project.Key + "/trail") } data-trail-link class={ btnLink + " mr-auto" }>The trail</a>
+				if v.Shown == nil && !v.editing() {
+					<a href={ templ.SafeURL("/p/" + v.Project.Key + "/brief?edit=1") } hx-get={ "/p/" + v.Project.Key + "/brief?edit=1" } hx-select="#brief" hx-target="#brief" hx-swap="outerHTML" data-brief-edit class={ btnSecondary + " gap-1.5" }>
+						@Icon("edit")
+						Edit brief
+					</a>
+				}
+			</div>
+			switch {
+				case v.Shown != nil:
+					<p class="mb-3 text-sm text-muted">
+						An earlier revision.
+						<a href={ templ.SafeURL("/p/" + v.Project.Key + "/brief") } class={ btnLink }>Show the current brief</a>
+					</p>
+					@planBody(*v.Shown)
+				case v.editing():
+					@briefEditor(v)
+				default:
+					@planBody(*v.Current)
+			}
+		</section>
+		if len(v.Revisions) > 0 {
+			<nav aria-labelledby="brief-revisions-heading" data-brief-revisions class="min-w-0">
+				<h2 id="brief-revisions-heading" class={ h2Class + " mb-2" }>Revisions</h2>
+				<ol class="border-t border-line">
+					for _, r := range v.Revisions {
+						<li class="border-b border-line">
+							<a
+								href={ templ.SafeURL(r.Href) }
+								class="flex min-w-0 items-baseline gap-2 px-1 py-2 text-sm text-ink hover:text-accent aria-[current=page]:font-semibold"
+								if r.Current {
+									aria-current="page"
+								}
+							>
+								<span class="shrink-0 font-mono text-xs">{ strconv.FormatInt(r.Revision, 10) }</span>
+								<span class="min-w-0 truncate">{ r.By }</span>
+								<span class="ml-auto shrink-0 text-xs text-muted">{ r.Ago }</span>
+							</a>
+						</li>
+					}
+				</ol>
+			</nav>
+		}
+	</div>
+}
+
+// briefEditor is the brief's box. With no brief, one line says what a brief
+// is. base is the revision the editor was opened at (0 with no brief).
+templ briefEditor(v BriefView) {
+	if v.Current == nil {
+		<p data-brief-empty class="mb-3 text-sm text-muted">What this project is, who it is for, its constraints and its first architectural choices.</p>
+	}
+	if v.Note != "" && v.Current != nil {
+		<div class="mb-3 rounded border border-line bg-paper-alt p-3">
+			@planBody(*v.Current)
+		</div>
+	}
+	<form method="post" action={ templ.SafeURL("/p/" + v.Project.Key + "/brief") } hx-post={ "/p/" + v.Project.Key + "/brief" } hx-target="#brief" hx-select="#brief" hx-swap="outerHTML" data-plan-form data-brief-form class="space-y-2">
+		<input type="hidden" name="base" value={ planBase(v.Current) }/>
+		if v.Note != "" {
+			<p role="alert" class="text-sm text-danger">{ v.Note }</p>
+		}
+		@MarkdownEditor(InputProps{Name: "body", ID: "brief-body", Label: "Brief", Value: v.Text, Rows: 16, Placeholder: "Markdown works here.", Error: v.Err, Project: v.Project.Key, Markdown: true})
+		<div class="flex items-center gap-4">
+			<button type="submit" class={ btnPrimary }>Save brief</button>
+			if v.Current != nil {
+				<a href={ templ.SafeURL("/p/" + v.Project.Key + "/brief") } hx-get={ "/p/" + v.Project.Key + "/brief" } hx-select="#brief" hx-target="#brief" hx-swap="outerHTML" data-plan-cancel class={ btnLink }>Cancel</a>
+			}
+		</div>
+	</form>
+}

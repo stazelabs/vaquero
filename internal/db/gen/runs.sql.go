@@ -264,7 +264,7 @@ func (q *Queries) ListProjectRuns(ctx context.Context, projectID string) ([]List
 }
 
 const listRunDecisions = `-- name: ListRunDecisions :many
-SELECT id, project_id, run_id, kind, subject, question, options, recommendation, why, state, answer, answer_note, answered_by, answered_at, relayed_by, relayed_words, asked_by, asked_at, recommended, held, head, tag FROM decisions
+SELECT id, project_id, run_id, kind, subject, question, options, recommendation, why, state, answer, answer_note, answered_by, answered_at, relayed_by, relayed_words, asked_by, asked_at, recommended, held, head, tag, basis, source FROM decisions
 WHERE project_id = ? AND run_id = CAST(?2 AS TEXT)
 ORDER BY asked_at, id
 `
@@ -308,6 +308,8 @@ func (q *Queries) ListRunDecisions(ctx context.Context, arg ListRunDecisionsPara
 			&i.Held,
 			&i.Head,
 			&i.Tag,
+			&i.Basis,
+			&i.Source,
 		); err != nil {
 			return nil, err
 		}

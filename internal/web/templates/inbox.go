@@ -51,6 +51,9 @@ type DecisionCardView struct {
 	Held            bool
 	Answer, HeldAgo string
 	GoLabel         string
+	// Assumed is an open assumption (VAQ-345): its card offers Confirm,
+	// and Change with written text, in place of options.
+	Assumed bool
 }
 
 // CardOption is one option's button and the trade-off under it. Step is
@@ -112,6 +115,9 @@ func (v InboxView) empty() bool {
 
 // kindLabel is a card's kind as its head line names it.
 func kindLabel(c DecisionCardView) string {
+	if c.Assumed {
+		return "Assumption"
+	}
 	switch c.Kind {
 	case "approval":
 		switch c.Subject {

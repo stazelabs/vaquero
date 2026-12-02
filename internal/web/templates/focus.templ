@@ -14,12 +14,18 @@ type FocusView struct {
 	Bar   FilterBar
 	// Work is Work this for each Next card, by key (VAQ-232).
 	Work map[string]WorkThis
+	// Stopped is where the project stopped, shown above the lanes while it
+	// is idle (VAQ-346); nil otherwise.
+	Stopped *board.Stopped
 }
 
 // FocusPage is a project's landing page: Next, In flight and Just finished.
 templ FocusPage(v FocusView) {
 	@ShellWith(v.Focus.Project.Name, projectBar(v.Focus.Project, "focus", v.Focus.Filter)) {
 		@archivedNotice(v.Focus.Project)
+		if v.Stopped != nil {
+			@stoppedPanel(*v.Stopped)
+		}
 		<div class="flex flex-wrap items-start justify-between gap-4">
 			@filterBar(v.Bar)
 			<div class="mt-4">

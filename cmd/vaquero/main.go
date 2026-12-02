@@ -123,6 +123,9 @@ server:
 projects:
   projects     list projects
   project      new, show, edit, re-key, set the icon of or link a project
+  brief        show or save a project's brief
+  trail        list what a project decided, called and assumed
+  stopped      show where a project's work stopped
   statuses     list a project's statuses
   status       new, edit, move or delete a status
   milestones   list a project's milestones
@@ -146,7 +149,7 @@ tickets:
   file         print a file from a project's repository
   commits      list the commits on main that name a ticket
   attachment   new, list, delete or move attachments
-  worklog      new or list a ticket's work log entries
+  worklog      new, next or list a ticket's work log entries
   search       search tickets and comments
   activity     recent changes
 

@@ -1,7 +1,7 @@
 -- name: ListRunWorkLog :many
 -- Every entry of each of a run's tickets together, newest first, with the
 -- author's names and the ticket's key now (VAQ-182, W-R20).
-SELECT w.id, w.ticket_id, w.actor_id, w.body, w.at,
+SELECT w.id, w.ticket_id, w.actor_id, w.body, w.at, w.kind,
        a.name AS author_name, a.display_name AS author_display_name,
        p.key AS project_key, t.number AS ticket_number
 FROM run_tickets rt

@@ -10,7 +10,7 @@ import (
 )
 
 const listRunReleaseDecisions = `-- name: ListRunReleaseDecisions :many
-SELECT d.id, d.project_id, d.run_id, d.kind, d.subject, d.question, d.options, d.recommendation, d.why, d.state, d.answer, d.answer_note, d.answered_by, d.answered_at, d.relayed_by, d.relayed_words, d.asked_by, d.asked_at, d.recommended, d.held, d.head, d.tag FROM release_runs rr JOIN decisions d ON d.id = rr.decision_id
+SELECT d.id, d.project_id, d.run_id, d.kind, d.subject, d.question, d.options, d.recommendation, d.why, d.state, d.answer, d.answer_note, d.answered_by, d.answered_at, d.relayed_by, d.relayed_words, d.asked_by, d.asked_at, d.recommended, d.held, d.head, d.tag, d.basis, d.source FROM release_runs rr JOIN decisions d ON d.id = rr.decision_id
 WHERE rr.run_id = ?
 ORDER BY d.asked_at, d.id
 `
@@ -48,6 +48,8 @@ func (q *Queries) ListRunReleaseDecisions(ctx context.Context, runID string) ([]
 			&i.Held,
 			&i.Head,
 			&i.Tag,
+			&i.Basis,
+			&i.Source,
 		); err != nil {
 			return nil, err
 		}
@@ -105,7 +107,7 @@ func (q *Queries) ListRunSessions(ctx context.Context, arg ListRunSessionsParams
 }
 
 const listRunWorkLog = `-- name: ListRunWorkLog :many
-SELECT w.id, w.ticket_id, w.actor_id, w.body, w.at,
+SELECT w.id, w.ticket_id, w.actor_id, w.body, w.at, w.kind,
        a.name AS author_name, a.display_name AS author_display_name,
        p.key AS project_key, t.number AS ticket_number
 FROM run_tickets rt
@@ -129,6 +131,7 @@ type ListRunWorkLogRow struct {
 	ActorID           string
 	Body              string
 	At                string
+	Kind              string
 	AuthorName        string
 	AuthorDisplayName string
 	ProjectKey        string
@@ -152,6 +155,7 @@ func (q *Queries) ListRunWorkLog(ctx context.Context, arg ListRunWorkLogParams) 
 			&i.ActorID,
 			&i.Body,
 			&i.At,
+			&i.Kind,
 			&i.AuthorName,
 			&i.AuthorDisplayName,
 			&i.ProjectKey,

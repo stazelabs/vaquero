@@ -2938,6 +2938,10 @@ document.addEventListener("change", function (ev) {
       window.vqFocusBox(document.querySelector("#plan [data-plan-form] textarea"));
       return;
     }
+    if (target.id === "brief") {
+      window.vqFocusBox(document.querySelector("#brief [data-brief-form] textarea"));
+      return;
+    }
     // A comment's Edit reads its box in: the cursor goes there.
     if (/^c-/.test(target.id)) {
       var cbox = document.getElementById(target.id);

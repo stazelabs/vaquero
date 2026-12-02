@@ -9,7 +9,8 @@
 // answered by relay, with its approvals; a held question and a held plan
 // approval), runs (one with its tickets, changed once, and one removed)
 // acceptance criteria (a plain one met with a test, a Given/When/Then one
-// open), and an MCP log row. The upgrade fixture (scripts/fixture) and the export tests use it.
+// open), a project brief with two revisions, its trail's assumption (one
+// confirmed, one open) and found ruling (VAQ-345), and an MCP log row. The upgrade fixture (scripts/fixture) and the export tests use it.
 //
 // A release with a new payload shape adds it here before make fixture;
 // TestSeedCarriesThisReleasesPayloads holds that.
@@ -176,11 +177,16 @@ func Seed(ctx context.Context, c *core.Core, q *gen.Queries, store blobs.Store, 
 	if _, err := c.Claim(inSession, agent.ID, lasso.ID, 15*time.Minute); err != nil {
 		return err
 	}
-	// Work log entries (VAQ-182): one plain, one in the session.
+	// Work log entries (VAQ-182): one plain, one in the session, and a
+	// next line.
 	if _, err := c.AddWorkLog(ctx, by, parent.ID, "Read the **board** code."); err != nil {
 		return err
 	}
 	if _, err := c.AddWorkLog(inSession, agent.ID, lasso.ID, "Sorted the lasso first."); err != nil {
+		return err
+	}
+	// A next line (VAQ-346): what comes next.
+	if _, err := c.AddWorkLogKind(ctx, agent.ID, lasso.ID, core.WorkLogNext, "Coil the rope next."); err != nil {
 		return err
 	}
 	_, tok, err := c.CreateToken(ctx, by, by, "laptop")
@@ -354,6 +360,31 @@ func Seed(ctx context.Context, c *core.Core, q *gen.Queries, store blobs.Store, 
 	}
 	if _, err := c.SetCriterion(ctx, by, crit.ID, 1, core.CriterionMet,
 		[]core.Evidence{{Kind: core.EvidenceTest, Target: "internal/archive/archive_test.go:TestExportIncludesAttachments"}}, ""); err != nil {
+		return err
+	}
+	// A brief with two revisions (VAQ-344), the second an agent's.
+	if _, err := c.SaveBrief(ctx, by, vaq.ID, "A tracker for one person and their agents.", 0); err != nil {
+		return err
+	}
+	if _, err := c.SaveBrief(ctx, agent.ID, vaq.ID, "A tracker for one person and their agents.\n\n## Constraints\n\nOne binary, one SQLite file.", 1); err != nil {
+		return err
+	}
+	// The trail (VAQ-345): an assumption confirmed, one open, and a ruling
+	// found in a document.
+	assumed, err := c.AskDecision(ctx, agent.ID, core.DecisionInput{ProjectID: vaq.ID, Kind: core.DecisionQuestion,
+		Question: "Assumed: one SQLite file holds everything.", Basis: core.BasisAssumed, Source: "brief rev 2"})
+	if err != nil {
+		return err
+	}
+	if _, err := c.AnswerDecision(ctx, by, assumed.ID, core.Answer{Option: core.ConfirmLabel}); err != nil {
+		return err
+	}
+	if _, err := c.AskDecision(ctx, agent.ID, core.DecisionInput{ProjectID: vaq.ID, Kind: core.DecisionQuestion,
+		Question: "Assumed: macOS and Linux only.", Basis: core.BasisAssumed}); err != nil {
+		return err
+	}
+	if _, err := c.RecordRuling(ctx, agent.ID, core.DecisionInput{ProjectID: vaq.ID, Kind: core.DecisionRuling,
+		Question: "Which licence?", Basis: core.BasisFound, Source: "LICENSE"}, core.Answer{Text: "Apache 2.0"}); err != nil {
 		return err
 	}
 	// Archived last: an archived project takes no new tickets or links.
