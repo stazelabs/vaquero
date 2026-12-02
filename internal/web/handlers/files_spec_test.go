@@ -106,14 +106,15 @@ func TestFileViewSpecPanelWholeAndHeading(t *testing.T) {
 // references resolved, code kept as written.
 func TestFileViewSpecPanelEscapedHeading(t *testing.T) {
 	e, c, _, repo := gitWorld(t)
-	repo.WriteCommit("docs/spec.md", "# Spec\n\n## A \\& B\n\n## R&amp;D\n\n## Use `a\\&b`\n", "spec")
+	repo.WriteCommit("docs/spec.md", "# Spec\n\n## A \\& B\n\n## R&amp;D\n\n## Use `a\\&b`\n\n## Lit \\&amp;\n", "spec")
 	tk := ticket(t, e, mustProject(t, e), core.TicketInput{Title: "Spec work"})
 	if _, err := e.Deps.Core.AddRef(bg, e.Deps.Actor.ID, tk.ID, core.RefInput{Kind: "spec", Target: "docs/spec.md"}); err != nil {
 		t.Fatal(err)
 	}
 	panel := specPanelHTML(c.Get("/p/VAQ/files/docs/spec.md").Body)
-	contains(t, panel, ">A &amp; B</a>", ">R&amp;D</a>", `>Use a\&amp;b</a>`)
-	lacks(t, panel, `A \&amp; B`, "amp;amp;")
+	// An escaped "\&amp;" shows "&amp;" on the page, so in the panel too.
+	contains(t, panel, ">A &amp; B</a>", ">R&amp;D</a>", `>Use a\&amp;b</a>`, ">Lit &amp;amp;</a>")
+	lacks(t, panel, `A \&amp; B`, "R&amp;amp;D")
 }
 
 // VAQ-336: the same path in another project's tickets is not this file's.

@@ -34,7 +34,9 @@
 package markdown
 
 import (
+	"bufio"
 	"bytes"
+	stdhtml "html"
 	"html/template"
 	"net/url"
 	"path"
@@ -48,6 +50,7 @@ import (
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/renderer"
+	"github.com/yuin/goldmark/renderer/html"
 	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
 )
@@ -207,7 +210,7 @@ func headingText(h *ast.Heading, src []byte) string {
 		case *ast.Text:
 			v := n.Segment.Value(src)
 			if _, code := n.Parent().(*ast.CodeSpan); !code {
-				v = util.UnescapePunctuations(util.ResolveEntityNames(util.ResolveNumericReferences(v)))
+				v = asRendered(v)
 			}
 			b.Write(v)
 			if n.SoftLineBreak() {
@@ -225,6 +228,18 @@ func headingText(h *ast.Heading, src []byte) string {
 		return ast.WalkContinue, nil
 	})
 	return strings.TrimSpace(b.String())
+}
+
+// asRendered is a text segment as goldmark's renderer writes it, as plain
+// text: backslash escapes and entity references resolved in one pass, so
+// an escaped "\&amp;" stays "&amp;" (html.DefaultWriter escapes what it
+// writes; html.UnescapeString undoes only that).
+func asRendered(seg []byte) []byte {
+	var buf bytes.Buffer
+	w := bufio.NewWriter(&buf)
+	html.DefaultWriter.Write(w, seg)
+	_ = w.Flush()
+	return []byte(stdhtml.UnescapeString(buf.String()))
 }
 
 // atRevision is dest with at=rev added to its query when dest is a
