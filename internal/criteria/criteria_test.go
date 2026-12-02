@@ -4,6 +4,11 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/yuin/goldmark/ast"
+	gparser "github.com/yuin/goldmark/parser"
+	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/util"
 )
 
 func priors(items []Item) []Prior {
@@ -284,8 +289,16 @@ func TestMarkForeignMarkerMatchesVanishedByText(t *testing.T) {
 }
 
 func TestParserPanicIsNoCriteria(t *testing.T) {
-	// goldmark panics on this input; a save must not.
-	body := "> \t`"
+	// goldmark v1.8.2 panicked on "> \t`" (VAQ-333); a parser bug on some input
+	// must never fail a save. The stand-in parser panics on "!".
+	old := parser
+	t.Cleanup(func() { parser = old })
+	parser = gparser.NewParser(
+		gparser.WithBlockParsers(gparser.DefaultBlockParsers()...),
+		gparser.WithInlineParsers(append(gparser.DefaultInlineParsers(), util.Prioritized(panicky{}, 0))...),
+		gparser.WithParagraphTransformers(gparser.DefaultParagraphTransformers()...),
+	)
+	body := "> a !b"
 	if got := Parse(body); len(got) != 0 {
 		t.Fatalf("got %+v", got)
 	}
@@ -298,4 +311,13 @@ func TestParserPanicIsNoCriteria(t *testing.T) {
 		len(res.Removed) != 0 || len(res.Added) != 0 || len(res.Items) != 0 {
 		t.Fatalf("result %+v", res)
 	}
+}
+
+// panicky is an inline parser that panics on "!", standing in for a parser
+// bug on some input.
+type panicky struct{}
+
+func (panicky) Trigger() []byte { return []byte{'!'} }
+func (panicky) Parse(ast.Node, text.Reader, gparser.Context) ast.Node {
+	panic("parser bug")
 }

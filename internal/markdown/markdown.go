@@ -95,11 +95,23 @@ var (
 	}()
 )
 
+// asWritten is src shown as written: escaped, in one preformatted block.
+// It is what a page shows when the parser fails on a text (VAQ-333), so a
+// page always renders.
+func asWritten(src string) template.HTML {
+	return template.HTML("<pre>" + template.HTMLEscapeString(src) + "</pre>") //nolint:gosec // escaped
+}
+
 // Render turns src into safe HTML. Blank input renders as "".
-func Render(src string) template.HTML {
+func Render(src string) (out template.HTML) {
 	if strings.TrimSpace(src) == "" {
 		return ""
 	}
+	defer func() {
+		if recover() != nil {
+			out = asWritten(src)
+		}
+	}()
 	var b bytes.Buffer
 	if err := md.Convert([]byte(src), &b); err != nil {
 		return template.HTML(template.HTMLEscapeString(src))
@@ -134,10 +146,16 @@ type Heading struct {
 }
 
 // RenderDocHeadings is RenderDoc and the document's headings in order.
-func RenderDocHeadings(src string, opts ...DocOption) (template.HTML, []Heading) {
+// When the parser fails on src it is shown as written, with no headings.
+func RenderDocHeadings(src string, opts ...DocOption) (out template.HTML, heads []Heading) {
 	if strings.TrimSpace(src) == "" {
 		return "", nil
 	}
+	defer func() {
+		if recover() != nil {
+			out, heads = asWritten(src), nil
+		}
+	}()
 	var o docOptions
 	for _, f := range opts {
 		f(&o)
@@ -146,7 +164,6 @@ func RenderDocHeadings(src string, opts ...DocOption) (template.HTML, []Heading)
 	ctx := parser.NewContext(parser.WithIDs(&docIDs{seen: map[string]bool{}}))
 	source := []byte(src)
 	doc := docMD.Parser().Parse(text.NewReader(source), parser.WithContext(ctx))
-	var heads []Heading
 	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if h, ok := n.(*ast.Heading); ok && entering {
 			id, _ := h.AttributeString("id")

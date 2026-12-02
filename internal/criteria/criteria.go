@@ -113,8 +113,9 @@ func Parse(body string) []Item {
 }
 
 func scan(body string) (out []raw, ok bool) {
-	// goldmark panics on a few inputs (a tab after a blockquote marker before a
-	// fence, found by FuzzMark); such a body can't be read: ok is false.
+	// A parser bug on some input (goldmark v1.8.2 panicked on a tab after a
+	// blockquote marker before a fence, VAQ-333) leaves the body unread: ok
+	// is false.
 	defer func() {
 		if recover() != nil {
 			out, ok = nil, false

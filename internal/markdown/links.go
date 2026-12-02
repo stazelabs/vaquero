@@ -44,14 +44,23 @@ type Found struct{ Tickets, Projects, Decisions []string }
 type Doc struct {
 	mu     sync.Mutex
 	source []byte
-	root   ast.Node // nil for blank input
+	root   ast.Node // nil for blank input, or when the parser failed
+	failed bool     // the parser failed: HTML shows the text as written
 }
 
-// Parse parses src and finds its names.
+// Parse parses src and finds its names. When the parser fails on src the
+// Doc finds no names and renders the text as written (VAQ-333).
 func Parse(src string) *Doc {
 	d := &Doc{source: []byte(src)}
 	if strings.TrimSpace(src) != "" {
-		d.root = md.Parser().Parse(text.NewReader(d.source))
+		func() {
+			defer func() {
+				if recover() != nil {
+					d.root, d.failed = nil, true
+				}
+			}()
+			d.root = md.Parser().Parse(text.NewReader(d.source))
+		}()
 	}
 	return d
 }
@@ -73,10 +82,18 @@ func (d *Doc) Found() Found {
 
 // HTML renders the text, sanitized, with l's names linked. Blank input
 // renders as "".
-func (d *Doc) HTML(l Links) template.HTML {
+func (d *Doc) HTML(l Links) (out template.HTML) {
+	if d.failed {
+		return asWritten(string(d.source))
+	}
 	if d.root == nil {
 		return ""
 	}
+	defer func() {
+		if recover() != nil {
+			out = asWritten(string(d.source))
+		}
+	}()
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	_ = ast.Walk(d.root, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
