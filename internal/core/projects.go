@@ -28,6 +28,11 @@ var defaultStatuses = [][2]string{
 	{"In review", "in_review"}, {"Done", "done"}, {"Cancelled", "cancelled"},
 }
 
+// DefaultStatuses are the statuses a new project starts with, in order, as
+// name and category pairs: what a client's dry run counts on (vaquero
+// import linear --dry-run) for a project not made yet.
+func DefaultStatuses() [][2]string { return slices.Clone(defaultStatuses) }
+
 // CreateProject makes a project and seeds its default statuses.
 func (c *Core) CreateProject(ctx context.Context, by string, in ProjectInput) (gen.Project, error) {
 	f := fields{}

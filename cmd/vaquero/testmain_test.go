@@ -44,6 +44,10 @@ func TestMain(m *testing.M) {
 	}
 	os.Unsetenv("VAQUERO_SERVER")
 	os.Unsetenv("VAQUERO_PROFILE")
+	// No test reaches Linear (vaquero import linear --team) or uses a key
+	// from the developer's shell: a test that wants Linear serves its own.
+	os.Unsetenv("LINEAR_API_KEY")
+	linearEndpoint = "https://linear.invalid/graphql"
 	code := m.Run()
 	os.RemoveAll(os.Getenv("HOME"))
 	os.Exit(code)

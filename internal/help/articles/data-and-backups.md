@@ -35,7 +35,7 @@ Vaquero takes a snapshot of the whole database, into `backups/`, before anything
 - deleting a project;
 - starting a newer Vaquero that changes the database's layout (an upgrade);
 - restoring another snapshot;
-- importing an export;
+- importing an export, or a Linear team through Linear's API;
 - compacting the database;
 - moving attachments to other storage.
 
@@ -112,9 +112,34 @@ What is imported, from the columns Linear documents:
 - `Priority`: No priority, Urgent, High, Medium and Low are the same priorities here.
 - `Labels`: each label becomes a tag.
 
-Comments, relations and attachments aren't in the CSV, so they aren't imported, and the summary says so. Neither are the other documented columns, such as the assignee, cycle, project, estimate and dates; the summary lists the ones the file had, and any column Linear doesn't document as unknown. Archived issues come in as ordinary tickets, with their status. Tickets are dated the day of the import.
+Comments, relations and attachments aren't in the CSV, so they aren't imported, and the summary says so; [importing from Linear's API](#importing-from-linears-api) carries them. Neither are the other documented columns, such as the assignee, cycle, project, estimate and dates; the summary lists the ones the file had, and any column Linear doesn't document as unknown. Archived issues come in as ordinary tickets, with their status. Tickets are dated the day of the import.
 
 The whole file is checked before anything is written: a missing column the import needs (`ID`, `Team`, `Title`, `Description`, `Status`, `Priority` or `Labels`) is refused, naming each one, and so is a row with no ID, title or status, a title or description with hidden control characters or over its length, an unknown priority, a repeated ID or a label over 40 characters, naming its line. Projects, statuses and tickets are then made one at a time, each with its own entry in the history. If the server refuses one part way, the import stops there and says which ticket it stopped at. What it made stays, in every project it reached, teams before the one it stopped in included, and the message lists them. To start over, delete those projects in their settings (each delete saves a snapshot first) and import the file again.
+
+## Importing from Linear's API
+
+`vaquero import linear --team KEY` reads one Linear team through Linear's API (Linear's documentation: [the GraphQL API](https://linear.app/developers/graphql)) and carries what the CSV can't: comments, sub-issues, relations and attachments. It needs a personal API key from Linear's security settings, in `LINEAR_API_KEY` or in a file given with `--key-file PATH` (a plain file, not a symbolic link; spaces and line endings around the key are dropped):
+
+    LINEAR_API_KEY=lin_api_... vaquero import linear --team ENG --dry-run
+    vaquero import linear --team ENG --key-file ~/.linear-key
+    vaquero import linear --team ENG --project OPS
+
+The key is sent only to Linear, over HTTPS, and never stored, logged or shown; a redirect is never followed, so it can't be sent anywhere else. This is the only command that talks to Linear, and only when you run it with a key. Linear's rate limit, or a key Linear refuses, stops the import with a one-line message, before anything is written.
+
+The rules are the CSV's: the issues keep their numbers, the team becomes a project with its key and name (or goes into the new or empty project `--project` names), the import runs as you, the owner, and every issue is read and checked before anything is written. Then, before its first change, the import saves a snapshot in `backups/` (`vaquero-preimport-…`); if the snapshot can't be saved, nothing is written. If the server refuses something part way, the import stops and says how far it got, as the CSV import does.
+
+What is carried:
+
+- Each issue's title, description, priority and labels (as tags), as from the CSV. An assigned issue's description ends with "Assigned in Linear to NAME.", since Vaquero has one person.
+- Its status: one the project has by that name, whatever its case; any other becomes a new status in the category of Linear's status type (Triage and Backlog in backlog, Unstarted in todo, Started in progress, Completed in done, Canceled and Duplicate in cancelled).
+- Comments, in the order they were written, each opening with who wrote it in Linear and when.
+- Sub-issues, as sub-tickets.
+- Relations, as links: blocks, duplicates and related (as relates to).
+- The issue's address in Linear and each attachment, as references. Files aren't downloaded: an attachment becomes a link to it, and files uploaded into a description or comment stay links to Linear.
+
+What isn't carried is listed: archived issues (counted), a parent or related issue outside the team or archived, Linear's deprecated similar relation, an attachment whose address isn't http or https, and a link or reference Vaquero refuses. Estimates, cycles, projects, milestones, due dates, creators, subscribers, reactions and history aren't read.
+
+`--dry-run` reads Linear and the project and changes nothing: no project, no snapshot. It prints how many tickets each status would get, the statuses it would add, how many comments, links, sub-tickets and references it would make, and what it can't carry. With `--json`, either form prints the same as JSON.
 
 ## Restoring a snapshot
 
