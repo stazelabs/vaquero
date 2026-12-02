@@ -84,6 +84,21 @@ templ InboxSection(v InboxView) {
 				</ul>
 			</section>
 		}
+		if len(v.Answered) > 0 {
+			<section data-inbox-group="answered" aria-label="Answered today">
+				<details data-keep="answered">
+					<summary class="cursor-pointer text-sm font-semibold text-ink hover:text-accent">Answered today ({ countText(len(v.Answered)) })</summary>
+					<ul class="mt-2 border-t border-line">
+						for _, a := range v.Answered {
+							<li class="border-b border-line px-1.5 py-1.5 text-sm">
+								<p class="min-w-0 truncate text-ink">{ a.Question }</p>
+								<p class="text-xs text-muted">{ a.ProjectKey } · { a.Answer } · { a.How } · { a.Ago }</p>
+							</li>
+						}
+					</ul>
+				</details>
+			</section>
+		}
 		if len(v.Rulings) > 0 {
 			<section data-inbox-group="rulings" data-count={ countText(len(v.Rulings)) } aria-labelledby="inbox-rulings">
 				@groupHead("inbox-rulings", "Rulings agents made", len(v.Rulings))
@@ -102,21 +117,6 @@ templ InboxSection(v InboxView) {
 						</li>
 					}
 				</ul>
-			</section>
-		}
-		if len(v.Answered) > 0 {
-			<section data-inbox-group="answered" aria-label="Answered today">
-				<details data-keep="answered">
-					<summary class="cursor-pointer text-sm font-semibold text-ink hover:text-accent">Answered today ({ countText(len(v.Answered)) })</summary>
-					<ul class="mt-2 border-t border-line">
-						for _, a := range v.Answered {
-							<li class="border-b border-line px-1.5 py-1.5 text-sm">
-								<p class="min-w-0 truncate text-ink">{ a.Question }</p>
-								<p class="text-xs text-muted">{ a.ProjectKey } · { a.Answer } · { a.How } · { a.Ago }</p>
-							</li>
-						}
-					</ul>
-				</details>
 			</section>
 		}
 	</div>

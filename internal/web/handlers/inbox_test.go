@@ -162,6 +162,11 @@ func TestInboxGroups(t *testing.T) {
 	if _, err := e.Deps.Core.AnswerDecision(bg, owner, over.ID, core.Answer{Option: "Right"}); err != nil {
 		t.Fatal(err)
 	}
+	done := ask(t, e, a.ID, core.DecisionInput{ProjectID: vaq.ID, Kind: core.DecisionQuestion, Question: "Answered lately?",
+		Options: []core.Option{{Label: "Yes"}}})
+	if _, err := e.Deps.Core.AnswerDecision(bg, owner, done.ID, core.Answer{Option: "Yes"}); err != nil {
+		t.Fatal(err)
+	}
 	ask(t, e, a.ID, core.DecisionInput{ProjectID: arc.ID, Kind: core.DecisionQuestion, Question: "Archived question?"})
 	if err := e.Deps.Core.SetProjectArchived(bg, owner, arc.ID, true); err != nil {
 		t.Fatal(err)
@@ -169,6 +174,15 @@ func TestInboxGroups(t *testing.T) {
 
 	page := e.Client().Get("/inbox").Body
 	contains(t, page, `id="inbox"`, "data-live", `hx-trigger="vq:change"`, "data-inbox")
+	// VAQ-368: Answered today sits above Rulings agents made.
+	last := -1
+	for _, g := range []string{"decide", "review", "check", "answered", "rulings"} {
+		i := strings.Index(page, `data-inbox-group="`+g+`"`)
+		if i < last {
+			t.Fatalf("group %s out of order (at %d, after %d)", g, i, last)
+		}
+		last = i
+	}
 	decide := inboxGroup(page, "decide")
 	if groupCount(t, decide) != "2" || strings.Count(decide, "data-decision=") != 2 {
 		t.Fatalf("decide: %s", decide)

@@ -34,7 +34,7 @@ After Decide, On hold lists every answer you held, the oldest first, in projects
 
 ## Answered today
 
-At the foot, Answered today (with its count) opens what you answered since midnight UTC, each with "Answered directly by you" or, when an agent relayed it, "Relayed by" the agent with your words.
+Below Check and above the rulings, Answered today (with its count) opens what you answered since midnight UTC, each with "Answered directly by you" or, when an agent relayed it, "Relayed by" the agent with your words.
 
 ## Filters and keys
 
