@@ -219,6 +219,14 @@ type (
 		Tag            string           `json:"tag,omitempty" jsonschema:"For a release approval: the version tag, such as v0.1.11."`
 		Answer         string           `json:"answer,omitempty" jsonschema:"For a ruling only: the option you chose, by label, or your answer in words."`
 		Note           string           `json:"note,omitempty" jsonschema:"For a ruling only: a one-line reason."`
+		Basis          string           `json:"basis,omitempty" jsonschema:"assumed: a question recording what you assumed without anyone deciding, asked without options; the owner confirms or changes it, and it never waits in the owner's inbox. found: a ruling recording a decision made earlier, found in a document, ticket or commit. Leave it out otherwise."`
+		Source         string           `json:"source,omitempty" jsonschema:"Where it was found (required with basis found), or where the assumption was written (optional with basis assumed); one line, at most 500 characters."`
+	}
+
+	listTrailArgs struct {
+		Project string `json:"project" jsonschema:"The project's key, such as VAQ."`
+		Kind    string `json:"kind,omitempty" jsonschema:"decided, called or assumed, to show one kind alone. Leave it out for all, with the brief's revisions."`
+		Limit   int    `json:"limit,omitempty" jsonschema:"At most this many, the newest (500 at most and by default)."`
 	}
 
 	runArgs struct {
@@ -335,7 +343,7 @@ type (
 // toolNames is every tool, sorted.
 var toolNames = []string{
 	"answer_decision", "ask_decision", "bulk_update", "claim_ticket", "create_comment", "create_reference", "create_run", "create_ticket", "delete_reference", "get_brief", "get_me", "get_plan", "get_run", "get_ticket",
-	"go_decision", "heartbeat", "link_tickets", "list_audits", "list_commits", "list_criteria", "list_decisions", "list_projects", "list_runs", "list_sessions", "list_statuses", "list_tags", "list_tickets", "list_work_log", "log_work", "move_ticket", "read_file", "ready_tickets", "recent_activity", "record_audit", "save_brief", "save_plan",
+	"go_decision", "heartbeat", "link_tickets", "list_audits", "list_commits", "list_criteria", "list_decisions", "list_projects", "list_runs", "list_sessions", "list_statuses", "list_tags", "list_tickets", "list_trail", "list_work_log", "log_work", "move_ticket", "read_file", "ready_tickets", "recent_activity", "record_audit", "save_brief", "save_plan",
 	"search", "set_doing", "unclaim_ticket", "unlink_tickets", "update_criterion", "update_run", "update_ticket", "wait", "withdraw_decision",
 }
 
@@ -514,6 +522,18 @@ func addTools(s *mcp.Server, c *caller) {
 	add(s, c, "list_criteria", "List a ticket's acceptance criteria", true,
 		"A ticket's acceptance criteria, each with its number (AC-3), words, state (open, met or waived) and evidence checked against main. Mark one with update_criterion.",
 		func(in listCriteriaArgs) request { return get(ticketPath(in.Ticket, "/criteria"), nil) })
+	add(s, c, "list_trail", "List a project's trail", true,
+		"A project's trail, oldest first: each decision a person made (decided; basis found when it was found in a document, ticket or commit, with its source), each call an agent made (called), each assumption not yet confirmed or changed (assumed), and the brief's revisions. Pass kind for one kind alone.",
+		func(in listTrailArgs) request {
+			q := url.Values{}
+			if in.Kind != "" {
+				q.Set("kind", in.Kind)
+			}
+			if in.Limit > 0 {
+				q.Set("limit", strconv.Itoa(in.Limit))
+			}
+			return get("/projects/"+url.PathEscape(in.Project)+"/trail", q)
+		})
 	add(s, c, "list_decisions", "List decisions", true,
 		"Questions, rulings and approvals, newest first, each with its options, state, answer (direct from the owner or relayed), and for an approved plan the approvals it pinned. An approval answered Approve with held true isn't a go yet: wait until held is false (the owner's Go).",
 		func(in listDecisionsArgs) request {
@@ -672,7 +692,8 @@ func addTools(s *mcp.Server, c *caller) {
 		"Park a question for the owner, ask for an approval, or record a ruling you made (kind ruling, with answer and note), open to the owner's overruling. Never answer your own question: relay the owner's answer with answer_decision. An approval answered Approve with held true isn't a go yet: wait until held is false (the owner's Go) before acting.",
 		func(in askDecisionArgs) request {
 			b := map[string]any{"project": in.Project, "kind": in.Kind, "question": in.Question}
-			for k, v := range map[string]string{"subject": in.Subject, "recommended": in.Recommended, "recommendation": in.Recommendation, "why": in.Why, "run": in.Run} {
+			for k, v := range map[string]string{"subject": in.Subject, "recommended": in.Recommended, "recommendation": in.Recommendation, "why": in.Why, "run": in.Run,
+				"basis": in.Basis, "source": in.Source} {
 				if v != "" {
 					b[k] = v
 				}

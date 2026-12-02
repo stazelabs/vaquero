@@ -61,7 +61,7 @@ WHERE (p.key || '-' || t.number) IN (SELECT value FROM json_each(?1))
       SELECT 1 FROM decisions d
       JOIN decision_tickets dt ON dt.decision_id = d.id
       WHERE dt.ticket_id = t.id AND d.state = 'open' AND d.project_id = t.project_id
-        AND (d.kind = 'question' OR (d.kind = 'approval' AND d.subject = 'plan')))
+        AND ((d.kind = 'question' AND d.basis <> 'assumed') OR (d.kind = 'approval' AND d.subject = 'plan')))
 ORDER BY t.updated_at, t.id
 `
 
@@ -82,7 +82,8 @@ type ListPlanTargetsRow struct {
 
 // The tickets to plan, by key (keys: a JSON array): each with what the queue needs of it, and
 // whether it is open for planning (unassigned, unclaimed, not done or
-// cancelled, no open plan approval and no open question naming it).
+// cancelled, no open plan approval and no open question, but for an
+// assumption, naming it).
 func (q *Queries) ListPlanTargets(ctx context.Context, keys interface{}) ([]ListPlanTargetsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPlanTargets, keys)
 	if err != nil {

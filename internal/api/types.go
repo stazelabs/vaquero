@@ -454,12 +454,44 @@ type Decision struct {
 	Held bool `json:"held,omitempty"`
 	// Step, with the workflow on, says whether answering moves something
 	// on (the pair, move on or hold, applies) and where to. Absent with
-	// the workflow off and on a ruling.
+	// the workflow off, on a ruling and on an assumption.
 	Step *DecisionStep `json:"step,omitempty"`
 	// Asked is, for a plan approval, what each ticket was asked about: its
 	// plan revision, its epic and its sub-tickets then. An Approve covers
 	// exactly these, and is refused if any changed since.
 	Asked []DecisionAsked `json:"asked,omitempty"`
+	// Basis is "assumed" for an assumption (a question nobody was asked,
+	// confirmed or changed by answering it) and "found" for a ruling
+	// recording a decision found elsewhere; Source says where (VAQ-345).
+	Basis  string `json:"basis,omitempty"`
+	Source string `json:"source,omitempty"`
+}
+
+// TrailEntry is one entry of a project's trail (VAQ-345), from GET
+// /projects/{key}/trail. Kind is "decided" (answered by a person, or a
+// decision found elsewhere: basis "found", with its Source), "called" (a
+// ruling an agent made), "assumed" (an assumption not yet confirmed or
+// changed; once answered it is decided, keeping basis "assumed") or
+// "brief" (a revision of the brief: Revision, By). At is when: answered,
+// asked while open, or the revision's. A decision's entry names it by id,
+// with its kind, question, answer (none while assumed), who asked, who
+// answered and who relayed the answer.
+type TrailEntry struct {
+	Kind         string   `json:"kind"`
+	At           string   `json:"at"`
+	Decision     string   `json:"decision,omitempty"`
+	DecisionKind string   `json:"decision_kind,omitempty"`
+	Subject      string   `json:"subject,omitempty"`
+	Tickets      []string `json:"tickets,omitempty"`
+	Question     string   `json:"question,omitempty"`
+	Answer       string   `json:"answer,omitempty"`
+	Basis        string   `json:"basis,omitempty"`
+	Source       string   `json:"source,omitempty"`
+	AskedBy      string   `json:"asked_by,omitempty"`
+	AnsweredBy   string   `json:"answered_by,omitempty"`
+	RelayedBy    string   `json:"relayed_by,omitempty"`
+	Revision     int64    `json:"revision,omitempty"`
+	By           string   `json:"by,omitempty"`
 }
 
 // DecisionStep is a decision's move-on step: Applies when answering it

@@ -13,7 +13,8 @@ ORDER BY t.id;
 -- name: ListPlanTargets :many
 -- The tickets to plan, by key (keys: a JSON array): each with what the queue needs of it, and
 -- whether it is open for planning (unassigned, unclaimed, not done or
--- cancelled, no open plan approval and no open question naming it).
+-- cancelled, no open plan approval and no open question, but for an
+-- assumption, naming it).
 SELECT t.id, CAST(p.key || '-' || t.number AS TEXT) AS ticket_key, t.title, t.priority, t.version, t.tier, t.updated_at,
        s.name AS status_name, s.category AS status_category,
        coalesce(a.name, '') AS assignee_name, coalesce(t.claimed_by, '') AS claimed_by,
@@ -29,5 +30,5 @@ WHERE (p.key || '-' || t.number) IN (SELECT value FROM json_each(sqlc.arg(keys))
       SELECT 1 FROM decisions d
       JOIN decision_tickets dt ON dt.decision_id = d.id
       WHERE dt.ticket_id = t.id AND d.state = 'open' AND d.project_id = t.project_id
-        AND (d.kind = 'question' OR (d.kind = 'approval' AND d.subject = 'plan')))
+        AND ((d.kind = 'question' AND d.basis <> 'assumed') OR (d.kind = 'approval' AND d.subject = 'plan')))
 ORDER BY t.updated_at, t.id;

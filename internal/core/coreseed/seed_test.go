@@ -72,6 +72,9 @@ func TestSeedCarriesThisReleasesPayloads(t *testing.T) {
 			AND (SELECT count(*) FROM brief_revisions r WHERE r.brief_id = b.id) = 2`,
 		"a brief revised": `SELECT count(*) FROM events WHERE kind = 'brief.revised'
 			AND json_extract(payload, '$.revision') = 2 AND ticket_id IS NULL`,
+		"an assumption confirmed": `SELECT count(*) FROM decisions WHERE basis = 'assumed' AND state = 'answered' AND source <> ''`,
+		"an assumption open":      `SELECT count(*) FROM decisions WHERE basis = 'assumed' AND state = 'open'`,
+		"a found ruling":          `SELECT count(*) FROM events WHERE kind = 'decision.ruled' AND json_extract(payload, '$.basis') = 'found'`,
 		"a held answer's event": `SELECT count(*) FROM events WHERE kind = 'decision.answered'
 			AND json_extract(payload, '$.held') = 1 AND json_extract(payload, '$.kind') = 'question'`,
 	} {

@@ -100,13 +100,13 @@ func (q *Queries) AnswerDecision(ctx context.Context, arg AnswerDecisionParams) 
 
 const countInbox = `-- name: CountInbox :one
 SELECT (SELECT count(*) FROM decisions d JOIN projects p ON p.id = d.project_id
-        WHERE d.state = 'open' AND d.kind IN ('question', 'approval') AND p.archived_at IS NULL)
+        WHERE d.state = 'open' AND d.kind IN ('question', 'approval') AND d.basis <> 'assumed' AND p.archived_at IS NULL)
      + (SELECT count(*) FROM tickets t JOIN projects p ON p.id = t.project_id JOIN statuses s ON s.id = t.status_id
         WHERE s.category = 'in_review' AND p.workflow = 1 AND p.archived_at IS NULL) AS n
 `
 
 // The sidebar's count (ruling T-R6): the open questions and approvals,
-// plus Review's tickets.
+// plus Review's tickets. Assumptions (VAQ-345) never count.
 func (q *Queries) CountInbox(ctx context.Context) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countInbox)
 	var n int64
@@ -1117,12 +1117,13 @@ const listInboxDecisions = `-- name: ListInboxDecisions :many
 
 SELECT d.id, d.project_id, d.run_id, d.kind, d.subject, d.question, d.options, d.recommendation, d.why, d.state, d.answer, d.answer_note, d.answered_by, d.answered_at, d.relayed_by, d.relayed_words, d.asked_by, d.asked_at, d.recommended, d.held, d.head, d.tag, d.basis, d.source FROM decisions d
 JOIN projects p ON p.id = d.project_id
-WHERE d.state = 'open' AND d.kind IN ('question', 'approval') AND p.archived_at IS NULL
+WHERE d.state = 'open' AND d.kind IN ('question', 'approval') AND d.basis <> 'assumed' AND p.archived_at IS NULL
 ORDER BY d.asked_at, d.id
 `
 
 // The inbox (VAQ-172). Each reads only projects not archived.
-// Decide: the open questions and approvals, oldest first.
+// Decide: the open questions and approvals, oldest first. An assumption
+// (basis assumed, VAQ-345) waits on the trail, not here.
 func (q *Queries) ListInboxDecisions(ctx context.Context) ([]Decision, error) {
 	rows, err := q.db.QueryContext(ctx, listInboxDecisions)
 	if err != nil {
@@ -1173,7 +1174,7 @@ func (q *Queries) ListInboxDecisions(ctx context.Context) ([]Decision, error) {
 
 const listOpenDecisionIDsAskedBy = `-- name: ListOpenDecisionIDsAskedBy :many
 SELECT id FROM decisions
-WHERE asked_by = ?1 AND state = 'open'
+WHERE asked_by = ?1 AND state = 'open' AND basis <> 'assumed'
 ORDER BY asked_at, id
 LIMIT ?2
 `
@@ -1184,7 +1185,8 @@ type ListOpenDecisionIDsAskedByParams struct {
 }
 
 // The open decisions asked_by asked, oldest first, at most lim: what a
-// for_me wait records its session as waiting on (ruling Z-R4).
+// for_me wait records its session as waiting on (ruling Z-R4). An
+// assumption (VAQ-345) is nothing to wait on.
 func (q *Queries) ListOpenDecisionIDsAskedBy(ctx context.Context, arg ListOpenDecisionIDsAskedByParams) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, listOpenDecisionIDsAskedBy, arg.AskedBy, arg.Lim)
 	if err != nil {
@@ -1267,7 +1269,7 @@ SELECT dt.decision_id, dt.ticket_id, s.category AS status_category,
              JOIN decisions od ON od.id = o.decision_id
              WHERE o.ticket_id = dt.ticket_id AND od.id <> dt.decision_id
                AND od.project_id = d.project_id
-               AND od.state = 'open' AND od.kind = 'question') AS INTEGER) AS other_open
+               AND od.state = 'open' AND od.kind = 'question' AND od.basis <> 'assumed') AS INTEGER) AS other_open
 FROM decision_tickets dt
 JOIN decisions d ON d.id = dt.decision_id
 JOIN tickets t ON t.id = dt.ticket_id AND t.project_id = d.project_id
@@ -1286,7 +1288,8 @@ type ListStepTicketsRow struct {
 // The tickets each given decision names that are still in its project,
 // with what the move-on step reads of each (core.StepFor): its status's
 // category, and how many open questions of that project other than this
-// decision name it. A ticket moved to another project since is left out:
+// decision name it (an assumption, VAQ-345, holds nothing up). A ticket
+// moved to another project since is left out:
 // a decision counts only in the ticket's own project. One read for any
 // number of decisions.
 func (q *Queries) ListStepTickets(ctx context.Context, ids []string) ([]ListStepTicketsRow, error) {
@@ -1313,6 +1316,97 @@ func (q *Queries) ListStepTickets(ctx context.Context, ids []string) ([]ListStep
 			&i.TicketID,
 			&i.StatusCategory,
 			&i.OtherOpen,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTrailDecisions = `-- name: ListTrailDecisions :many
+
+SELECT d.id, d.kind, d.subject, d.question, d.answer, d.basis, d.source, d.held,
+       CAST(CASE WHEN d.state = 'open' THEN d.asked_at ELSE coalesce(d.answered_at, d.asked_at) END AS TEXT) AS at,
+       CAST(CASE WHEN d.state = 'open' THEN 'assumed'
+                 WHEN d.kind = 'ruling' AND d.basis <> 'found' AND an.kind = 'agent' THEN 'called'
+                 ELSE 'decided' END AS TEXT) AS trail_kind,
+       coalesce(nullif(ask.display_name, ''), ask.name) AS asked_by_name,
+       CAST(coalesce(nullif(an.display_name, ''), an.name, '') AS TEXT) AS answered_by_name,
+       CAST(coalesce(nullif(rl.display_name, ''), rl.name, '') AS TEXT) AS relayed_by_name
+FROM decisions d
+JOIN actors ask ON ask.id = d.asked_by
+LEFT JOIN actors an ON an.id = d.answered_by
+LEFT JOIN actors rl ON rl.id = d.relayed_by
+WHERE d.project_id = ?1
+  AND (d.state = 'answered' OR (d.state = 'open' AND d.basis = 'assumed'))
+  AND (?2 IS NULL OR ?2 = CASE
+          WHEN d.state = 'open' THEN 'assumed'
+          WHEN d.kind = 'ruling' AND d.basis <> 'found' AND an.kind = 'agent' THEN 'called'
+          ELSE 'decided' END)
+ORDER BY at DESC, d.id DESC
+LIMIT ?3
+`
+
+type ListTrailDecisionsParams struct {
+	ProjectID string
+	Kind      interface{}
+	Lim       int64
+}
+
+type ListTrailDecisionsRow struct {
+	ID             string
+	Kind           string
+	Subject        string
+	Question       string
+	Answer         string
+	Basis          string
+	Source         string
+	Held           int64
+	At             string
+	TrailKind      string
+	AskedByName    string
+	AnsweredByName string
+	RelayedByName  string
+}
+
+// The trail (VAQ-345).
+// A project's decisions on its trail, newest first, at most lim; with
+// kind, those of that kind alone. Decided: answered by a person, or a
+// ruling found in a document, ticket or commit (basis found). Called: a
+// ruling an agent made that nobody has overruled. Assumed: an assumption
+// not yet confirmed or changed (once answered it is decided). Open
+// questions and approvals (they wait in Decide) and withdrawn decisions
+// are not on it. at is when it was answered, or asked while open.
+func (q *Queries) ListTrailDecisions(ctx context.Context, arg ListTrailDecisionsParams) ([]ListTrailDecisionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTrailDecisions, arg.ProjectID, arg.Kind, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTrailDecisionsRow{}
+	for rows.Next() {
+		var i ListTrailDecisionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Subject,
+			&i.Question,
+			&i.Answer,
+			&i.Basis,
+			&i.Source,
+			&i.Held,
+			&i.At,
+			&i.TrailKind,
+			&i.AskedByName,
+			&i.AnsweredByName,
+			&i.RelayedByName,
 		); err != nil {
 			return nil, err
 		}

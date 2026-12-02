@@ -124,6 +124,7 @@ func Palette(d Deps) http.HandlerFunc {
 		if here != "" {
 			base := "/p/" + here
 			page(here+" Brief", "", base+"/brief")
+			page(here+" Trail", "", base+"/trail")
 			page(here+" Focus", "g f", base)
 			page(here+" Board", "g b", base+"/board")
 			page(here+" List", "g l", base+"/list")

@@ -53,8 +53,8 @@ func cmdDecisions(ctx context.Context, stdout, stderr io.Writer, args []string) 
 // (direct); with --agent it is relayed by that agent and needs --words,
 // the owner's answer quoted.
 func cmdDecision(ctx context.Context, stdout, stderr io.Writer, args []string) int {
-	const usage = "vaquero decision show ID | ask KEY QUESTION [--ticket T]... [--option \"LABEL: TRADE-OFF\"]... [--approval plan|merge|release] [--recommend LABEL] [--recommend-why TEXT] [--why TEXT] [--run R]... [--tag VERSION]" +
-		" | rule KEY QUESTION ANSWER [same flags] [--note TEXT] | answer ID [OPTION] [--text TEXT] [--note TEXT] [--words TEXT] [--move-on | --hold] | go ID [--words TEXT] | withdraw ID"
+	const usage = "vaquero decision show ID | ask KEY QUESTION [--ticket T]... [--option \"LABEL: TRADE-OFF\"]... [--approval plan|merge|release] [--recommend LABEL] [--recommend-why TEXT] [--why TEXT] [--run R]... [--tag VERSION] [--assumed [--source WHERE]]" +
+		" | rule KEY QUESTION ANSWER [same flags] [--note TEXT] [--found SOURCE] | answer ID [OPTION] [--text TEXT] [--note TEXT] [--words TEXT] [--move-on | --hold] | go ID [--words TEXT] | withdraw ID"
 	c := newCmd(stdout, stderr, usage)
 	var tickets, options stringList
 	c.fs.Var(&tickets, "ticket", "a ticket it concerns (repeatable)")
@@ -71,6 +71,9 @@ func cmdDecision(ctx context.Context, stdout, stderr io.Writer, args []string) i
 	words := c.fs.String("words", "", "the owner's words, quoted, when an agent relays them")
 	moveOn := c.fs.Bool("move-on", false, "an answer with a step: take it now")
 	hold := c.fs.Bool("hold", false, "an answer with a step: record it and wait for go")
+	assumed := c.fs.Bool("assumed", false, "ask: record an assumption, for the owner to confirm or change")
+	source := c.fs.String("source", "", "ask --assumed: where the assumption was written")
+	found := c.fs.String("found", "", "rule: record a decision found elsewhere, naming the document, ticket or commit")
 	pos, err := c.parse(args, 2, 4)
 	if err != nil {
 		return c.finish(err)
@@ -83,9 +86,9 @@ func cmdDecision(ctx context.Context, stdout, stderr io.Writer, args []string) i
 	}{
 		"show":     {2, 2, nil},
 		"withdraw": {2, 2, nil},
-		"ask":      {3, 3, append([]string{"approval"}, askFlags...)},
+		"ask":      {3, 3, append([]string{"approval", "assumed", "source"}, askFlags...)},
 		// A ruling records its answer: no --recommend (ruling T-R4).
-		"rule":   {4, 4, append([]string{"note"}, slices.DeleteFunc(slices.Clone(askFlags), func(f string) bool { return f == "recommend" })...)},
+		"rule":   {4, 4, append([]string{"note", "found"}, slices.DeleteFunc(slices.Clone(askFlags), func(f string) bool { return f == "recommend" })...)},
 		"answer": {2, 3, []string{"text", "note", "words", "move-on", "hold"}},
 		"go":     {2, 2, []string{"words"}},
 	}
@@ -95,6 +98,9 @@ func cmdDecision(ctx context.Context, stdout, stderr io.Writer, args []string) i
 	}
 	if err := c.only(verb, s.flags...); err != nil {
 		return c.finish(err)
+	}
+	if verb == "ask" && c.set("source") && !*assumed {
+		return c.finish(usageError{usage: usage, hint: "--source goes with --assumed"})
 	}
 	if verb == "answer" && (len(pos) == 3) == (*text != "") {
 		return c.finish(usageError{usage: usage, hint: "answer takes an OPTION or --text, one of them"})
@@ -141,6 +147,15 @@ func cmdDecision(ctx context.Context, stdout, stderr io.Writer, args []string) i
 				b["run"] = runNames[0]
 			default:
 				b["runs"] = []string(runNames)
+			}
+			if *assumed {
+				b["basis"] = "assumed"
+				if *source != "" {
+					b["source"] = *source
+				}
+			}
+			if c.set("found") {
+				b["basis"], b["source"] = "found", *found
 			}
 			if verb == "rule" {
 				b["kind"] = "ruling"
@@ -232,7 +247,16 @@ func printDecision(w io.Writer, d api.Decision, server string) {
 	if len(d.Tickets) > 0 {
 		fmt.Fprintf(w, "Tickets: %s\n", strings.Join(d.Tickets, ", "))
 	}
-	fmt.Fprintf(w, "Asked by %s · %s\n\n%s\n", d.AskedBy, d.AskedAt, d.Question)
+	fmt.Fprintf(w, "Asked by %s · %s\n", d.AskedBy, d.AskedAt)
+	switch {
+	case d.Basis == "assumed" && d.Source != "":
+		fmt.Fprintf(w, "Assumed, written in %s\n", d.Source)
+	case d.Basis == "assumed":
+		fmt.Fprintln(w, "Assumed")
+	case d.Basis == "found":
+		fmt.Fprintf(w, "Found in %s\n", d.Source)
+	}
+	fmt.Fprintf(w, "\n%s\n", d.Question)
 	if len(d.Options) > 0 {
 		fmt.Fprintln(w, "\nOptions:")
 		for _, o := range d.Options {

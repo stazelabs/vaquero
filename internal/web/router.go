@@ -182,6 +182,7 @@ func NewRouter(d handlers.Deps) http.Handler {
 			r.Get("/list", handlers.ProjectListView(d))
 			r.Get("/brief", handlers.BriefPage(d))
 			r.With(fs).Post("/brief", handlers.BriefSave(d))
+			r.Get("/trail", handlers.TrailPage(d))
 			r.Get("/runs", handlers.RunsList(d))
 			// The list's state fragment is off /runs/ so no run name can take it.
 			r.Get("/runs-state", handlers.RunsGit(d))
@@ -363,6 +364,7 @@ func mountAPI(r chi.Router, d handlers.Deps) {
 	r.Post("/projects/{key}/milestones/{name}/reopen", handlers.APIMilestoneReopen(d))
 	r.Get("/projects/{key}/brief", handlers.APIBrief(d))
 	r.Put("/projects/{key}/brief", handlers.APIBriefSave(d))
+	r.Get("/projects/{key}/trail", handlers.APITrail(d))
 	r.Get("/projects/{key}/runs", handlers.APIRuns(d))
 	r.Post("/projects/{key}/runs", handlers.APIRunCreate(d))
 	r.Get("/projects/{key}/audits", handlers.APIAudits(d))

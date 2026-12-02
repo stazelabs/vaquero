@@ -35,3 +35,14 @@ DELETE FROM brief_revisions WHERE brief_id IN (SELECT id FROM briefs WHERE proje
 
 -- name: DeleteProjectBrief :exec
 DELETE FROM briefs WHERE project_id = ?;
+
+-- name: ListTrailBriefRevisions :many
+-- A project's brief revisions for its trail (VAQ-345), newest first, at
+-- most lim.
+SELECT r.revision, r.at, coalesce(nullif(a.display_name, ''), a.name) AS actor_name
+FROM brief_revisions r
+JOIN briefs b ON b.id = r.brief_id
+JOIN actors a ON a.id = r.actor_id
+WHERE b.project_id = sqlc.arg(project_id)
+ORDER BY r.revision DESC
+LIMIT sqlc.arg(lim);

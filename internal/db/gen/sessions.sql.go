@@ -200,7 +200,7 @@ LEFT JOIN tickets t ON t.id = (
     SELECT dt.ticket_id FROM decision_tickets dt JOIN tickets x ON x.id = dt.ticket_id
     WHERE dt.decision_id = d.id ORDER BY x.number, x.id LIMIT 1)
 LEFT JOIN projects tp ON tp.id = t.project_id
-WHERE d.id IN (/*SLICE:ids*/?) AND d.state = 'open' AND d.kind IN ('question', 'approval')
+WHERE d.id IN (/*SLICE:ids*/?) AND d.state = 'open' AND d.kind IN ('question', 'approval') AND d.basis <> 'assumed'
   AND dp.archived_at IS NULL
 ORDER BY d.id
 `
@@ -216,7 +216,7 @@ type ListNowDecisionsRow struct {
 }
 
 // Of the given decisions, the open ones the owner can answer (a question
-// or an approval in a project not archived), each with the first ticket it
+// or an approval, not an assumption, in a project not archived), each with the first ticket it
 // names by number, in its project now (” and 0 for none): what Now reads
 // for sessions waiting on decisions (ruling Z-R4).
 func (q *Queries) ListNowDecisions(ctx context.Context, ids []string) ([]ListNowDecisionsRow, error) {

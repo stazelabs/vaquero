@@ -67,7 +67,30 @@ type DecisionInput struct {
 	// approval names its one run in RunID (W-R15).
 	Runs []string
 	Tag  string
+	// Basis is how a decision stands on the trail (VAQ-345): "" as asked
+	// or ruled, BasisAssumed for a question recording what was assumed
+	// without anyone deciding (open until the owner confirms or changes
+	// it), BasisFound for a ruling recording a decision found in a
+	// document, ticket or commit. Source says where: required with found,
+	// optional with assumed (where the assumption was written), refused
+	// otherwise.
+	Basis, Source string
 }
+
+// Decision bases (VAQ-345): an assumption is a question nobody was asked,
+// answered by confirming or changing it; a found decision is a ruling that
+// records a decision made earlier, with its source.
+const (
+	BasisAssumed = "assumed"
+	BasisFound   = "found"
+)
+
+// ConfirmLabel is an assumption's one option: answering Confirm keeps
+// what was assumed; a written answer changes it.
+const ConfirmLabel = "Confirm"
+
+// MaxDecisionSource is the schema's bound on a decision's source.
+const MaxDecisionSource = 500
 
 // Option is one answer a decision offers, with what choosing it costs.
 type Option struct {
@@ -114,6 +137,9 @@ type DecisionPayload struct {
 	// 9), cut like the rest; an answer's relayed words stay on the
 	// decision.
 	Words string `json:"words,omitempty"`
+	// Basis is an assumption's or a found ruling's (VAQ-345), on its
+	// decision.asked or decision.ruled event.
+	Basis string `json:"basis,omitempty"`
 }
 
 // Overruled is a ruling's answer before an overruling: who gave it (an
@@ -169,6 +195,31 @@ func checkDecision(ctx context.Context, q *gen.Queries, in DecisionInput, kinds 
 	in.Recommendation = text(f, "recommendation", norm.NFC.String(in.Recommendation), MaxDecisionText, "", "Keep the recommendation under 20,000 characters.")
 	in.Why = text(f, "why", norm.NFC.String(in.Why), MaxDecisionText, "", "Keep why it matters under 20,000 characters.")
 	in.RunID = lineText(f, "run", in.RunID, MaxOriginField, "", "Keep the run under 80 characters.")
+	in.Basis = strings.TrimSpace(in.Basis)
+	in.Source = lineText(f, "source", norm.NFC.String(in.Source), MaxDecisionSource, "", "Keep the source under 500 characters.")
+	if strings.ContainsAny(in.Source, "\r\n") {
+		f.add("source", "Keep the source on one line.")
+	}
+	switch in.Basis {
+	case "":
+		if in.Source != "" {
+			f.add("source", "Only an assumption or a found ruling has a source.")
+		}
+	case BasisAssumed:
+		if in.Kind != DecisionQuestion {
+			f.add("basis", "Only a question is asked as assumed.")
+		} else if len(in.Options) > 0 {
+			f.add("options", "An assumption is confirmed or changed; ask it without options.")
+		}
+	case BasisFound:
+		if in.Kind != DecisionRuling {
+			f.add("basis", "Only a ruling is recorded as found.")
+		} else if in.Source == "" {
+			f.add("source", "Say where it was found: a document, a ticket or a commit.")
+		}
+	default:
+		f.add("basis", "Choose a basis: assumed or found.")
+	}
 	opts := make([]Option, 0, len(in.Options))
 	if len(in.Options) > MaxDecisionOptions {
 		f.add("options", "Offer at most 10 options.")
@@ -183,6 +234,9 @@ func checkDecision(ctx context.Context, q *gen.Queries, in DecisionInput, kinds 
 	}
 	if in.Kind == DecisionApproval && len(opts) == 0 {
 		opts = []Option{{Label: ApproveLabel}, {Label: "Request changes"}}
+	}
+	if in.Basis == BasisAssumed && in.Kind == DecisionQuestion && len(opts) == 0 {
+		opts = []Option{{Label: ConfirmLabel}}
 	}
 	if in.Kind == DecisionApproval && ApproveOption(opts) < 0 {
 		f.add("options", "An approval needs an Approve option.")
@@ -477,6 +531,9 @@ func askedUnchanged(ctx context.Context, q *gen.Queries, d gen.Decision, proj ge
 // tickets that aren't done or cancelled. A release approval pins each run
 // it covers at its merged head (release_runs, W-R16). Both are read with
 // git before the transaction (pinRuns) and refused when git can't say.
+// A question asked with basis assumed (VAQ-345) records an assumption: it
+// takes no options and gets one, Confirm; answering it confirms or changes
+// it, and it never waits in the owner's Decide.
 func (c *Core) AskDecision(ctx context.Context, by string, in DecisionInput) (gen.Decision, error) {
 	var d gen.Decision
 	in, err := runFields(in)
@@ -504,7 +561,7 @@ func (c *Core) AskDecision(ctx context.Context, by string, in DecisionInput) (ge
 		d = gen.Decision{
 			ID: idgen.New(), ProjectID: cd.project.ID, RunID: nullString(cd.in.RunID), Kind: cd.in.Kind, Subject: cd.in.Subject,
 			Question: cd.in.Question, Options: cd.options, Recommended: cd.in.Recommended, Recommendation: cd.in.Recommendation, Why: cd.in.Why,
-			State: "open", AskedBy: by, AskedAt: now, Tag: cd.in.Tag,
+			State: "open", AskedBy: by, AskedAt: now, Tag: cd.in.Tag, Basis: cd.in.Basis, Source: cd.in.Source,
 		}
 		tickets, moved, err := recordRuns(ctx, q, &d, cd.project, cd.tickets, pinned, now)
 		if err != nil {
@@ -518,7 +575,7 @@ func (c *Core) AskDecision(ctx context.Context, by string, in DecisionInput) (ge
 		}
 		return c.emit(ctx, q, by, EvDecisionAsked, cd.project.ID, decisionEvent(tickets), DecisionPayload{
 			DecisionID: d.ID, Kind: d.Kind, Subject: d.Subject, TicketIDs: nonNil(tickets), Question: units.Clip(d.Question, decisionPayloadClip),
-			Moved: moved,
+			Moved: moved, Basis: d.Basis,
 		})
 	})
 	if err != nil {
@@ -530,7 +587,9 @@ func (c *Core) AskDecision(ctx context.Context, by string, in DecisionInput) (ge
 // RecordRuling records a ruling by made, already answered by by (marked as
 // its call): kind ruling, with a's option or text. A ruling stays open to
 // overruling by the owner (AnswerDecision). a.RelayedBy and a.Words are not
-// taken: a ruling is the maker's own.
+// taken: a ruling is the maker's own. With basis found (VAQ-345) it
+// records a decision found in a document, ticket or commit, its source
+// required.
 func (c *Core) RecordRuling(ctx context.Context, by string, in DecisionInput, a Answer) (gen.Decision, error) {
 	var d gen.Decision
 	in, err := runFields(in)
@@ -556,14 +615,14 @@ func (c *Core) RecordRuling(ctx context.Context, by string, in DecisionInput, a 
 			ID: idgen.New(), ProjectID: cd.project.ID, RunID: nullString(cd.in.RunID), Kind: DecisionRuling,
 			Question: cd.in.Question, Options: cd.options, Recommended: cd.in.Recommended, Recommendation: cd.in.Recommendation, Why: cd.in.Why,
 			State: "answered", Answer: answer, AnswerNote: note, AnsweredBy: nullString(by), AnsweredAt: nullString(now),
-			AskedBy: by, AskedAt: now,
+			AskedBy: by, AskedAt: now, Basis: cd.in.Basis, Source: cd.in.Source,
 		}
 		if err := createDecision(ctx, q, d, cd.tickets, askedFiles{}); err != nil {
 			return err
 		}
 		return c.emit(ctx, q, by, EvDecisionRuled, cd.project.ID, decisionEvent(cd.tickets), DecisionPayload{
 			DecisionID: d.ID, Kind: d.Kind, TicketIDs: nonNil(cd.tickets),
-			Question: units.Clip(d.Question, decisionPayloadClip), Answer: units.Clip(answer, decisionPayloadClip),
+			Question: units.Clip(d.Question, decisionPayloadClip), Answer: units.Clip(answer, decisionPayloadClip), Basis: d.Basis,
 		})
 	})
 	if err != nil {

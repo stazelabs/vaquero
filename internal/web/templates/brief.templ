@@ -59,6 +59,7 @@ templ BriefPart(v BriefView) {
 		<section aria-labelledby="brief-heading" class="min-w-0">
 			<div class="mb-2 flex flex-wrap items-center justify-between gap-3">
 				<h2 id="brief-heading" class={ h2Class }>{ briefTitle(v) }</h2>
+				<a href={ templ.SafeURL("/p/" + v.Project.Key + "/trail") } data-trail-link class={ btnLink + " mr-auto" }>The trail</a>
 				if v.Shown == nil && !v.editing() {
 					<a href={ templ.SafeURL("/p/" + v.Project.Key + "/brief?edit=1") } hx-get={ "/p/" + v.Project.Key + "/brief?edit=1" } hx-select="#brief" hx-target="#brief" hx-swap="outerHTML" data-brief-edit class={ btnSecondary + " gap-1.5" }>
 						@Icon("edit")

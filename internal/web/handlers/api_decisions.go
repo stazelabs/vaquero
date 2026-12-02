@@ -34,6 +34,8 @@ type decisionRequest struct {
 	Recommended    string               `json:"recommended"`
 	Recommendation string               `json:"recommendation"`
 	Why            string               `json:"why"`
+	Basis          string               `json:"basis"`
+	Source         string               `json:"source"`
 	Answer         *rulingAnswerRequest `json:"answer"`
 }
 
@@ -93,6 +95,7 @@ func APIDecisionCreate(d Deps) http.HandlerFunc {
 		di := core.DecisionInput{
 			ProjectID: p.ID, TicketIDs: ids, RunID: in.Run, Runs: in.Runs, Tag: in.Tag, Kind: strings.TrimSpace(in.Kind), Subject: in.Subject,
 			Question: in.Question, Options: opts, Recommended: in.Recommended, Recommendation: in.Recommendation, Why: in.Why,
+			Basis: in.Basis, Source: in.Source,
 		}
 		by := apiActor(r).ID
 		var dec gen.Decision
@@ -314,10 +317,10 @@ func decisionSteps(ctx context.Context, d Deps, decs []gen.Decision, workflow ma
 	return out, nil
 }
 
-// hasStep says whether dec can have a step at all: not a ruling, in a
-// project with the workflow on.
+// hasStep says whether dec can have a step at all: not a ruling or an
+// assumption, in a project with the workflow on.
 func hasStep(dec gen.Decision, workflow map[string]bool) bool {
-	return workflow[dec.ProjectID] && dec.Kind != core.DecisionRuling
+	return workflow[dec.ProjectID] && dec.Kind != core.DecisionRuling && dec.Basis != core.BasisAssumed
 }
 
 // stepTicketsOf is the step's view of the tickets each of decs names
@@ -510,7 +513,7 @@ func decisionDTOs(ctx context.Context, d Deps, decs []gen.Decision) ([]api.Decis
 			Question: dec.Question, Options: []api.DecisionOption{}, Recommended: dec.Recommended, Recommendation: dec.Recommendation, Why: dec.Why,
 			Head: dec.Head, Tag: dec.Tag,
 			State: dec.State, Answer: dec.Answer, Note: dec.AnswerNote, AnsweredAt: dec.AnsweredAt.String,
-			Words: dec.RelayedWords, AskedAt: dec.AskedAt, Held: dec.Held == 1,
+			Words: dec.RelayedWords, AskedAt: dec.AskedAt, Held: dec.Held == 1, Basis: dec.Basis, Source: dec.Source,
 		}
 		if st, ok := steps[dec.ID]; ok {
 			o.Step = &api.DecisionStep{Applies: st.Applies, Label: st.Label}

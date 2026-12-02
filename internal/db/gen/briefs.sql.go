@@ -203,6 +203,52 @@ func (q *Queries) ListBriefRevisions(ctx context.Context, briefID string) ([]Lis
 	return items, nil
 }
 
+const listTrailBriefRevisions = `-- name: ListTrailBriefRevisions :many
+SELECT r.revision, r.at, coalesce(nullif(a.display_name, ''), a.name) AS actor_name
+FROM brief_revisions r
+JOIN briefs b ON b.id = r.brief_id
+JOIN actors a ON a.id = r.actor_id
+WHERE b.project_id = ?1
+ORDER BY r.revision DESC
+LIMIT ?2
+`
+
+type ListTrailBriefRevisionsParams struct {
+	ProjectID string
+	Lim       int64
+}
+
+type ListTrailBriefRevisionsRow struct {
+	Revision  int64
+	At        string
+	ActorName string
+}
+
+// A project's brief revisions for its trail (VAQ-345), newest first, at
+// most lim.
+func (q *Queries) ListTrailBriefRevisions(ctx context.Context, arg ListTrailBriefRevisionsParams) ([]ListTrailBriefRevisionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTrailBriefRevisions, arg.ProjectID, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTrailBriefRevisionsRow{}
+	for rows.Next() {
+		var i ListTrailBriefRevisionsRow
+		if err := rows.Scan(&i.Revision, &i.At, &i.ActorName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateBrief = `-- name: UpdateBrief :exec
 UPDATE briefs SET revision = ?, body = ?, updated_at = ?, updated_by = ? WHERE id = ?
 `

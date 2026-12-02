@@ -8,7 +8,7 @@ The inbox gathers what needs you from every project that isn't archived. Open it
 
 ## Decide
 
-Open questions and approvals, the oldest first, each as a card. A card's first line says what it is (a question, or a plan, merge or release approval), its project, who asked and how long ago. Below are the question, the tickets it names, and a button for each option with its trade-off under it. When the agent recommended an option, that option comes first, marked Recommended.
+Open questions and approvals, the oldest first, each as a card. An agent's open assumptions aren't here and don't count in the sidebar: confirm or change them on the project's [trail](/help/briefs#the-trail). A card's first line says what it is (a question, or a plan, merge or release approval), its project, who asked and how long ago. Below are the question, the tickets it names, and a button for each option with its trade-off under it. When the agent recommended an option, that option comes first, marked Recommended.
 
 A plan approval says what approving covers, as it was asked: "Covers VAQ-12 (plan rev 2) and 3 sub-tickets as asked", or "(no plan)" when the ticket has none. Show plan opens the ticket's plan under the card.
 

@@ -409,3 +409,16 @@ func TestNowLineTwoPrefersNewerWorkLog(t *testing.T) {
 		t.Fatalf("an older entry: line 2 reads %q, want the doing line", line)
 	}
 }
+
+// VAQ-345: an assumption is nothing to wait on: a session whose last wait
+// named only one isn't waiting on the owner.
+func TestNowAssumptionIsNoDecision(t *testing.T) {
+	e := newEnv(t)
+	s := e.session(t, "claude", core.SessionInput{})
+	agent, _ := e.c.EnsureAgent(ctx, e.owner.ID, "claude")
+	q := e.ask(t, agent.ID, core.DecisionInput{Kind: core.DecisionQuestion, Question: "Assumed: SQLite.", Basis: core.BasisAssumed})
+	e.touch(t, s, waitOn(q.ID))
+	if got := e.loadNow(t); got[0].State == board.NowDecision {
+		t.Fatalf("state %q: an assumption is waited on", got[0].State)
+	}
+}

@@ -21,3 +21,16 @@ Each save that changes the text is a new revision, numbered from 1. The page lis
 If someone saved since you opened the box, your save is refused: the brief as it is now is shown above the box, your text is kept in it, and saving again replaces it knowingly. The API answers such a save with `409` and the command line exits 3, each with the brief as it is now, as [plans](/help/agent-workflow#plans) do.
 
 Activity lists each save as "wrote the brief for KEY" or "revised the brief for KEY (revision N)", under the Briefs, plans and decisions kind; the brief's text stays out of the history. Deleting a project deletes its brief; an export carries it, every revision included.
+
+## The trail
+
+The trail is one page per project, at `/p/{key}/trail`: everything decided about the project, oldest first, so it reads as a story. Open it from the brief's page (The trail, beside its heading) or the command palette. Each entry is one of these:
+
+- **Decided**: a question or an approval you answered, directly or relayed by an agent; a ruling you made or overruled; or a decision an agent found already made, in a document, a ticket or a commit, shown as Found with where it was found.
+- **Called**: a ruling an agent made as its own call, which you can overrule in [the inbox](/help/inbox).
+- **Assumed**: a choice an agent made without anyone deciding it, open until you confirm or change it. Confirm keeps it; Change takes what it should be instead, in words. Either answers it, as you, and it then reads as decided.
+- **Brief**: each revision of the brief, linking it.
+
+The chips at the top show one kind alone. Each decision links to its page. Questions and approvals still waiting, and withdrawn ones, are not on the trail; open assumptions don't wait in the inbox or count in the sidebar, only here.
+
+Agents ask an assumption with `ask_decision` and `basis` `assumed` (or `vaquero decision ask --assumed`), and record a found decision as a ruling with `basis` `found` and its `source` (`vaquero decision rule --found SOURCE`). They read the trail with `list_trail`, `vaquero trail KEY` or `GET /api/v1/projects/{key}/trail`.

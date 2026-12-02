@@ -369,6 +369,7 @@ func buildCard(dec gen.Decision, asked []api.DecisionAsked, cd cardData, back st
 	c := templates.DecisionCardView{
 		ID: dec.ID, Kind: dec.Kind, Subject: dec.Subject, ProjectKey: key, AskedBy: name(dec.AskedBy),
 		Age: timefmt.Ago(at, now, nil), Tickets: cd.tickets[dec.ID], Back: back,
+		Assumed: dec.State == "open" && dec.Basis == core.BasisAssumed,
 	}
 	var opts []core.Option
 	if err := json.Unmarshal([]byte(dec.Options), &opts); err != nil {
@@ -657,7 +658,8 @@ func refusal(err error) (string, bool) {
 
 // DecisionLink is GET /decisions/{id} (the CLI's link, and what a decision
 // id in a text links to, VAQ-226 AA-R6): an open decision's card in the
-// inbox (Decide's), a held one's (On hold's), both #decision-{id}; an
+// inbox (Decide's), a held one's (On hold's), both #decision-{id}, an open
+// assumption's on its project's trail (VAQ-345); an
 // answered or withdrawn one is in Activity, where the answer, who gave it
 // and the relayer's words are, filtered to its first ticket, else to the
 // project's decisions. An id that isn't one, or isn't known, is the inbox.
@@ -677,7 +679,8 @@ func DecisionLink(d Deps) http.HandlerFunc {
 			serverError(w, r, d, err)
 			return
 		}
-		if dec.State == "open" || (dec.State == "answered" && dec.Held == 1) {
+		assumed := dec.State == "open" && dec.Basis == core.BasisAssumed
+		if !assumed && (dec.State == "open" || (dec.State == "answered" && dec.Held == 1)) {
 			http.Redirect(w, r, inboxPath+"#decision-"+id, http.StatusFound)
 			return
 		}
@@ -688,6 +691,10 @@ func DecisionLink(d Deps) http.HandlerFunc {
 				return
 			}
 			http.Redirect(w, r, inboxPath, http.StatusFound)
+			return
+		}
+		if assumed { // not in the inbox: on its project's trail
+			http.Redirect(w, r, "/p/"+ps[0].Key+"/trail?kind=assumed#decision-"+id, http.StatusFound)
 			return
 		}
 		to := "/p/" + ps[0].Key + "/activity?"
