@@ -11,6 +11,7 @@ func FuzzMark(f *testing.F) {
 		"# Acceptance criteria\n1. a\n   - n\n2) b\n\n## Acceptance criteria\n* c\n",
 		"- [ ]\n## Acceptance criteria\n- [ ]\n-\n- \n",
 		"Acceptance criteria\n===\n- a\n",
+		"> \t`", // panicked goldmark v1.8.2 (VAQ-333)
 	} {
 		f.Add(s, int64(1))
 		f.Add(s, int64(-3))

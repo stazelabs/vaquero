@@ -1,9 +1,6 @@
 package templates
 
-import (
-	"strconv"
-	"strings"
-)
+import "strconv"
 
 // CriteriaView is the ticket page's acceptance criteria (VAQ-331), under
 // the description: each criterion with its state, its evidence and the
@@ -12,12 +9,19 @@ import (
 type CriteriaView struct {
 	Key   string // the ticket's
 	Items []CriterionRow
-	// Done counts the met or waived ones.
-	Done int
+	// Done counts the met or waived ones; Waived the waived ones, so the
+	// count says "met or waived" when there are any (VAQ-338).
+	Done, Waived int
 	// Load asks for the part again once the page has loaded: some
 	// evidence is a test or a commit, checked against main, which the
 	// page itself never reads (its check reads "Checking…").
 	Load bool
+	// Git is set when some evidence is a test or a commit: each read of
+	// the part runs git, so live re-reads are debounced (VAQ-334).
+	Git bool
+	// Retry asks for the part once more, a moment later: the repository
+	// was busy when it was read. The retry's own answer never retries.
+	Retry bool
 }
 
 // CriterionRow is one criterion: Lines is its text, one line, or a
@@ -58,8 +62,11 @@ templ CriteriaSection(v CriteriaView, oob bool) {
 		}
 		if len(v.Items) > 0 {
 			data-live
-			hx-get={ "/t/" + v.Key + "/criteria" }
-			hx-trigger={ criteriaTrigger(v.Load) }
+			hx-get={ criteriaURL(v) }
+			hx-trigger={ criteriaTrigger(v) }
+			if v.Retry {
+				data-vq-retry
+			}
 			hx-swap="outerHTML"
 			hx-disinherit="*"
 		}
@@ -69,7 +76,7 @@ templ CriteriaSection(v CriteriaView, oob bool) {
 			<h3 class="flex items-center gap-1.5 text-sm font-semibold text-ink">
 				@Icon("criterion")
 				Acceptance criteria
-				<span data-criteria-count class="font-normal text-muted">{ strconv.Itoa(v.Done) } of { strconv.Itoa(len(v.Items)) } met</span>
+				<span data-criteria-count class="font-normal text-muted">{ criteriaCount(v) }</span>
 			</h3>
 			<ul class="mt-1 border-t border-line">
 				for _, c := range v.Items {
@@ -157,13 +164,43 @@ templ criterionRow(key string, c CriterionRow) {
 // criterionControl is a criterion's small control: Mark met, Reopen, Waive.
 const criterionControl = "cursor-pointer list-none rounded-sm text-xs text-accent hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 [&::-webkit-details-marker]:hidden"
 
-// criteriaTrigger is the live part's hx-trigger: on load too when the
-// page left checks to it.
-func criteriaTrigger(load bool) string {
-	if load {
-		return "load, vq:change"
+// criteriaDebounce is how long a part that reads git waits after the last
+// change before reading again, so a burst of changes costs one read.
+const criteriaDebounce = "1s"
+
+// criteriaURL is the live part's address; a retry says so, and its answer
+// doesn't retry again.
+func criteriaURL(v CriteriaView) string {
+	if v.Retry {
+		return "/t/" + v.Key + "/criteria?retry=1"
 	}
-	return "vq:change"
+	return "/t/" + v.Key + "/criteria"
+}
+
+// criteriaTrigger is the live part's hx-trigger: on load too when the
+// page left checks to it, and on each change, debounced when a read runs
+// git. A part the busy repository left unchecked is marked data-vq-retry:
+// app.js sends it one vq:change a moment later, so the retry waits, as any
+// live refresh does, while a form in the part is open.
+func criteriaTrigger(v CriteriaView) string {
+	change := "vq:change"
+	if v.Git {
+		change += " delay:" + criteriaDebounce
+	}
+	if v.Load {
+		return "load, " + change
+	}
+	return change
+}
+
+// criteriaCount is the heading's count: "3 of 5 met", or "3 of 5 met or
+// waived" when any is waived, as the board card counts them.
+func criteriaCount(v CriteriaView) string {
+	s := strconv.Itoa(v.Done) + " of " + strconv.Itoa(len(v.Items)) + " met"
+	if v.Waived > 0 {
+		s += " or waived"
+	}
+	return s
 }
 
 // criterionPath is a criterion's form route.
@@ -216,10 +253,14 @@ func evidenceTargetClass(kind string) string {
 	return "min-w-0 wrap-anywhere text-ink"
 }
 
+// CriteriaLine is a ticket with acceptance criteria open: its key and
+// the words, "2 of 5 acceptance criteria aren't met." (VAQ-335).
+type CriteriaLine struct{ Key, Text string }
+
 // CriteriaLines are a merge approval's or a run's lines for its tickets
 // with criteria open, "VAQ-12: 2 of 5 acceptance criteria aren't met.",
 // each key linking its ticket.
-templ CriteriaLines(lines []string) {
+templ CriteriaLines(lines []CriteriaLine) {
 	if len(lines) > 0 {
 		<ul data-run-criteria class="mt-1 space-y-0.5 text-xs text-warn">
 			for _, l := range lines {
@@ -229,10 +270,6 @@ templ CriteriaLines(lines []string) {
 	}
 }
 
-templ criteriaLine(l string) {
-	if key, rest, ok := strings.Cut(l, ": "); ok {
-		<li class="wrap-anywhere"><a href={ templ.SafeURL("/t/" + key) } class="font-mono hover:underline">{ key }</a>: { rest }</li>
-	} else {
-		<li class="wrap-anywhere">{ l }</li>
-	}
+templ criteriaLine(l CriteriaLine) {
+	<li class="wrap-anywhere"><a href={ templ.SafeURL("/t/" + l.Key) } class="font-mono hover:underline">{ l.Key }</a>: { l.Text }</li>
 }

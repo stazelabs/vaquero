@@ -262,6 +262,47 @@ func TestReviewEvidenceNeedsApprove(t *testing.T) {
 	}
 }
 
+// VAQ-337: after the ticket moves to another project its review evidence
+// says the decision stayed behind, and the criterion stays met.
+func TestReviewEvidenceAfterMove(t *testing.T) {
+	e, c, tok := apiWorld(t)
+	p := mustProject(t, e)
+	tk := ticket(t, e, p, core.TicketInput{Title: "Export", Body: twoCriteria})
+	q, err := e.Deps.Core.AskDecision(bg, e.Deps.Actor.ID, core.DecisionInput{ProjectID: p.ID, Kind: core.DecisionQuestion, Question: "Ship it?",
+		Options: []core.Option{{Label: "Approve"}, {Label: "Not yet"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Deps.Core.AnswerDecision(bg, e.Deps.Actor.ID, q.ID, core.Answer{Option: "Approve"}); err != nil {
+		t.Fatal(err)
+	}
+	if r := mark(t, c, tok, "VAQ-4", "AC-1", map[string]any{"state": "met", "evidence": []map[string]string{{"kind": "review", "target": q.ID}}}); r.Status != 200 {
+		t.Fatalf("%d %s", r.Status, r.Body)
+	}
+	if ev := evidenceOf(t, criteriaOfAPI(t, c, tok, "VAQ-4"), 0)[q.ID]; !ev.Checked || ev.Check != "" {
+		t.Fatalf("before the move: %+v", ev)
+	}
+	o, err := e.Deps.Core.CreateProject(bg, e.Deps.Actor.ID, core.ProjectInput{Key: "OPS", Name: "Ops"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cur, err := e.Deps.R.GetTicket(bg, tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved, err := e.Deps.Core.MoveTicketToProject(bg, e.Deps.Actor.ID, tk.ID, o.ID, cur.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs := criteriaOfAPI(t, c, tok, "OPS-"+strconv.FormatInt(moved.Number, 10))
+	if ev := evidenceOf(t, cs, 0)[q.ID]; ev.Checked || ev.Check != "Its decision is in another project." {
+		t.Fatalf("after the move: %+v", ev)
+	}
+	if cs[0].State != "met" {
+		t.Fatalf("state %q, want met", cs[0].State)
+	}
+}
+
 func TestMoveWarnsOnOpenCriteria(t *testing.T) {
 	e, c, tok := apiWorld(t)
 	p := mustProject(t, e)

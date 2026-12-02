@@ -4,6 +4,11 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/yuin/goldmark/ast"
+	gparser "github.com/yuin/goldmark/parser"
+	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/util"
 )
 
 func priors(items []Item) []Prior {
@@ -284,8 +289,16 @@ func TestMarkForeignMarkerMatchesVanishedByText(t *testing.T) {
 }
 
 func TestParserPanicIsNoCriteria(t *testing.T) {
-	// goldmark panics on this input; a save must not.
-	body := "> \t`"
+	// goldmark v1.8.2 panicked on "> \t`" (VAQ-333); a parser bug on some input
+	// must never fail a save. The stand-in parser panics on "!".
+	old := parser
+	t.Cleanup(func() { parser = old })
+	parser = gparser.NewParser(
+		gparser.WithBlockParsers(gparser.DefaultBlockParsers()...),
+		gparser.WithInlineParsers(append(gparser.DefaultInlineParsers(), util.Prioritized(panicky{}, 0))...),
+		gparser.WithParagraphTransformers(gparser.DefaultParagraphTransformers()...),
+	)
+	body := "> a !b"
 	if got := Parse(body); len(got) != 0 {
 		t.Fatalf("got %+v", got)
 	}
@@ -297,5 +310,31 @@ func TestParserPanicIsNoCriteria(t *testing.T) {
 	if res.Body != body || res.Next != 3 || !res.Unparsed || !reflect.DeepEqual(res.Kept, []int64{1, 2}) ||
 		len(res.Removed) != 0 || len(res.Added) != 0 || len(res.Items) != 0 {
 		t.Fatalf("result %+v", res)
+	}
+}
+
+// panicky is an inline parser that panics on "!", standing in for a parser
+// bug on some input.
+type panicky struct{}
+
+func (panicky) Trigger() []byte { return []byte{'!'} }
+func (panicky) Parse(ast.Node, text.Reader, gparser.Context) ast.Node {
+	panic("parser bug")
+}
+
+// VAQ-339: a hand-typed marker far above next is foreign and renumbered;
+// one within FarAbove keeps its number.
+func TestMarkFarAboveNextIsForeign(t *testing.T) {
+	res := Mark("## Acceptance criteria\n- AC-999999999: a\n", nil, 3)
+	if want := "## Acceptance criteria\n- AC-3: a\n"; res.Body != want || res.Next != 4 {
+		t.Fatalf("body %q next %d, want %q next 4", res.Body, res.Next, want)
+	}
+	res = Mark("## Acceptance criteria\n- AC-1003: a\n", nil, 3)
+	if want := "## Acceptance criteria\n- AC-1003: a\n"; res.Body != want || res.Next != 1004 {
+		t.Fatalf("within FarAbove: body %q next %d", res.Body, res.Next)
+	}
+	res = Mark("## Acceptance criteria\n- AC-1004: a\n", nil, 3)
+	if want := "## Acceptance criteria\n- AC-3: a\n"; res.Body != want {
+		t.Fatalf("just past FarAbove: body %q", res.Body)
 	}
 }

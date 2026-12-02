@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stazelabs/vaquero/internal/core"
+	"github.com/stazelabs/vaquero/internal/db/gen"
 	"github.com/stazelabs/vaquero/internal/gitread"
 	"github.com/stazelabs/vaquero/internal/gitread/gittest"
 )
@@ -133,5 +134,37 @@ func TestFetchMinutesBounds(t *testing.T) {
 		if got := invalidMsg(update(c, f.Owner.ID, f.Project.ID, core.ProjectPatch{FetchMinutes: &n})); got != "Fetch every 5 to 1440 minutes, or 0 for never." {
 			t.Errorf("%d: %q", n, got)
 		}
+	}
+}
+
+// Main can't be set to a branch an unmerged run is on, in any case
+// (VAQ-330); a merged run's branch is free.
+func TestMainBranchNotARunBranch(t *testing.T) {
+	c, f, r := repoFixture(t)
+	r.Branch("run-w")
+	r.Branch("run-m")
+	if _, err := c.UpdateProject(bg, f.Owner.ID, f.Project.ID, core.ProjectPatch{RepoPath: &r.Dir, MainBranch: new("main")}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.CreateRun(bg, f.Owner.ID, f.Project.ID, core.RunInput{Name: "run-w"}); err != nil {
+		t.Fatal(err)
+	}
+	m, err := c.CreateRun(bg, f.Owner.ID, f.Project.ID, core.RunInput{Name: "run-m"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := gen.New(c.DB).SetRunMerged(bg, gen.SetRunMergedParams{MergedHead: "abc", ID: m.ID}); err != nil {
+		t.Fatal(err)
+	}
+	before := lastEventSeq(t, c)
+	for _, main := range []string{"run-w", "RUN-W"} {
+		_, err := c.UpdateProject(bg, f.Owner.ID, f.Project.ID, core.ProjectPatch{MainBranch: &main})
+		fieldErr(t, err, "main_branch", "run-w is on branch run-w; main needs a branch no unmerged run uses.")
+	}
+	if lastEventSeq(t, c) != before {
+		t.Fatal("a refused change wrote")
+	}
+	if _, err := c.UpdateProject(bg, f.Owner.ID, f.Project.ID, core.ProjectPatch{MainBranch: new("run-m")}); err != nil {
+		t.Fatalf("a merged run's branch: %v", err)
 	}
 }

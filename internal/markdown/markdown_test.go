@@ -175,7 +175,7 @@ func TestRenderDocAtRevision(t *testing.T) {
 // doc-, duplicates suffixed -1, -2.
 func TestRenderDocHeadingsMatchesRefAnchors(t *testing.T) {
 	src := "# Title\n\n## Setup\n\n## Setup\n\n### Setup\n\n## What's *new*? (v2)\n\n## ???\n"
-	html, hs := markdown.RenderDocHeadings(src)
+	html, hs, _ := markdown.RenderDocHeadings(src)
 	want := []markdown.Heading{
 		{1, "Title", "title"}, {2, "Setup", "setup"}, {2, "Setup", "setup-1"}, {3, "Setup", "setup-2"},
 		{2, "What's new? (v2)", "what-s-new-v2"}, {2, "???", "heading"},

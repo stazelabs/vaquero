@@ -61,8 +61,11 @@ func FileView(d Deps) http.HandlerFunc {
 		if file.Text != nil {
 			if file.Markdown {
 				var heads []markdown.Heading
-				v.Body, heads = markdown.RenderDocHeadings(*file.Text, markdown.AtRevision(at))
-				if at == "" {
+				var ok bool
+				v.Body, heads, ok = markdown.RenderDocHeadings(*file.Text, markdown.AtRevision(at))
+				// A file the parser failed on shows as written, with no
+				// Tickets panel (VAQ-336).
+				if at == "" && ok {
 					var err error
 					if v.Spec, err = specPanel(r.Context(), d, p, name, heads); err != nil {
 						serverError(w, r, d, err)

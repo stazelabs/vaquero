@@ -98,6 +98,7 @@ func FuzzLinks(f *testing.F) {
 		"| VAQ-1 | `x/y` |\n|---|---|\n| a | b |",
 		"_VAQ-12_x VAQ-12_x **VAQ-1**-2 VAQ-1\u0000",
 		"router.go:42. ./docs/a.md#intro, (VAQ-1)",
+		"> \t`", // panicked goldmark v1.8.2 (VAQ-333)
 	} {
 		f.Add(s, uint8(0), true)
 		f.Add(s, uint8(0x55), false)

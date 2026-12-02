@@ -2184,6 +2184,22 @@ document.addEventListener("change", function (ev) {
 
   document.addEventListener("DOMContentLoaded", function () { mountIn(document); });
   document.addEventListener("htmx:load", function (ev) { mountIn(ev.target); });
+  // A live part the busy repository left unchecked (data-vq-retry, VAQ-334)
+  // asks once more 3 s later, as a vq:change, so a form open in it holds the
+  // refresh like any other.
+  function retryLater(root) {
+    var els = root.matches && root.matches("[data-vq-retry]") ? [root] : [];
+    if (root.querySelectorAll) {
+      els = els.concat(Array.prototype.slice.call(root.querySelectorAll("[data-vq-retry]")));
+    }
+    els.forEach(function (el) {
+      setTimeout(function () {
+        if (el.isConnected) { window.htmx.trigger(el, "vq:change"); }
+      }, 3000);
+    });
+  }
+  document.addEventListener("DOMContentLoaded", function () { retryLater(document); });
+  document.addEventListener("htmx:load", function (ev) { retryLater(ev.target); });
   document.addEventListener("htmx:beforeCleanupElement", function (ev) {
     if (ev.target.matches && ev.target.matches("textarea[data-editor]")) {
       unmount(ev.target);

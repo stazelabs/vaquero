@@ -388,7 +388,7 @@ func runTicketRows(ctx context.Context, d Deps, p gen.Project, run gen.Run, view
 // runCriteria are the lines for the run's tickets with criteria open
 // (VAQ-331), as a merge approval's card shows them, in the run's order:
 // one read for all its tickets.
-func runCriteria(ctx context.Context, d Deps, view runs.View) ([]string, error) {
+func runCriteria(ctx context.Context, d Deps, view runs.View) ([]templates.CriteriaLine, error) {
 	ids := make([]string, 0, len(view.Tickets))
 	for _, t := range view.Tickets {
 		ids = append(ids, t.ID)
@@ -397,10 +397,10 @@ func runCriteria(ctx context.Context, d Deps, view runs.View) ([]string, error) 
 	if err != nil {
 		return nil, err
 	}
-	var out []string
+	var out []templates.CriteriaLine
 	for _, t := range view.Tickets {
 		if c := counts[t.ID]; c != nil && c.Done < c.Total {
-			out = append(out, t.Key+": "+openCriteriaWarning(c.Total-c.Done, c.Total))
+			out = append(out, templates.CriteriaLine{Key: t.Key, Text: openCriteriaWarning(c.Total-c.Done, c.Total)})
 		}
 	}
 	return out, nil
@@ -447,6 +447,9 @@ func runApprovals(ctx context.Context, d Deps, p gen.Project, run gen.Run, lk *l
 		return nil, lines, nil
 	}
 	cs, err := decisionCardsWith(ctx, d, cards, "/p/"+p.Key+"/runs/"+run.Name, lk)
+	for i := range cs {
+		cs[i].Criteria = nil // the run page lists them above its cards (VAQ-335)
+	}
 	return cs, lines, err
 }
 

@@ -113,8 +113,9 @@ func Parse(body string) []Item {
 }
 
 func scan(body string) (out []raw, ok bool) {
-	// goldmark panics on a few inputs (a tab after a blockquote marker before a
-	// fence, found by FuzzMark); such a body can't be read: ok is false.
+	// A parser bug on some input (goldmark v1.8.2 panicked on a tab after a
+	// blockquote marker before a fence, VAQ-333) leaves the body unread: ok
+	// is false.
 	defer func() {
 		if recover() != nil {
 			out, ok = nil, false
@@ -219,11 +220,16 @@ type edit struct {
 	with     string
 }
 
+// FarAbove is how far above a ticket's next number a new marker may be and
+// keep its number; past it the marker is foreign.
+const FarAbove = 1000
+
 // Mark numbers the criteria in body that have no marker and returns the
 // marked body. prior are the ticket's criteria before this save; next is its
 // next number, which must be below the marker ceiling (1<<40). A marker that
 // is not in prior and is below next is foreign (its number was removed or
-// never given): it is treated as unmarked, so it may take back a vanished
+// never given), and so is one more than FarAbove above next (typed by hand,
+// it would push next toward the ceiling, VAQ-339): it is treated as unmarked, so it may take back a vanished
 // prior's number by text, else gets a fresh one. Only a plain item's first
 // line is its Text: lazy continuation lines of a line-form item are not part
 // of it.
@@ -241,14 +247,14 @@ func Mark(body string, prior []Prior, next int64) Result {
 	}
 	// A marker the ticket never had, below next, names a number that was used
 	// and removed or never given: it is foreign and renumbered. Markers at or
-	// above next (an import, a fresh body) stay.
+	// above next (an import, a fresh body) stay, unless far above it.
 	priorNums := map[int64]bool{}
 	for _, p := range prior {
 		priorNums[p.Number] = true
 	}
 	given := next
 	foreign := func(r raw) bool {
-		return r.hasMarker && r.Number > 0 && !priorNums[r.Number] && r.Number < given
+		return r.hasMarker && r.Number > 0 && !priorNums[r.Number] && (r.Number < given || r.Number-given > FarAbove)
 	}
 	// Numbers already in the body stay clear of new ones.
 	present := map[int64]bool{}

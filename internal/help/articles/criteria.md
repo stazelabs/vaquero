@@ -34,11 +34,11 @@ You, or the agent that marked it, can reopen a criterion. When a met or waived c
 - A **review**, by a decision's id in the ticket's project. It is checked when the decision was answered Approve.
 - A **note**, any text. A note is always checked.
 
-Checks are worked out when you read the criteria, so a test or commit merged later reads as checked with no new save. Evidence that isn't checked yet ("Not on main yet.", "No repository set.") still counts toward met.
+Checks are worked out when you read the criteria, so a test or commit merged later reads as checked with no new save. Evidence that isn't checked yet ("Not on main yet.", "No repository set.") still counts toward met. So does a review whose decision stayed in the old project when the ticket moved: it reads "Its decision is in another project."
 
 ## Moving with open criteria
 
-Moving a ticket to an in-review or done status while some of its criteria are open goes through, with a warning: "2 of 5 acceptance criteria aren't met." The board card shows how many are met or waived, such as 3/5. On a [run](/help/runs), the merge approval card and the run page add one line for each ticket with open criteria, such as "VAQ-12: 2 of 5 acceptance criteria aren't met." They never block the merge.
+Moving a ticket to an in-review or done status while some of its criteria are open goes through, with a warning: "2 of 5 acceptance criteria aren't met." The board card shows how many are met or waived, such as 3/5, and the ticket page's count says "3 of 5 met or waived" once any is waived. On a [run](/help/runs), the merge approval card and the run page add one line for each ticket with open criteria, such as "VAQ-12: 2 of 5 acceptance criteria aren't met." They never block the merge.
 
 A Markdown spec's file page lists the tickets that reference each heading, with their criteria counts. See [repositories](/help/repositories).
 

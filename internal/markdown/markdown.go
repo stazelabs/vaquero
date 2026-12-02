@@ -34,7 +34,9 @@
 package markdown
 
 import (
+	"bufio"
 	"bytes"
+	stdhtml "html"
 	"html/template"
 	"net/url"
 	"path"
@@ -48,6 +50,7 @@ import (
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/renderer"
+	"github.com/yuin/goldmark/renderer/html"
 	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
 )
@@ -95,11 +98,23 @@ var (
 	}()
 )
 
+// asWritten is src shown as written: escaped, in one preformatted block.
+// It is what a page shows when the parser fails on a text (VAQ-333), so a
+// page always renders.
+func asWritten(src string) template.HTML {
+	return template.HTML("<pre>" + template.HTMLEscapeString(src) + "</pre>") //nolint:gosec // escaped
+}
+
 // Render turns src into safe HTML. Blank input renders as "".
-func Render(src string) template.HTML {
+func Render(src string) (out template.HTML) {
 	if strings.TrimSpace(src) == "" {
 		return ""
 	}
+	defer func() {
+		if recover() != nil {
+			out = asWritten(src)
+		}
+	}()
 	var b bytes.Buffer
 	if err := md.Convert([]byte(src), &b); err != nil {
 		return template.HTML(template.HTMLEscapeString(src))
@@ -122,7 +137,7 @@ func AtRevision(rev string) DocOption { return func(o *docOptions) { o.at = rev 
 // RenderDoc turns a repository document into safe HTML with heading ids
 // (doc-acceptance-criteria). Blank input renders as "".
 func RenderDoc(src string, opts ...DocOption) template.HTML {
-	h, _ := RenderDocHeadings(src, opts...)
+	h, _, _ := RenderDocHeadings(src, opts...)
 	return h
 }
 
@@ -133,11 +148,18 @@ type Heading struct {
 	Text, Anchor string
 }
 
-// RenderDocHeadings is RenderDoc and the document's headings in order.
-func RenderDocHeadings(src string, opts ...DocOption) (template.HTML, []Heading) {
+// RenderDocHeadings is RenderDoc and the document's headings in order. ok
+// is false when the parser failed on src: it is shown as written, with no
+// headings, and a page shows nothing that hangs on them (VAQ-336).
+func RenderDocHeadings(src string, opts ...DocOption) (out template.HTML, heads []Heading, ok bool) {
 	if strings.TrimSpace(src) == "" {
-		return "", nil
+		return "", nil, true
 	}
+	defer func() {
+		if recover() != nil {
+			out, heads, ok = asWritten(src), nil, false
+		}
+	}()
 	var o docOptions
 	for _, f := range opts {
 		f(&o)
@@ -146,7 +168,6 @@ func RenderDocHeadings(src string, opts ...DocOption) (template.HTML, []Heading)
 	ctx := parser.NewContext(parser.WithIDs(&docIDs{seen: map[string]bool{}}))
 	source := []byte(src)
 	doc := docMD.Parser().Parse(text.NewReader(source), parser.WithContext(ctx))
-	var heads []Heading
 	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if h, ok := n.(*ast.Heading); ok && entering {
 			id, _ := h.AttributeString("id")
@@ -170,24 +191,55 @@ func RenderDocHeadings(src string, opts ...DocOption) (template.HTML, []Heading)
 		})
 	}
 	if err := docMD.Renderer().Render(&b, source, doc); err != nil {
-		return template.HTML(template.HTMLEscapeString(src)), nil
+		return asWritten(src), nil, false
 	}
-	return template.HTML(docPolicy.SanitizeBytes(b.Bytes())), heads //nolint:gosec // sanitized above
+	return template.HTML(docPolicy.SanitizeBytes(b.Bytes())), heads, true //nolint:gosec // sanitized above
 }
 
 // headingText is a heading's plain text, markup dropped.
+// headingText is a heading's text as the page shows it (VAQ-336):
+// backslash escapes and entity references resolved, except inside code,
+// and raw HTML as written (rawAsText shows it as text).
 func headingText(h *ast.Heading, src []byte) string {
 	var b strings.Builder
 	_ = ast.Walk(h, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
-		if t, ok := n.(*ast.Text); ok && entering {
-			b.Write(t.Segment.Value(src))
-			if t.SoftLineBreak() {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		switch n := n.(type) {
+		case *ast.Text:
+			v := n.Segment.Value(src)
+			if _, code := n.Parent().(*ast.CodeSpan); !code {
+				v = asRendered(v)
+			}
+			b.Write(v)
+			if n.SoftLineBreak() {
 				b.WriteByte(' ')
 			}
+		case *ast.String:
+			b.Write(n.Value)
+		case *ast.RawHTML:
+			for i := range n.Segments.Len() {
+				seg := n.Segments.At(i)
+				b.Write(seg.Value(src))
+			}
+			return ast.WalkSkipChildren, nil
 		}
 		return ast.WalkContinue, nil
 	})
 	return strings.TrimSpace(b.String())
+}
+
+// asRendered is a text segment as goldmark's renderer writes it, as plain
+// text: backslash escapes and entity references resolved in one pass, so
+// an escaped "\&amp;" stays "&amp;" (html.DefaultWriter escapes what it
+// writes; html.UnescapeString undoes only that).
+func asRendered(seg []byte) []byte {
+	var buf bytes.Buffer
+	w := bufio.NewWriter(&buf)
+	html.DefaultWriter.Write(w, seg)
+	_ = w.Flush()
+	return []byte(stdhtml.UnescapeString(buf.String()))
 }
 
 // atRevision is dest with at=rev added to its query when dest is a

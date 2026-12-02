@@ -11,7 +11,14 @@ import (
 // arguments turned into ?.
 func auditSQL(t *testing.T, name string) string {
 	t.Helper()
-	raw, err := os.ReadFile("queries/audits.sql")
+	return namedSQL(t, "audits.sql", name)
+}
+
+// namedSQL is a named query's text from queries/{file}, with sqlc's
+// arguments turned into ?.
+func namedSQL(t *testing.T, file, name string) string {
+	t.Helper()
+	raw, err := os.ReadFile("queries/" + file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,5 +63,17 @@ func TestAuditsReadIsIndexed(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// VAQ-336: a file view's Tickets panel reaches the references to one path
+// through the project's tickets and ticket_refs' (ticket_id, target)
+// unique index; it never scans ticket_refs, so no index on target is
+// needed.
+func TestRefsToFileIsIndexed(t *testing.T) {
+	w := newWorld(t)
+	plan := explain(t, w, namedSQL(t, "refs.sql", "ListRefsToFile"), "p", "docs/spec.md")
+	if !strings.Contains(plan, "SEARCH r USING") || strings.Contains(plan, "SCAN r") || strings.Contains(plan, "SCAN ticket_refs") {
+		t.Errorf("plan scans ticket_refs:\n%s", plan)
 	}
 }

@@ -202,14 +202,15 @@ func criteriaShort(c *board.CriteriaCount) string {
 	return strconv.FormatInt(c.Done, 10) + "/" + strconv.FormatInt(c.Total, 10)
 }
 
-// criteriaMetLabel is a card's criteria count in words: "3 of 5
-// acceptance criteria met", "0 of 1 acceptance criterion met".
+// criteriaMetLabel is a card's criteria count in words, counting waived
+// ones as the "3/5" does: "3 of 5 acceptance criteria met or waived", "0
+// of 1 acceptance criterion met or waived" (VAQ-338).
 func criteriaMetLabel(c *board.CriteriaCount) string {
 	noun := "acceptance criteria"
 	if c.Total == 1 {
 		noun = "acceptance criterion"
 	}
-	return strconv.FormatInt(c.Done, 10) + " of " + strconv.FormatInt(c.Total, 10) + " " + noun + " met"
+	return strconv.FormatInt(c.Done, 10) + " of " + strconv.FormatInt(c.Total, 10) + " " + noun + " met or waived"
 }
 
 // priorityMarkClass is a row's priority slot: always as wide as a glyph,
