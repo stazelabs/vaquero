@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"encoding/json"
+	"maps"
 	"strings"
 	"testing"
 
@@ -164,5 +165,36 @@ func TestStepForPlainQuestion(t *testing.T) {
 	q := gen.Decision{Kind: core.DecisionQuestion}
 	if !core.StepFor(q, true, "", []core.StepTicket{{ID: "t", Category: "backlog"}}).Applies {
 		t.Fatal("a plain question lost its step")
+	}
+}
+
+// VAQ-345: an assumption stays listed until a person confirms or changes
+// it, so the agent that asked it can't withdraw it; the owner can.
+func TestAssumptionWithdrawnOnlyByTheOwner(t *testing.T) {
+	c, d, f := newFixture(t)
+	a := builder(t, c, f)
+	q, err := c.AskDecision(bg, a.ID, assumption(f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := snapshot(t, d)
+	if got := invalidMsg(c.WithdrawDecision(bg, a.ID, q.ID)); got != "An assumption stays until the owner confirms or changes it." {
+		t.Fatalf("agent withdraw: %q", got)
+	}
+	if !maps.Equal(snapshot(t, d), before) {
+		t.Fatal("a refused withdraw wrote")
+	}
+	if err := c.WithdrawDecision(bg, f.Owner.ID, q.ID); err != nil {
+		t.Fatal(err)
+	}
+	// An ordinary question is still withdrawn by who asked it.
+	in := assumption(f)
+	in.Basis, in.Source, in.Options = "", "", []core.Option{{Label: "Yes"}, {Label: "No"}}
+	plain, err := c.AskDecision(bg, a.ID, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.WithdrawDecision(bg, a.ID, plain.ID); err != nil {
+		t.Fatal(err)
 	}
 }

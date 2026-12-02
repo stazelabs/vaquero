@@ -936,8 +936,10 @@ func planRevision(ctx context.Context, q *gen.Queries, ticketID string) (int64, 
 }
 
 // WithdrawDecision withdraws an open question or approval: by must be who
-// asked it, or the owner. A ruling is answered when made, so it is
-// overruled rather than withdrawn. One decision.withdrawn event.
+// asked it, or the owner. An open assumption only the owner withdraws: it
+// stays listed until a person confirms or changes it (VAQ-345). A ruling is
+// answered when made, so it is overruled rather than withdrawn. One
+// decision.withdrawn event.
 func (c *Core) WithdrawDecision(ctx context.Context, by, decisionID string) error {
 	return c.tx(ctx, func(q *gen.Queries) error {
 		d, err := q.GetDecision(ctx, decisionID)
@@ -947,12 +949,16 @@ func (c *Core) WithdrawDecision(ctx context.Context, by, decisionID string) erro
 		if d.State != "open" {
 			return invalid("decision", "Only an open decision can be withdrawn.")
 		}
-		if by != d.AskedBy {
+		if by != d.AskedBy || d.Basis == BasisAssumed {
 			who, err := q.GetActor(ctx, by)
 			if err != nil {
 				return notFound(err, "get actor")
 			}
-			if !IsOwner(who) {
+			switch {
+			case IsOwner(who):
+			case d.Basis == BasisAssumed:
+				return invalid("decision", "An assumption stays until the owner confirms or changes it.")
+			default:
 				return invalid("decision", "Only who asked, or the owner, can withdraw a decision.")
 			}
 		}
