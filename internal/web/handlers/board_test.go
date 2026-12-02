@@ -144,7 +144,7 @@ func TestListViewShowsEverything(t *testing.T) {
 	e.Deps.Core.Now = now
 	c := e.Client()
 	boardPage := c.Get("/p/VAQ/board").Body
-	contains(t, boardPage, "1 older", `href="/p/VAQ/list"`)
+	contains(t, boardPage, "See older in the list", `href="/p/VAQ/list#status-`+statusID(t, e, "Done")+`"`)
 	lacks(t, boardPage, "long done")
 	list := c.Get("/p/VAQ/list").Body
 	contains(t, list, "in backlog", "cancelled one", "long done", `href="/p/VAQ"`)
@@ -153,8 +153,9 @@ func TestListViewShowsEverything(t *testing.T) {
 	contains(t, c.Get("/p/VAQ/list?tag=nothing").Body, "No tag nothing in this project.")
 }
 
-// "N older" leads to the list's done tickets, and the list has a chip per
-// status category (VAQ-39).
+// "See older in the list" leads to the list's done section, keeping the
+// board's filter (VAQ-367), and the list has a chip per status category
+// (VAQ-39).
 func TestOlderLinksToDoneList(t *testing.T) {
 	e := webtest.New(t)
 	p := project(t, e)
@@ -164,7 +165,7 @@ func TestOlderLinksToDoneList(t *testing.T) {
 	ticket(t, e, p, core.TicketInput{Title: "long done", StatusID: statusID(t, e, "Done"), Tags: []string{"ui"}})
 	e.Deps.Core.Now = now
 	c := e.Client()
-	contains(t, c.Get("/p/VAQ/board?tag=ui").Body, "1 older", `href="/p/VAQ/list?category=done&amp;tag=ui"`)
+	contains(t, c.Get("/p/VAQ/board?tag=ui").Body, "See older in the list", `href="/p/VAQ/list?tag=ui#status-`+statusID(t, e, "Done")+`"`)
 	list := c.Get("/p/VAQ/list?category=done").Body
 	contains(t, list, "long done", `href="/p/VAQ/list"`, "Clear filters")
 	lacks(t, list, "in backlog")

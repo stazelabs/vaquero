@@ -1472,6 +1472,16 @@ document.addEventListener("change", function (ev) {
       // Storage refused (a private window): the groups just aren't remembered.
     }
   }
+  // A board column's link names its status's group in the address
+  // (#status-ID, VAQ-367): that group opens, and stays open across live
+  // refreshes until its header is clicked, whatever this browser remembers,
+  // and what it remembers is left as it was.
+  var named = "";
+  try {
+    named = decodeURIComponent(window.location.hash.slice(1));
+  } catch (e) {
+    named = "";
+  }
   function apply() {
     var el = list();
     if (!el) {
@@ -1480,7 +1490,9 @@ document.addEventListener("change", function (ev) {
     var state = load(el);
     el.querySelectorAll("details[data-list-group]").forEach(function (d) {
       var id = d.dataset.listGroup;
-      if (!d.hasAttribute("data-force-open") && Object.prototype.hasOwnProperty.call(state, id)) {
+      if (named && d.id === named) {
+        d.open = true;
+      } else if (!d.hasAttribute("data-force-open") && Object.prototype.hasOwnProperty.call(state, id)) {
         d.open = !!state[id];
       }
     });
@@ -1492,6 +1504,9 @@ document.addEventListener("change", function (ev) {
       return;
     }
     var d = s.parentElement;
+    if (named && d.id === named) {
+      named = ""; // the person takes it from here
+    }
     var state = load(el);
     state[d.dataset.listGroup] = !d.open; // the click is about to toggle it
     save(el, state);
@@ -1515,6 +1530,12 @@ document.addEventListener("change", function (ev) {
   // Applied straight after the swap, before the new groups' toggle events.
   document.body.addEventListener("htmx:afterSwap", apply);
   apply();
+  if (named) {
+    var target = document.getElementById(named);
+    if (target && target.matches("details[data-list-group]")) {
+      target.scrollIntoView({ block: "start" });
+    }
+  }
 })();
 
 // Rails below md: an open rail's cards overlay the columns (see the rail

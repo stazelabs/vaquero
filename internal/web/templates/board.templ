@@ -160,7 +160,7 @@ templ rail(b board.Board, c board.Column) {
 				<span class={ categoryTint(c.Status.Category) }>
 					@Icon(CategoryIcon(c.Status.Category))
 				</span>
-				{ c.Status.Name } · { itoa(int64(len(c.Cards))) }
+				{ c.Status.Name } · { itoa(int64(c.Total)) }
 			</span>
 		</summary>
 		<div data-rail-panel={ c.Status.ID } class={ railPanelClass(c.Status.Category) }>
@@ -169,13 +169,14 @@ templ rail(b board.Board, c board.Column) {
 					<span class={ categoryTint(c.Status.Category) }>
 						@Icon(CategoryIcon(c.Status.Category))
 					</span>
-					{ c.Status.Name } · { itoa(int64(len(c.Cards))) }
+					{ c.Status.Name } · { itoa(int64(c.Total)) }
 				</span>
 				<button type="button" data-rail-close aria-label={ "Close " + c.Status.Name } class="rounded-md p-1 text-muted hover:bg-paper hover:text-accent">
 					@Icon("close")
 				</button>
 			</div>
 			@cards(b, c)
+			@columnMore(b, c)
 		</div>
 	</details>
 }
@@ -189,19 +190,34 @@ templ column(b board.Board, c board.Column) {
 				</span>
 				{ c.Status.Name }
 			</span>
-			<span>
+			<span data-column-count>
 				if c.Status.Category == "done" {
-					this week
+					{ itoa(int64(c.Total)) } this week
 				} else {
-					{ itoa(int64(len(c.Cards))) }
+					{ itoa(int64(c.Total)) }
 				}
 			</span>
 		</h2>
 		@cards(b, c)
-		if c.Older > 0 {
-			<a href={ templ.SafeURL(olderHref(b, c)) } class="mt-1 block text-center text-xs text-muted hover:text-accent">{ itoa(int64(c.Older)) } older</a>
-		}
+		@columnMore(b, c)
 	</section>
+}
+
+// columnMore is the link under a column or an opened rail to its section of
+// the list (VAQ-367): "20 of 34 · See all in the list" when the column is
+// capped, else, for a done column with older cards, "See older in the
+// list".
+templ columnMore(b board.Board, c board.Column) {
+	if c.Capped() {
+		<p data-column-more class="mt-1 px-1 text-center text-xs text-muted">
+			{ itoa(int64(len(c.Cards))) } of { itoa(int64(c.Total)) } ·
+			<a href={ templ.SafeURL(listSectionHref(b, c)) } class="hover:text-accent">See all in the list</a>
+		</p>
+	} else if c.Older > 0 {
+		<p data-column-more class="mt-1 px-1 text-center text-xs text-muted">
+			<a href={ templ.SafeURL(listSectionHref(b, c)) } class="hover:text-accent">See older in the list</a>
+		</p>
+	}
 }
 
 templ cards(b board.Board, c board.Column) {
@@ -529,6 +545,9 @@ templ listSection(v ListView) {
 			for _, g := range v.Groups {
 				if len(g.Group.Cards) > 0 {
 					<details
+						if a := listGroupAnchor(v, g); a != "" {
+							id={ a }
+						}
 						data-list-group={ g.Group.ID }
 						data-paged?={ g.Paged }
 						data-force-open?={ g.Forced }
