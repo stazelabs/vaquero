@@ -95,3 +95,32 @@ func TestAPIHeartbeatExtends(t *testing.T) {
 		t.Fatalf("unknown field: %d", r.Status)
 	}
 }
+
+// VAQ-340: a ready ticket with criteria carries their count, as list
+// summaries do; one without has none.
+func TestAPIReadyCarriesCriteria(t *testing.T) {
+	e, tok := agentEnv(t) // VAQ-1, no criteria
+	p, _ := e.Deps.R.GetProjectByKey(bg, "VAQ")
+	tk, err := e.Deps.Core.CreateTicket(bg, e.Deps.Actor.ID, p.ID, core.TicketInput{Title: "Export", Body: twoCriteria})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Deps.Core.SetCriterion(bg, e.Deps.Actor.ID, tk.ID, 1, core.CriterionMet, nil, "By hand."); err != nil {
+		t.Fatal(err)
+	}
+	var got []struct {
+		Key      string
+		Criteria *struct{ Done, Total int64 }
+	}
+	decode(t, e.Client().API("GET", "/api/v1/ready?project=VAQ", tok, nil).Body, &got)
+	byKey := map[string]*struct{ Done, Total int64 }{}
+	for _, s := range got {
+		byKey[s.Key] = s.Criteria
+	}
+	if c, ok := byKey["VAQ-2"]; !ok || c == nil || c.Done != 1 || c.Total != 2 {
+		t.Fatalf("VAQ-2: %+v (%v)", c, ok)
+	}
+	if c, ok := byKey["VAQ-1"]; !ok || c != nil {
+		t.Fatalf("VAQ-1: %+v (%v)", c, ok)
+	}
+}

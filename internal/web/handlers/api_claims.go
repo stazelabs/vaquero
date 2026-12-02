@@ -34,7 +34,8 @@ func priorityRank(p int64) int64 {
 // active project when nil), urgent to low then no priority, each in board
 // order, at most limit. It is the board's ready rule, read from the board;
 // in a project with the agent workflow on, the board's ready cards also
-// passed readiness.Check (board.Card.Readiness), so each carries it.
+// passed readiness.Check (board.Card.Readiness), so each carries it, and
+// its criteria count when it has criteria.
 func ReadyTickets(r *http.Request, d Deps, project *gen.Project, limit int64) ([]api.TicketSummary, error) {
 	var projects []gen.Project
 	if project != nil {
@@ -63,7 +64,11 @@ func ReadyTickets(r *http.Request, d Deps, project *gen.Project, limit int64) ([
 		for _, c := range cols {
 			for _, k := range c.Cards {
 				if k.Ready {
-					items = append(items, item{summary(k, c.Status), len(items)})
+					sum := summary(k, c.Status)
+					if k.Criteria != nil { // LoadList read it (VAQ-340)
+						sum.Criteria = &api.CriteriaCount{Done: k.Criteria.Done, Total: k.Criteria.Total}
+					}
+					items = append(items, item{sum, len(items)})
 				}
 			}
 		}
