@@ -1,5 +1,7 @@
 # Direction reset (2026-11-26)
 
+Superseded on 2026-12-02 by `2026-12-01-vaquero-design-revised.md` (VAQ-341). Kept as a record.
+
 A whole-product review after v0.1.7, with nothing sacred, and the direction the owner chose from it. This document is the authority for the VAQ queue's shape from here on. Where it disagrees with an earlier spec or plan, this wins; earlier plans not yet built are inputs, re-cut when their run comes up.
 
 ## Intent

@@ -1,5 +1,7 @@
 # Vaquero design
 
+Superseded on 2026-12-02 by `2026-12-01-vaquero-design-revised.md` (VAQ-341). Kept as a record.
+
 Date: 2026-11-18. Status: awaiting approval.
 
 ## Intent
