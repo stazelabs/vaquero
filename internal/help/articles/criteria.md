@@ -34,7 +34,7 @@ You, or the agent that marked it, can reopen a criterion. When a met or waived c
 - A **review**, by a decision's id in the ticket's project. It is checked when the decision was answered Approve.
 - A **note**, any text. A note is always checked.
 
-Checks are worked out when you read the criteria, so a test or commit merged later reads as checked with no new save. Evidence that isn't checked yet ("Not on main yet.", "No repository set.") still counts toward met.
+Checks are worked out when you read the criteria, so a test or commit merged later reads as checked with no new save. Evidence that isn't checked yet ("Not on main yet.", "No repository set.") still counts toward met. So does a review whose decision stayed in the old project when the ticket moved: it reads "Its decision is in another project."
 
 ## Moving with open criteria
 

@@ -21,6 +21,7 @@ const (
 	checkNotOnMain   = "Not on main yet."
 	checkNoRepo      = "No repository set."
 	checkNotApproved = "Not approved yet."
+	checkElsewhere   = "Its decision is in another project."
 	checkBusy        = "The repository is busy. Read the criteria again in a moment."
 	checkTooLarge    = "The file is too large to check."
 )
@@ -75,7 +76,9 @@ func needsGit(items []api.EvidenceItem) bool {
 
 // evidenceChecks fills each item's Checked and Check: a test when its file
 // on main has its name as a whole word (hasIdentifier, any language), a commit when it is
-// on main, a review when its decision was answered Approve, a note always.
+// on main, a review when its decision, in the ticket's project, was answered
+// Approve, a note always. A review whose decision stayed behind when the
+// ticket moved says so and still counts (VAQ-337): the review happened.
 // Tests and commits are unchecked "No repository set." without a repo path
 // and "Not on main yet." otherwise; their answers are kept in d.Criteria
 // while main's head and the RefStamp hold. The caller holds a git batch
@@ -98,14 +101,18 @@ func evidenceChecks(ctx context.Context, d Deps, p gen.Project, items []api.Evid
 		if err != nil {
 			return fmt.Errorf("review decisions: %w", err)
 		}
-		approved := map[string]bool{}
+		approved, elsewhere := map[string]bool{}, map[string]bool{}
 		for _, dc := range ds {
 			approved[dc.ID] = dc.ProjectID == p.ID && dc.State == "answered" && strings.EqualFold(dc.Answer, core.ApproveLabel)
+			elsewhere[dc.ID] = dc.ProjectID != p.ID
 		}
 		for i := range items {
 			if it := &items[i]; it.Kind == core.EvidenceReview {
 				it.Checked = approved[it.Target]
-				if !it.Checked {
+				switch {
+				case elsewhere[it.Target]:
+					it.Check = checkElsewhere
+				case !it.Checked:
 					it.Check = checkNotApproved
 				}
 			}
