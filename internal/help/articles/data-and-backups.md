@@ -131,7 +131,7 @@ The rules are the CSV's: the issues keep their numbers, the team becomes a proje
 What is carried:
 
 - Each issue's title, description, priority and labels (as tags), as from the CSV. An assigned issue's description ends with "Assigned in Linear to NAME.", since Vaquero has one person.
-- Its status: one the project has by that name, whatever its case; any other becomes a new status in the category of Linear's status type (Triage and Backlog in backlog, Unstarted in todo, Started in progress, Completed in done, Canceled and Duplicate in cancelled).
+- Its status: one the project has by that name, whatever its case, and Linear's `Canceled` is the project's cancelled status; any other becomes a new status in the category of Linear's status type (Triage and Backlog in backlog, Unstarted in todo, Started in progress, Completed in done, Canceled and Duplicate in cancelled).
 - Comments, in the order they were written, each opening with who wrote it in Linear and when.
 - Sub-issues, as sub-tickets.
 - Relations, as links: blocks, duplicates and related (as relates to).

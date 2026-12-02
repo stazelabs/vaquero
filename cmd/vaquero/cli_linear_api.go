@@ -241,11 +241,15 @@ func (c *cmd) importLinearAPI(ctx context.Context, fl linearFlags) int {
 			return notImported{fmt.Errorf("couldn't save a snapshot before the import: %w", err)}
 		}
 		res.Snapshot = snap.Name
+		stopped := func(err error) error {
+			msg := strings.TrimSuffix(linearStopped([]linearProject{*lp}, err).Error(), ".")
+			return errors.New(msg + ". The snapshot from before it is " + snap.Name + ".")
+		}
 		if err := c.fillLinear(ctx, lp); err != nil {
-			return linearStopped([]linearProject{*lp}, err)
+			return stopped(err)
 		}
 		if err := c.fillLinearExtras(ctx, lp, plan, &res); err != nil {
-			return linearStopped([]linearProject{*lp}, err)
+			return stopped(err)
 		}
 		names, _ := linearStatuses(lp.statuses, plan.issues)
 		res.ByStatus = linearByStatus(append(lp.statuses, lp.NewStatuses...), names, plan.issues)
@@ -495,7 +499,7 @@ func (l *linearClient) query(ctx context.Context, q string, vars map[string]any,
 		return message(fmt.Sprintf("Linear refused the request: %s", l.clean(ans.Errors[0].Message)))
 	case resp.StatusCode != http.StatusOK:
 		return message(fmt.Sprintf("Linear answered HTTP %d", resp.StatusCode))
-	case jsonErr != nil || len(ans.Data) == 0:
+	case jsonErr != nil || len(ans.Data) == 0 || string(ans.Data) == "null":
 		return message("Linear's answer isn't one the import can read")
 	}
 	if err := json.Unmarshal(ans.Data, out); err != nil {
@@ -590,22 +594,26 @@ func lnMoreQuery(conn, fields string) string {
 }
 
 // next is the cursor for the page after p, or an error when Linear says
-// there is one and gives none.
-func (p lnPageInfo) next() (string, error) {
+// there is one and gives none, or gives the cursor it gave before.
+func (p lnPageInfo) next(prev string) (string, error) {
 	if p.EndCursor == nil || *p.EndCursor == "" {
 		return "", message("Linear said there was another page and gave no cursor for it")
+	}
+	if *p.EndCursor == prev {
+		return "", message("Linear gave the same page cursor twice")
 	}
 	return *p.EndCursor, nil
 }
 
 // lnMore reads the rest of an issue's connection into c.
 func lnMore[T any](ctx context.Context, l *linearClient, id, conn, fields string, c *lnConn[T]) error {
+	after := ""
 	for range linearMaxPages {
 		if !c.PageInfo.HasNextPage {
 			return nil
 		}
-		after, err := c.PageInfo.next()
-		if err != nil {
+		var err error
+		if after, err = c.PageInfo.next(after); err != nil {
 			return err
 		}
 		var out struct {
@@ -614,7 +622,10 @@ func lnMore[T any](ctx context.Context, l *linearClient, id, conn, fields string
 		if err := l.query(ctx, lnMoreQuery(conn, fields), map[string]any{"id": id, "after": after}, &out); err != nil {
 			return err
 		}
-		page := out.Issue[conn]
+		page, ok := out.Issue[conn]
+		if !ok {
+			return message("Linear's answer isn't one the import can read")
+		}
 		c.Nodes = append(c.Nodes, page.Nodes...)
 		c.PageInfo = page.PageInfo
 	}
@@ -647,19 +658,22 @@ func (l *linearClient) readTeam(ctx context.Context, key string) (linearPlan, er
 			vars["after"] = after
 		}
 		var out struct {
-			Team struct {
+			Team *struct {
 				Issues lnConn[lnIssue] `json:"issues"`
 			} `json:"team"`
 		}
 		if err := l.query(ctx, lnIssuesQuery, vars, &out); err != nil {
 			return linearPlan{}, err
 		}
+		if out.Team == nil {
+			return linearPlan{}, message("Linear's answer isn't one the import can read")
+		}
 		raw = append(raw, out.Team.Issues.Nodes...)
 		if !out.Team.Issues.PageInfo.HasNextPage {
 			break
 		}
 		var err error
-		if after, err = out.Team.Issues.PageInfo.next(); err != nil {
+		if after, err = out.Team.Issues.PageInfo.next(after); err != nil {
 			return linearPlan{}, err
 		}
 	}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/stazelabs/vaquero/internal/api"
 	appdb "github.com/stazelabs/vaquero/internal/db"
+	"github.com/stazelabs/vaquero/internal/web/webtest"
 )
 
 // fakeLinearKey is distinctive, so a test can look for it anywhere.
@@ -162,6 +164,7 @@ func (f *fakeLinear) data(q fakeRequest) any {
 // linearEnv is a CLI env with a fake Linear, the key in LINEAR_API_KEY,
 // and the server's log and every request it gets recorded.
 type linearEnv struct {
+	env     *webtest.Env
 	linear  *fakeLinear
 	log     *bytes.Buffer
 	logW    *lockedWriter // mcp.go's: the log is read under its lock
@@ -174,7 +177,7 @@ type linearEnv struct {
 func newLinearEnv(t *testing.T) *linearEnv {
 	t.Helper()
 	e := cliEnv(t)
-	le := &linearEnv{linear: startFakeLinear(t), log: &bytes.Buffer{}, backups: e.Deps.BackupDir}
+	le := &linearEnv{env: e, linear: startFakeLinear(t), log: &bytes.Buffer{}, backups: e.Deps.BackupDir}
 	le.logW = &lockedWriter{w: le.log}
 	e.Deps.Logger = slog.New(slog.NewTextHandler(le.logW, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	e.Rebuild()
@@ -542,4 +545,62 @@ func TestImportLinearAPIUsage(t *testing.T) {
 	if code, _, errOut := cli(t, "import", "linear", "--team", "ENG", "--agent", "bot"); code != 2 || !strings.Contains(errOut, "runs as the owner") {
 		t.Fatalf("%d %q", code, errOut)
 	}
+}
+
+// A misbehaving Linear stops the read, never silently short: a cursor
+// given twice, or a null team part way.
+func TestImportLinearAPIRefusesBadPages(t *testing.T) {
+	le := newLinearEnv(t)
+	for _, c := range []struct {
+		name, want string
+		team       any
+	}{
+		{"repeated cursor", "Linear gave the same page cursor twice", map[string]any{"issues": page("again", issue("i1", "ENG-1", "One", "Todo", "unstarted", nil))}},
+		{"null team", "Linear's answer isn't one the import can read", nil},
+	} {
+		le.linear.answer = func(w http.ResponseWriter, q fakeRequest) bool {
+			if !strings.Contains(q.Query, "team(id: $team)") {
+				return false
+			}
+			after, _ := q.Variables["after"].(string)
+			if c.team == nil && after == "" {
+				return false // the first page is real, the second null
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"team": c.team}})
+			return true
+		}
+		code, out, errOut := cli(t, "import", "linear", "--team", "ENG", "--dry-run")
+		if code != 1 || !strings.Contains(errOut, c.want) || !strings.Contains(errOut, "Nothing was imported.") {
+			t.Fatalf("%s: %d %q %q", c.name, code, out, errOut)
+		}
+	}
+}
+
+// An import stopped part way names the snapshot taken before it.
+func TestImportLinearAPIStoppedNamesSnapshot(t *testing.T) {
+	le := newLinearEnv(t)
+	e, ctx := le.env, context.Background()
+	linearBeforeTicket = func(key string, number int64) {
+		if number == 2 {
+			p, err := e.Deps.R.GetProjectByKey(ctx, "ENG")
+			if err == nil {
+				err = e.Deps.Core.SetProjectArchived(ctx, e.Deps.Actor.ID, p.ID, true)
+			}
+			if err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	t.Cleanup(func() { linearBeforeTicket = nil })
+	code, _, errOut := cli(t, "import", "linear", "--team", "ENG")
+	snaps := snapshots(t, le.backups)
+	if len(snaps) != 1 {
+		t.Fatalf("%d snapshots", len(snaps))
+	}
+	for _, want := range []string{"stopped at ENG-2", "So far it imported 1 ticket into ENG.", "The snapshot from before it is " + snaps[0].Name + "."} {
+		if code != 1 || !strings.Contains(errOut, want) {
+			t.Fatalf("%d %q: want %q", code, errOut, want)
+		}
+	}
+	le.noKey(t, errOut)
 }
