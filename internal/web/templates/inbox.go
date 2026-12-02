@@ -28,7 +28,7 @@ type DecisionCardView struct {
 	// Criteria are a merge approval's lines for its run's tickets with
 	// acceptance criteria open, "VAQ-12: 2 of 5 acceptance criteria aren't
 	// met." (VAQ-331); none when every one is met or waived.
-	Criteria []string
+	Criteria []CriteriaLine
 	Tickets  []TicketRef
 	// Error is core's refusal of the last answer, shown under the buttons.
 	Error string

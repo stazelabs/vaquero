@@ -1,9 +1,6 @@
 package templates
 
-import (
-	"strconv"
-	"strings"
-)
+import "strconv"
 
 // CriteriaView is the ticket page's acceptance criteria (VAQ-331), under
 // the description: each criterion with its state, its evidence and the
@@ -248,10 +245,14 @@ func evidenceTargetClass(kind string) string {
 	return "min-w-0 wrap-anywhere text-ink"
 }
 
+// CriteriaLine is a ticket with acceptance criteria open: its key and
+// the words, "2 of 5 acceptance criteria aren't met." (VAQ-335).
+type CriteriaLine struct{ Key, Text string }
+
 // CriteriaLines are a merge approval's or a run's lines for its tickets
 // with criteria open, "VAQ-12: 2 of 5 acceptance criteria aren't met.",
 // each key linking its ticket.
-templ CriteriaLines(lines []string) {
+templ CriteriaLines(lines []CriteriaLine) {
 	if len(lines) > 0 {
 		<ul data-run-criteria class="mt-1 space-y-0.5 text-xs text-warn">
 			for _, l := range lines {
@@ -261,10 +262,6 @@ templ CriteriaLines(lines []string) {
 	}
 }
 
-templ criteriaLine(l string) {
-	if key, rest, ok := strings.Cut(l, ": "); ok {
-		<li class="wrap-anywhere"><a href={ templ.SafeURL("/t/" + key) } class="font-mono hover:underline">{ key }</a>: { rest }</li>
-	} else {
-		<li class="wrap-anywhere">{ l }</li>
-	}
+templ criteriaLine(l CriteriaLine) {
+	<li class="wrap-anywhere"><a href={ templ.SafeURL("/t/" + l.Key) } class="font-mono hover:underline">{ l.Key }</a>: { l.Text }</li>
 }

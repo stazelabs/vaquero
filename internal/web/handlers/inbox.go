@@ -210,15 +210,15 @@ type cardData struct {
 	workflow map[string]bool      // project id → the workflow on
 	actors   map[string]gen.Actor // id → actor
 	tickets  map[string][]templates.TicketRef
-	steps    map[string][]core.StepTicket // decision id → the step's view of its tickets
-	criteria map[string][]string          // merge approval id → its run's open criteria lines
+	steps    map[string][]core.StepTicket        // decision id → the step's view of its tickets
+	criteria map[string][]templates.CriteriaLine // merge approval id → its run's open criteria lines
 }
 
 // readCardData reads the projects, people and tickets decs name, and the
 // step's view of those tickets (VAQ-222), in four queries however many.
 func readCardData(ctx context.Context, d Deps, decs []gen.Decision) (cardData, error) {
 	cd := cardData{projects: map[string]string{}, workflow: map[string]bool{}, actors: map[string]gen.Actor{},
-		tickets: map[string][]templates.TicketRef{}, steps: map[string][]core.StepTicket{}, criteria: map[string][]string{}}
+		tickets: map[string][]templates.TicketRef{}, steps: map[string][]core.StepTicket{}, criteria: map[string][]templates.CriteriaLine{}}
 	if len(decs) == 0 {
 		return cd, nil
 	}
@@ -272,8 +272,8 @@ func isMergeAsk(dec gen.Decision) bool {
 // criteria open (VAQ-331), "VAQ-12: 2 of 5 acceptance criteria aren't
 // met.", in the run's order: one read for all of decs, none when no merge
 // approval is among them.
-func mergeCriteria(ctx context.Context, d Deps, decs []gen.Decision) (map[string][]string, error) {
-	out := map[string][]string{}
+func mergeCriteria(ctx context.Context, d Deps, decs []gen.Decision) (map[string][]templates.CriteriaLine, error) {
+	out := map[string][]templates.CriteriaLine{}
 	var ids []string
 	for _, dec := range decs {
 		if isMergeAsk(dec) {
@@ -289,7 +289,7 @@ func mergeCriteria(ctx context.Context, d Deps, decs []gen.Decision) (map[string
 	}
 	for _, r := range rows {
 		if r.MetOrWaived < r.Total {
-			out[r.DecisionID] = append(out[r.DecisionID], ticketKeyOf(r.ProjectKey, r.Number)+": "+openCriteriaWarning(r.Total-r.MetOrWaived, r.Total))
+			out[r.DecisionID] = append(out[r.DecisionID], templates.CriteriaLine{Key: ticketKeyOf(r.ProjectKey, r.Number), Text: openCriteriaWarning(r.Total-r.MetOrWaived, r.Total)})
 		}
 	}
 	return out, nil

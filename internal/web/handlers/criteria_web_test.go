@@ -197,7 +197,7 @@ func TestCriteriaFormRefusals(t *testing.T) {
 		return plain(c.Follow(r).Body)
 	}
 	contains(t, post("1", url.Values{"state": {"met"}, "kind": {"test"}, "target": {" "}}), "Add evidence: a test, a commit, a review or a note.")
-	contains(t, post("1", url.Values{"state": {"met"}, "kind": {"commit"}, "target": {"nothex"}}), "commit")
+	contains(t, post("1", url.Values{"state": {"met"}, "kind": {"commit"}, "target": {"nothex"}}), "Give a commit as 7 to 40 hex characters.")
 	contains(t, post("2", url.Values{"state": {"waived"}, "note": {""}}), "Say why in a note.")
 	contains(t, post("9", url.Values{"state": {"open"}}), "No criterion AC-9 on VAQ-1.")
 	contains(t, post("x", url.Values{"state": {"open"}}), "No criterion x on VAQ-1.")
@@ -351,12 +351,21 @@ func TestMergeCardListsOpenCriteria(t *testing.T) {
 	lacks(t, c.Get("/inbox").Body, "data-run-criteria")
 }
 
-// The run page's ticket list carries the same lines, from one read.
+// The run page's ticket list carries the same lines, from one read, and
+// its open merge approval's card doesn't draw them again (VAQ-335); the
+// inbox's card keeps them.
 func TestRunPageListsOpenCriteria(t *testing.T) {
-	_, c, _ := criteriaRunWorld(t)
+	_, c, tok := criteriaRunWorld(t)
 	body := plain(c.Get("/p/VAQ/runs/run-m").Body)
 	contains(t, body, "data-run-criteria", ">VAQ-1</a>: 1 of 2 acceptance criteria isn't met.")
 	if n := strings.Count(body, "data-run-criteria"); n != 1 {
 		t.Fatalf("%d lines, want 1", n)
 	}
+	mergeAsk(t, c, tok, "run-m")
+	body = plain(c.Get("/p/VAQ/runs/run-m").Body)
+	contains(t, body, "data-decision")
+	if n := strings.Count(body, "data-run-criteria"); n != 1 {
+		t.Fatalf("with the merge card: %d lists, want 1", n)
+	}
+	contains(t, plain(c.Get("/inbox").Body), "data-run-criteria")
 }

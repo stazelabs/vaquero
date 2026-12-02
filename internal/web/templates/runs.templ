@@ -271,7 +271,8 @@ type RunView struct {
 	Tickets   []RunTicketRow
 	// Criteria are the lines for the run's tickets with acceptance
 	// criteria open, as the merge approval's card shows them (VAQ-331).
-	Criteria  []string
+	// The page's cards don't draw them again (VAQ-335).
+	Criteria  []CriteriaLine
 	Cards     []DecisionCardView
 	Approvals []RunApproval
 	Work      []RunWorkGroup
