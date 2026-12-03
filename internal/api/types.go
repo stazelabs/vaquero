@@ -278,6 +278,14 @@ type Link struct {
 	Warning   string `json:"warning,omitempty"` // on a new link's answer, as on Ticket
 }
 
+// Snapshot is a database snapshot just taken (POST /api/v1/backups/snapshot):
+// its file name in the backups directory, its kind and its size in bytes.
+type Snapshot struct {
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	Size int64  `json:"size"`
+}
+
 // Ref is a ticket's reference to a repo file or a URL. Target is a repo
 // path (in the ticket's project's repository) or an http(s) URL; Anchor
 // and Label are given only when set.

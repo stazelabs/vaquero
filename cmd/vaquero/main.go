@@ -56,7 +56,8 @@
 // never starts a server, finishes within hookBudget and always exits 0;
 // connect (cli_connect.go) writes the main checkout's .mcp.json and
 // .claude/settings.json hooks. import linear (cli_linear.go) is online,
-// through the API, unlike import.
+// through the API, unlike import; with --team (cli_linear_api.go) it also
+// reads Linear's API, the one command that does, and only with a key.
 //
 // TestUsageListsEveryCommand walks cliCommands; cli_workflow_test's
 // TestWorkflowTextsNameOnlyWhatExists and TestAuditPacksNameOnlyWhatExists
@@ -118,7 +119,8 @@ server:
   backup       list the database snapshots, restore one, or compact the database
   export       write everything to a .tar.gz (vaquero export FILE)
   import       restore an export into an empty instance (vaquero import FILE),
-               or Linear's issue CSV into projects (vaquero import linear FILE.csv)
+               or Linear's issue CSV into projects (vaquero import linear FILE.csv),
+               or a Linear team through its API (vaquero import linear --team KEY)
 
 projects:
   projects     list projects

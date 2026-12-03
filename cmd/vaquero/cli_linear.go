@@ -61,7 +61,10 @@ import (
 // is refused. A project is new unless --project names an empty one.
 // Tickets are made in number order, since core refuses a number at or
 // below one the project has given.
-const linearUsage = "vaquero import linear FILE.csv [--project KEY]"
+//
+// The second form, --team KEY, reads Linear's API instead of a file
+// (cli_linear_api.go).
+const linearUsage = "vaquero import linear FILE.csv [--project KEY]\n   or: vaquero import linear --team KEY [--project KEY] [--dry-run] [--key-file PATH]"
 
 // linearColumns are the export's columns as linear.app/docs/exporting-data
 // lists them.
@@ -92,16 +95,18 @@ var linearFormula = regexp.MustCompile(`^'([+\-=@∑√∏<>＜＞≤≥＝≠±
 // linearNotInCSV is what Linear's export doesn't carry.
 var linearNotInCSV = []string{"comments", "relations", "attachments"}
 
-// linearIssue is one row, checked.
+// linearIssue is one row, checked, or one issue read from Linear's API.
 type linearIssue struct {
-	line        int
+	line        int    // the CSV line; 0 for an issue from the API
 	team, key   string // the team's name, its key in upper case
 	number      int64
 	title, body string
 	status      string
 	priority    int64
 	labels      []string
-	category    string // from its dates: cancelled, done, in_progress or todo
+	category    string // CSV: from its dates (cancelled, done, in_progress or todo); API: from its state's type
+	typed       bool   // category is the state's type, not a guess from dates
+	x           *linearExtra
 }
 
 // linearFile is a read export: its issues in number order, and the
@@ -134,23 +139,48 @@ type linearProject struct {
 	touched  bool // the import wrote to it
 }
 
-// importFlags registers import's flags on c: --project, which only import
-// linear reads (VAQ-198: also the valued names for splitVerb).
-func importFlags(c *cmd) *string {
-	return c.fs.String("project", "", "the project to import into, new or empty")
+// linearFlags are import linear's flags.
+type linearFlags struct {
+	project, team, keyFile *string
+	dryRun                 *bool
+}
+
+// importFlags registers import's flags on c, which only import linear
+// reads (VAQ-198: also the valued names for splitVerb): --project, and the
+// API form's --team, --key-file and --dry-run.
+func importFlags(c *cmd) linearFlags {
+	return linearFlags{
+		project: c.fs.String("project", "", "the project to import into, new or empty"),
+		team:    c.fs.String("team", "", "the Linear team to read through Linear's API, by key"),
+		keyFile: c.fs.String("key-file", "", "a file holding Linear's API key (else LINEAR_API_KEY)"),
+		dryRun:  c.fs.Bool("dry-run", false, "read Linear and say what would be made, writing nothing"),
+	}
 }
 
 func cmdImportLinear(ctx context.Context, stdout, stderr io.Writer, args []string) int {
 	c := newCmd(stdout, stderr, linearUsage)
-	project := importFlags(c)
-	pos, err := c.parse(args, 1, 1)
+	fl := importFlags(c)
+	pos, err := c.parse(args, 0, 1)
 	if err != nil {
 		return c.finish(err)
+	}
+	fromAPI := c.set("team")
+	switch {
+	case fromAPI && len(pos) > 0:
+		return c.finish(usageError{usage: linearUsage, hint: "give a CSV file or --team KEY, not both"})
+	case !fromAPI && len(pos) == 0:
+		return c.finish(usageError{usage: linearUsage})
+	case !fromAPI && (c.set("dry-run") || c.set("key-file")):
+		return c.finish(usageError{usage: linearUsage, hint: "--dry-run and --key-file go with --team KEY"})
 	}
 	// Ruling N-R11: only the owner chooses a ticket's number.
 	if c.agent != "" || os.Getenv("VAQUERO_AGENT") != "" {
 		return c.finish(usageError{usage: linearUsage, hint: "vaquero import linear runs as the owner: leave out --agent and unset VAQUERO_AGENT"})
 	}
+	if fromAPI {
+		return c.importLinearAPI(ctx, fl)
+	}
+	project := fl.project
 	f, err := readLinear(pos[0])
 	if err != nil {
 		return c.finish(notImported{err})
@@ -327,22 +357,8 @@ func readLinear(path string) (linearFile, error) {
 		is.title = norm.NFC.String(strings.TrimSpace(linearText(get("Title"))))
 		is.body = norm.NFC.String(linearText(get("Description")))
 		is.status = strings.TrimSpace(linearText(get("Status")))
-		// The checks core makes, made here so a bad row stops the import
-		// before anything is written.
-		switch n := len([]rune(is.title)); {
-		case n == 0:
-			bad(line, "%s has no title", ref)
-		case n > 200:
-			bad(line, "%s's title is longer than 200 characters", ref)
-		case core.HasFormat(is.title):
-			bad(line, "%s's title has hidden control characters", ref)
-		}
-		switch {
-		case len([]rune(is.body)) > 100000:
-			bad(line, "%s's description is longer than 100,000 characters", ref)
-		case core.HasControl(is.body):
-			bad(line, "%s's description has hidden control characters", ref)
-		}
+		at := func(format string, a ...any) { bad(line, format, a...) }
+		linearCheck(ref, is.title, is.body, at)
 		if is.status == "" {
 			bad(line, "%s has no status", ref)
 		}
@@ -352,18 +368,11 @@ func readLinear(path string) (linearFile, error) {
 		} else {
 			bad(line, "unknown priority %q (Linear's are No priority, Urgent, High, Medium and Low)", p)
 		}
+		var labels []string
 		for l := range strings.SplitSeq(get("Labels"), ", ") {
-			l = strings.TrimSpace(linearText(l))
-			switch {
-			case l == "":
-			case len([]rune(l)) > 40:
-				bad(line, "the label %q is longer than 40 characters, the most a tag has", l)
-			case core.HasFormat(l):
-				bad(line, "the label %q has hidden control characters", l)
-			default:
-				is.labels = append(is.labels, l)
-			}
+			labels = append(labels, linearText(l))
 		}
+		is.labels = linearLabels(labels, at)
 		switch {
 		case strings.TrimSpace(get("Canceled")) != "":
 			is.category = "cancelled"
@@ -395,6 +404,45 @@ func readLinear(path string) (linearFile, error) {
 }
 
 func hasCol(col map[string]int, c string) bool { return col[c] > 0 }
+
+// linearCheck makes the checks core makes on an issue's title and
+// description, so a bad issue stops the import before anything is
+// written; bad gets each problem.
+func linearCheck(ref, title, body string, bad func(format string, a ...any)) {
+	switch n := len([]rune(title)); {
+	case n == 0:
+		bad("%s has no title", ref)
+	case n > 200:
+		bad("%s's title is longer than 200 characters", ref)
+	case core.HasFormat(title):
+		bad("%s's title has hidden control characters", ref)
+	}
+	switch {
+	case len([]rune(body)) > 100000:
+		bad("%s's description is longer than 100,000 characters", ref)
+	case core.HasControl(body):
+		bad("%s's description has hidden control characters", ref)
+	}
+}
+
+// linearLabels are an issue's labels as tags, trimmed, the empty ones
+// dropped; bad gets each one core would refuse.
+func linearLabels(labels []string, bad func(format string, a ...any)) []string {
+	var out []string
+	for _, l := range labels {
+		l = strings.TrimSpace(l)
+		switch {
+		case l == "":
+		case len([]rune(l)) > 40:
+			bad("the label %q is longer than 40 characters, the most a tag has", l)
+		case core.HasFormat(l):
+			bad("the label %q has hidden control characters", l)
+		default:
+			out = append(out, l)
+		}
+	}
+	return out
+}
 
 // linearTargets groups the issues into one project per team key, or all
 // into project when the flag is given (one team only).
@@ -499,6 +547,9 @@ func (c *cmd) fillLinear(ctx context.Context, lp *linearProject) error {
 		}
 		var tk api.Ticket
 		if err := c.call(ctx, "POST", "/api/v1/projects/"+url.PathEscape(lp.Key)+"/tickets", body, &tk); err != nil {
+			if is.line == 0 {
+				return fmt.Errorf("the import stopped at %s-%d: %w", is.key, is.number, err)
+			}
 			return fmt.Errorf("the import stopped at %s-%d (line %d): %w", is.key, is.number, is.line, err)
 		}
 		lp.touched = true
@@ -508,7 +559,9 @@ func (c *cmd) fillLinear(ctx context.Context, lp *linearProject) error {
 }
 
 // linearStatuses maps each of the issues' status names (lower case) to a
-// status of the project, and lists the statuses to add.
+// status of the project, and lists the statuses to add. An issue read from
+// the API (typed) brings its state's category, so its name decides nothing
+// but a match.
 func linearStatuses(have []api.Status, issues []linearIssue) (map[string]string, []api.Status) {
 	votes := map[string]map[string]int{}
 	for _, is := range issues {
@@ -536,14 +589,14 @@ func linearStatuses(have []api.Status, issues []linearIssue) (map[string]string,
 			}
 		}
 		cat := ""
-		switch k {
-		case "triage":
+		switch {
+		case !is.typed && k == "triage":
 			cat = "backlog"
-		case "duplicate", "canceled":
+		case !is.typed && (k == "duplicate" || k == "canceled"):
 			cat = "cancelled"
 		default:
 			best := -1
-			for _, c := range []string{"cancelled", "done", "in_progress", "todo"} {
+			for _, c := range []string{"cancelled", "done", "in_progress", "todo", "backlog"} {
 				if n := votes[k][c]; n > best {
 					cat, best = c, n
 				}
